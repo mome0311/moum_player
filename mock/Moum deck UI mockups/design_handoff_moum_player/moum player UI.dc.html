@@ -1,0 +1,1090 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700;800&amp;display=swap">
+<style>
+body { margin: 0; background: #e8e5e1; }
+a { color: #0b7f78; }
+a:hover { color: #075c57; }
+input::placeholder { color: var(--soft); }
+[data-screen-label] * { scrollbar-width: thin; scrollbar-color: var(--groove) transparent; }
+[data-screen-label] ::-webkit-scrollbar { width: 6px; height: 6px; background: transparent; }
+[data-screen-label] ::-webkit-scrollbar-track { background: transparent; }
+[data-screen-label] ::-webkit-scrollbar-thumb { background: var(--groove); border-radius: 3px; }
+[data-screen-label] ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+[data-screen-label] ::-webkit-scrollbar-corner { background: transparent; }
+</style>
+</helmet>
+<div style="padding:48px;display:flex;flex-direction:column;gap:20px;width:max-content;min-width:1440px;font-family:'Inter Tight',sans-serif">
+<sc-if value="{{mini}}" hint-placeholder-val="{{false}}">
+<div data-screen-label="moum player · mini" style="--ground:{{th.ground}};--tile:{{th.tile}};--raised:{{th.raised}};--paper:{{th.paper}};--well:{{th.well}};--groove:{{th.groove}};--ink:{{th.ink}};--mute:{{th.mute}};--soft:{{th.soft}};--acc:{{th.acc}};--accInk:{{th.accInk}};--accSoft:{{th.accSoft}};width:440px;zoom:{{zoomCss}};box-sizing:border-box;padding:10px 14px 16px;background:var(--tile);color:var(--ink);border-radius:20px;box-shadow:0 24px 60px rgba(40,30,20,0.28);display:flex;flex-direction:column;gap:10px">
+  <div style="display:flex;align-items:center;gap:8px;height:24px">
+    <div style="width:14px;height:14px;border-radius:50%;background:var(--acc);display:flex;align-items:center;justify-content:center"><div style="width:5px;height:5px;border-radius:50%;background:var(--tile)"></div></div>
+    <span style="font-size:12px;font-weight:700;color:var(--mute)">moum player</span>
+    <div style="flex:1"></div>
+    <span onClick="{{togglePin}}" title="{{pinTitle}}" style="width:26px;height:26px;border-radius:8px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:{{pinC}}" style-hover="background:var(--raised)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4h6l-1 6 4 4H6l4-4zM12 14v7"></path></svg></span>
+    <span onClick="{{toggleMini}}" title="Full player (Ctrl M)" style="width:26px;height:26px;border-radius:8px;display:flex;align-items:center;justify-content:center;cursor:pointer" style-hover="background:var(--raised)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"></path></svg></span>
+    <span title="Close" style="width:26px;height:26px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:16px;cursor:pointer" style-hover="background:var(--raised)">×</span>
+  </div>
+  <div style="display:grid;grid-template-columns:112px minmax(0,1fr);gap:16px;align-items:center">
+    <div style="width:112px;height:112px;border-radius:16px;background:{{now.art}};color:rgba(255,255,255,0.9);display:flex;align-items:flex-end;padding:10px;box-sizing:border-box;font-size:20px;font-weight:800">{{now.ini}}</div>
+    <div style="display:flex;flex-direction:column;gap:10px;min-width:0">
+      <div style="display:flex;flex-direction:column;line-height:1.08;font-weight:800;font-size:18px;letter-spacing:-0.015em;min-width:0">
+        <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{now.title}}</span>
+        <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--soft)">{{now.artist}}</span>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:2px">
+        <div onClick="{{seek}}" style="height:16px;position:relative;cursor:pointer">
+          <div style="position:absolute;left:0;right:0;top:6px;height:4px;border-radius:2px;background:var(--well)"></div>
+          <div style="position:absolute;left:0;top:6px;height:4px;border-radius:2px;background:var(--ink);width:{{pct}}"></div>
+          <div style="position:absolute;top:2px;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:var(--ink);left:{{pct}};box-shadow:0 0 0 3px var(--tile)"></div>
+        </div>
+        <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--mute)"><span>{{elapsed}}</span><span>{{remain}}</span></div>
+      </div>
+      <div style="display:flex;align-items:center;gap:6px">
+        <span onClick="{{toggleShuffle}}" title="Shuffle" style="width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;color:{{shufC}}" style-hover="background:var(--raised)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h3.5l9 10H21M3 17h3.5l2.6-2.9M13 9.9L15.5 7H21M18 4l3 3-3 3M18 14l3 3-3 3"></path></svg></span>
+        <span onClick="{{prev}}" title="Previous" style="width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer" style-hover="background:var(--raised)"><svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="2.6" height="14" rx="1"></rect><path d="M19 5.5v13a.8.8 0 0 1-1.2.7L8.5 12.7a.8.8 0 0 1 0-1.4l9.3-6.5a.8.8 0 0 1 1.2.7z"></path></svg></span>
+        <span onClick="{{togglePlay}}" title="Play / Pause (Space)" style="width:44px;height:44px;border-radius:50%;background:var(--acc);color:var(--accInk);display:flex;align-items:center;justify-content:center;cursor:pointer" style-hover="filter:brightness(1.08)">
+          <sc-if value="{{playing}}" hint-placeholder-val="{{false}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1.2"></rect><rect x="14" y="5" width="4" height="14" rx="1.2"></rect></svg></sc-if>
+          <sc-if value="{{paused}}" hint-placeholder-val="{{true}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.6v12.8a1 1 0 0 0 1.5.9l10-6.4a1 1 0 0 0 0-1.7l-10-6.4A1 1 0 0 0 8 5.6z"></path></svg></sc-if>
+        </span>
+        <span onClick="{{next}}" title="Next" style="width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer" style-hover="background:var(--raised)"><svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><rect x="16.4" y="5" width="2.6" height="14" rx="1"></rect><path d="M5 5.5v13a.8.8 0 0 0 1.2.7l9.3-6.5a.8.8 0 0 0 0-1.4L6.2 4.8A.8.8 0 0 0 5 5.5z"></path></svg></span>
+        <span onClick="{{cycleRepeat}}" title="Repeat" style="position:relative;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;color:{{repC}}" style-hover="background:var(--raised)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11V9.5A3.5 3.5 0 0 1 7.5 6H20M17 3l3 3-3 3M20 13v1.5a3.5 3.5 0 0 1-3.5 3.5H4M7 21l-3-3 3-3"></path></svg><span style="position:absolute;top:2px;right:1px;font-size:8px;font-weight:800;color:var(--acc)">{{repOne}}</span></span>
+        <div style="flex:1"></div>
+        <div onClick="{{setVol}}" title="Volume" style="width:64px;height:16px;position:relative;cursor:pointer">
+          <div style="position:absolute;left:0;right:0;top:6px;height:4px;border-radius:2px;background:var(--well)"></div>
+          <div style="position:absolute;left:0;top:6px;height:4px;border-radius:2px;background:var(--ink);width:{{volPct}}"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</sc-if>
+<sc-if value="{{notMini}}" hint-placeholder-val="{{true}}">
+<div ref="{{frameRef}}" onClick="{{closeMenus}}" data-screen-label="moum player" style="--ground:{{th.ground}};--tile:{{th.tile}};--raised:{{th.raised}};--paper:{{th.paper}};--well:{{th.well}};--groove:{{th.groove}};--ink:{{th.ink}};--mute:{{th.mute}};--soft:{{th.soft}};--acc:{{th.acc}};--accInk:{{th.accInk}};--accSoft:{{th.accSoft}};--warn:{{th.warn}};position:relative;width:{{frameW}};height:{{frameH}};zoom:{{zoomCss}};box-sizing:border-box;padding:16px;display:flex;flex-direction:column;gap:16px;background:var(--ground);color:var(--ink);border-radius:20px;overflow:hidden;box-shadow:0 30px 80px rgba(60,50,40,0.18)">
+
+  <div style="flex:none;height:32px;margin:-6px -4px -4px;display:flex;align-items:center;gap:2px">
+    <div style="width:16px;height:16px;margin:0 10px 0 6px;border-radius:50%;background:var(--acc);display:flex;align-items:center;justify-content:center"><div style="width:6px;height:6px;border-radius:50%;background:var(--ground)"></div></div>
+    <sc-for list="{{menus}}" as="mn" hint-placeholder-count="5">
+      <span onClick="{{mn.open}}" onMouseEnter="{{mn.hover}}" style="height:28px;padding:0 12px;border-radius:8px;display:inline-flex;align-items:center;font-size:13px;font-weight:600;cursor:default;background:{{mn.bg}}" style-hover="background:var(--raised)">{{mn.label}}</span>
+    </sc-for>
+    <div style="flex:1"></div>
+    <div title="Display size (Ctrl + / Ctrl − / Ctrl 0)" style="display:flex;align-items:center;gap:2px;margin-right:14px;padding:2px;border-radius:999px;background:var(--tile)">
+      <span onClick="{{zoomOut}}" style="width:24px;height:24px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:700;cursor:pointer" style-hover="background:var(--raised)">−</span>
+      <span onClick="{{zoomReset}}" style="min-width:42px;text-align:center;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;cursor:pointer">{{zoomTxt}}</span>
+      <span onClick="{{zoomIn}}" style="width:24px;height:24px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:700;cursor:pointer" style-hover="background:var(--raised)">+</span>
+    </div>
+    <span style="font-size:12px;font-weight:600;color:var(--mute);margin-right:12px">moum player</span>
+    <span onClick="{{toggleMini}}" title="Mini player (Ctrl M)" style="width:40px;height:28px;border-radius:8px;display:flex;align-items:center;justify-content:center;cursor:pointer" style-hover="background:var(--raised)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.5"></rect><rect x="12" y="12" width="6" height="4" rx="1" fill="currentColor"></rect></svg></span>
+    <span style="width:40px;height:28px;border-radius:8px;display:flex;align-items:center;justify-content:center" style-hover="background:var(--raised)"><span style="width:11px;height:1.5px;background:var(--ink)"></span></span>
+    <span style="width:40px;height:28px;border-radius:8px;display:flex;align-items:center;justify-content:center" style-hover="background:var(--raised)"><span style="width:10px;height:10px;box-sizing:border-box;border:1.5px solid var(--ink);border-radius:2px"></span></span>
+    <span style="width:40px;height:28px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:17px" style-hover="background:var(--warn);color:#fff">×</span>
+  </div>
+
+  <sc-if value="{{mbOpen}}" hint-placeholder-val="{{false}}">
+    <div onClick="{{stop}}" style="position:absolute;left:{{mbX}};top:44px;z-index:35;min-width:250px;background:var(--paper);border-radius:14px;padding:6px;box-shadow:0 14px 36px rgba(30,20,10,0.25);display:flex;flex-direction:column">
+      <sc-for list="{{mbItems}}" as="it" hint-placeholder-count="6">
+        <sc-if value="{{it.sep}}" hint-placeholder-val="{{false}}"><div style="height:1px;margin:5px 8px;background:var(--raised)"></div></sc-if>
+        <sc-if value="{{it.item}}" hint-placeholder-val="{{true}}">
+          <div onClick="{{it.act}}" style="display:grid;grid-template-columns:18px minmax(0,1fr) auto;gap:8px;align-items:center;padding:7px 10px;border-radius:9px;font-size:13px;font-weight:600;cursor:default" style-hover="background:var(--raised)">
+            <span style="font-size:12px;font-weight:800;color:var(--acc)">{{it.mark}}</span><span>{{it.label}}</span><span style="font-size:11px;font-weight:600;color:var(--mute);padding-left:20px;white-space:nowrap">{{it.key}}</span>
+          </div>
+        </sc-if>
+      </sc-for>
+    </div>
+  </sc-if>
+
+  <div style="flex:1;min-height:0;display:flex;gap:16px">
+    <div style="width:232px;flex:none;background:var(--tile);border-radius:24px;padding:20px 12px 12px;box-sizing:border-box;display:flex;flex-direction:column;gap:2px;min-height:0;overflow:hidden">
+      <div style="display:flex;align-items:center;gap:10px;padding:0 8px 16px">
+        <div style="width:30px;height:30px;border-radius:50%;background:var(--acc);display:flex;align-items:center;justify-content:center"><div style="width:10px;height:10px;border-radius:50%;background:var(--tile)"></div></div>
+        <div style="display:flex;flex-direction:column;line-height:1;font-weight:800;font-size:20px;letter-spacing:-0.02em"><span>moum</span><span style="color:var(--soft)">player</span></div>
+      </div>
+      <span style="padding:8px 10px 4px;font-size:11px;font-weight:700;letter-spacing:0.06em;color:var(--mute)">LIBRARY</span>
+      <sc-for list="{{nav}}" as="n" hint-placeholder-count="4">
+        <div onClick="{{n.go}}" style="display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:12px;cursor:pointer;background:{{n.bg}};font-size:14px;font-weight:{{n.fw}}" style-hover="background:var(--raised)">
+          <span style="flex:1">{{n.label}}</span>
+          <span style="font-size:12px;font-weight:500;color:var(--mute);font-variant-numeric:tabular-nums">{{n.count}}</span>
+        </div>
+      </sc-for>
+      <span style="padding:16px 10px 4px;font-size:11px;font-weight:700;letter-spacing:0.06em;color:var(--mute)">PLAYLISTS · FROM DECK</span>
+      <sc-for list="{{pls}}" as="p" hint-placeholder-count="4">
+        <div onClick="{{p.go}}" style="display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:12px;cursor:pointer;background:{{p.bg}};font-size:14px;font-weight:{{p.fw}}" style-hover="background:var(--raised)">
+          <span style="flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{p.name}}</span>
+          <span style="font-size:12px;font-weight:500;color:var(--mute);font-variant-numeric:tabular-nums">{{p.count}}</span>
+        </div>
+      </sc-for>
+      <span style="padding:16px 10px 4px;font-size:11px;font-weight:700;letter-spacing:0.06em;color:var(--mute)">SOURCES</span>
+      <sc-for list="{{srcs}}" as="p" hint-placeholder-count="5">
+        <div onClick="{{p.go}}" style="display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:12px;cursor:pointer;background:{{p.bg}};font-size:14px;font-weight:{{p.fw}}" style-hover="background:var(--raised)">
+          <span style="flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{p.name}}</span>
+          <span style="font-size:12px;font-weight:500;color:var(--mute);font-variant-numeric:tabular-nums">{{p.count}}</span>
+        </div>
+      </sc-for>
+      <div style="flex:1"></div>
+      <div title="{{db.sub}}" style="flex:none;display:flex;align-items:center;gap:8px;height:28px;padding:0 10px;margin-top:8px;border-radius:999px;background:var(--raised);align-self:flex-start;max-width:100%;box-sizing:border-box"><span style="width:7px;height:7px;flex:none;border-radius:50%;background:{{db.dot}}"></span><span style="font-size:11px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{db.label}}</span></div>
+    </div>
+
+    <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:12px">
+      <div style="display:flex;align-items:center;gap:12px;padding:4px 4px 0">
+        <sc-if value="{{isAlbum}}" hint-placeholder-val="{{false}}">
+          <span onClick="{{backToAlbums}}" title="Back to albums" style="width:40px;height:40px;flex:none;border-radius:50%;background:var(--tile);display:flex;align-items:center;justify-content:center;cursor:pointer" style-hover="background:var(--raised)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"></path></svg></span>
+        </sc-if>
+        <div style="flex:0 1 auto;display:flex;flex-direction:column;line-height:1.02;font-weight:800;font-size:30px;letter-spacing:-0.025em;min-width:0;overflow:hidden">
+          <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{head.title}}</span>
+          <span style="color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{head.sub}}</span>
+        </div>
+        <div style="flex:1"></div>
+        <sc-if value="{{filterChip}}" hint-placeholder-val="{{false}}">
+          <span onClick="{{clearFilter}}" style="height:32px;padding:0 12px 0 14px;border-radius:999px;background:var(--accSoft);color:var(--ink);display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:700;cursor:pointer">{{filterLabel}}<span style="font-size:15px;color:var(--mute)">×</span></span>
+        </sc-if>
+        <div style="flex:0 1 340px;min-width:200px;height:40px;box-sizing:border-box;border-radius:999px;background:var(--paper);display:flex;align-items:center;gap:8px;padding:0 8px 0 16px;outline:{{searchOl}}">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" style="color:var(--mute);flex:none"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg>
+          <input ref="{{searchRef}}" value="{{q}}" onChange="{{onSearch}}" onFocus="{{onSFocus}}" onBlur="{{onSBlur}}" placeholder="{{t.search}}" style="flex:1;min-width:0;border:0;outline:none;background:transparent;font-family:inherit;font-size:14px;font-weight:500;color:var(--ink)">
+          <sc-if value="{{hasQ}}" hint-placeholder-val="{{false}}">
+            <span onClick="{{clearQ}}" style="width:26px;height:26px;border-radius:50%;background:var(--raised);display:flex;align-items:center;justify-content:center;font-size:14px;cursor:pointer">×</span>
+          </sc-if>
+          <sc-if value="{{noQ}}" hint-placeholder-val="{{true}}">
+            <span style="padding:2px 8px;border-radius:6px;background:var(--raised);font-size:11px;font-weight:700;color:var(--mute)">Ctrl F</span>
+          </sc-if>
+        </div>
+        <sc-if value="{{isSongs}}" hint-placeholder-val="{{true}}">
+          <div style="position:relative">
+            <span onClick="{{toggleCols}}" style="height:40px;padding:0 16px;border-radius:999px;background:var(--tile);display:inline-flex;align-items:center;font-size:13px;font-weight:700;cursor:pointer" style-hover="background:var(--raised)">Columns</span>
+            <sc-if value="{{colsOpen}}" hint-placeholder-val="{{false}}">
+              <div onClick="{{stop}}" style="position:absolute;right:0;top:48px;z-index:20;width:200px;background:var(--paper);border-radius:16px;padding:8px;box-shadow:0 12px 32px rgba(30,20,10,0.22);display:flex;flex-direction:column;gap:2px">
+                <sc-for list="{{colOpts}}" as="c" hint-placeholder-count="4">
+                  <div onClick="{{c.toggle}}" style="display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:10px;cursor:pointer;font-size:14px;font-weight:600" style-hover="background:var(--raised)">
+                    <span style="width:18px;height:18px;box-sizing:border-box;border-radius:5px;border:2px solid {{c.bd}};background:{{c.bg}};color:var(--accInk);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800">{{c.mark}}</span>{{c.label}}
+                  </div>
+                </sc-for>
+              </div>
+            </sc-if>
+          </div>
+        </sc-if>
+        <sc-if value="{{isGridView}}" hint-placeholder-val="{{false}}">
+          <div style="display:flex;gap:2px;padding:3px;border-radius:999px;background:var(--tile)">
+            <sc-for list="{{gridSeg}}" as="o" hint-placeholder-count="2"><span onClick="{{o.pick}}" style="padding:8px 14px;border-radius:999px;font-size:13px;font-weight:700;cursor:pointer;background:{{o.bg}};color:{{o.fg}}">{{o.label}}</span></sc-for>
+          </div>
+        </sc-if>
+      </div>
+
+      <sc-if value="{{banner}}" hint-placeholder-val="{{false}}">
+        <div style="display:flex;align-items:center;gap:14px;padding:12px 12px 12px 18px;border-radius:18px;background:var(--tile)">
+          <span style="width:10px;height:10px;border-radius:50%;flex:none;background:{{bannerDot}}"></span>
+          <span style="flex:1;font-size:14px;font-weight:500;line-height:1.45;text-wrap:pretty">{{bannerText}}</span>
+          <span style="height:34px;padding:0 16px;border-radius:999px;background:var(--ink);color:var(--paper);display:inline-flex;align-items:center;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap">{{bannerBtn}}</span>
+        </div>
+      </sc-if>
+
+      <div style="flex:1;min-height:0;background:var(--paper);border-radius:24px;display:flex;flex-direction:column;overflow:hidden">
+        <sc-if value="{{showEmpty}}" hint-placeholder-val="{{false}}">
+          <div style="flex:1;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:16px;padding:0 64px">
+            <div style="width:88px;height:88px;border-radius:50%;background:var(--tile);display:flex;align-items:center;justify-content:center"><div style="width:28px;height:28px;border-radius:50%;background:var(--paper)"></div></div>
+            <div style="display:flex;flex-direction:column;font-weight:800;font-size:36px;line-height:1.02;letter-spacing:-0.025em"><span>No music yet</span><span style="color:var(--soft)">Your library is empty</span></div>
+            <span style="max-width:520px;font-size:16px;font-weight:500;line-height:1.5;color:var(--mute);text-wrap:pretty">{{t.empty}}</span>
+            <div style="display:flex;gap:8px">
+              <span style="height:44px;padding:0 22px;border-radius:999px;background:var(--acc);color:var(--accInk);display:inline-flex;align-items:center;font-size:14px;font-weight:700">Add folder…</span>
+              <span style="height:44px;padding:0 22px;border-radius:999px;background:var(--tile);display:inline-flex;align-items:center;font-size:14px;font-weight:700">Import from moum deck</span>
+            </div>
+          </div>
+        </sc-if>
+        <sc-if value="{{showZero}}" hint-placeholder-val="{{false}}">
+          <div style="flex:1;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:14px;padding:0 64px">
+            <div style="display:flex;flex-direction:column;font-weight:800;font-size:32px;line-height:1.02;letter-spacing:-0.025em"><span>No results</span><span style="color:var(--soft)">“{{q}}”</span></div>
+            <span style="max-width:520px;font-size:16px;font-weight:500;line-height:1.5;color:var(--mute);text-wrap:pretty">{{t.zero}}</span>
+            <span onClick="{{clearQ}}" style="height:40px;padding:0 20px;border-radius:999px;background:var(--ink);color:var(--paper);display:inline-flex;align-items:center;font-size:14px;font-weight:700;cursor:pointer">Clear search</span>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{showSongs}}" hint-placeholder-val="{{true}}">
+          <sc-if value="{{isAlbum}}" hint-placeholder-val="{{false}}">
+            <div style="flex:none;display:grid;grid-template-columns:232px minmax(0,1fr);gap:32px;padding:28px 28px 16px">
+              <div style="width:232px;height:232px;border-radius:20px;background:{{hero.art}};box-shadow:0 18px 40px rgba(30,20,10,0.25);display:flex;align-items:flex-end;padding:18px;box-sizing:border-box;color:rgba(255,255,255,0.9);font-size:44px;font-weight:800;letter-spacing:-0.03em">{{hero.ini}}</div>
+              <div style="display:flex;flex-direction:column;justify-content:flex-end;gap:14px;min-width:0">
+                <span style="font-size:12px;font-weight:700;letter-spacing:0.08em;color:var(--mute)">{{hero.kicker}}</span>
+                <div style="display:flex;flex-direction:column;font-weight:800;font-size:48px;line-height:1;letter-spacing:-0.03em;min-width:0">
+                  <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{hero.title}}</span>
+                  <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--soft)">{{hero.artist}}</span>
+                </div>
+                <span style="font-size:14px;font-weight:600;color:var(--mute);font-variant-numeric:tabular-nums">{{hero.meta}}</span>
+                <div style="display:flex;gap:8px;align-items:center;margin-top:4px">
+                  <span onClick="{{hero.play}}" style="height:44px;padding:0 22px 0 18px;border-radius:999px;background:var(--acc);color:var(--accInk);display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:700;cursor:pointer" style-hover="filter:brightness(1.08)"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.6v12.8a1 1 0 0 0 1.5.9l10-6.4a1 1 0 0 0 0-1.7l-10-6.4A1 1 0 0 0 8 5.6z"></path></svg>Play</span>
+                  <span onClick="{{hero.shuffle}}" style="height:44px;padding:0 20px 0 16px;border-radius:999px;background:var(--tile);display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:700;cursor:pointer" style-hover="background:var(--raised)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h3.5l9 10H21M3 17h3.5l2.6-2.9M13 9.9L15.5 7H21M18 4l3 3-3 3M18 14l3 3-3 3"></path></svg>Shuffle</span>
+                  <span onClick="{{hero.more}}" title="More" style="width:44px;height:44px;border-radius:50%;background:var(--tile);display:flex;align-items:center;justify-content:center;gap:3px;cursor:pointer" style-hover="background:var(--raised)"><span style="width:4px;height:4px;border-radius:50%;background:var(--ink)"></span><span style="width:4px;height:4px;border-radius:50%;background:var(--ink)"></span><span style="width:4px;height:4px;border-radius:50%;background:var(--ink)"></span></span>
+                </div>
+              </div>
+            </div>
+          </sc-if>
+          <div style="display:grid;grid-template-columns:{{gridCols}};gap:14px;padding:14px 20px 8px;font-size:11px;font-weight:700;letter-spacing:0.05em;color:var(--mute)">
+            <sc-for list="{{colHeads}}" as="h" hint-placeholder-count="7">
+              <span onClick="{{h.sort}}" style="cursor:pointer;white-space:nowrap;text-align:{{h.align}};color:{{h.fg}}" style-hover="color:var(--ink)">{{h.label}}</span>
+            </sc-for>
+          </div>
+          <div style="flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:0 8px 8px">
+            <sc-for list="{{rows}}" as="r" hint-placeholder-count="14">
+              <div onClick="{{r.select}}" onDoubleClick="{{r.play}}" onContextMenu="{{r.menu}}" style="display:grid;grid-template-columns:{{gridCols}};gap:14px;align-items:center;height:40px;padding:0 12px;border-radius:12px;background:{{r.bg}};font-size:14px;font-weight:500;cursor:default;outline:{{r.ol}};outline-offset:-2px" style-hover="background:{{r.hover}}">
+                <span style="font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums;display:flex;align-items:center;gap:2px;height:14px">
+                  <sc-if value="{{r.now}}" hint-placeholder-val="{{false}}"><span style="display:flex;align-items:flex-end;gap:2px;height:13px"><span style="width:3px;height:60%;background:var(--acc);border-radius:1px"></span><span style="width:3px;height:100%;background:var(--acc);border-radius:1px"></span><span style="width:3px;height:40%;background:var(--acc);border-radius:1px"></span></span></sc-if>
+                  <sc-if value="{{r.notNow}}" hint-placeholder-val="{{true}}"><span>{{r.n}}</span></sc-if>
+                </span>
+                <div style="display:flex;align-items:center;gap:10px;min-width:0">
+                  <div style="width:28px;height:28px;flex:none;border-radius:7px;background:{{r.art}};color:rgba(255,255,255,0.85);display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:800">{{r.ini}}</div>
+                  <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:{{r.tw}};color:{{r.tc}}">{{r.title}}</span>
+                </div>
+                <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{r.artist}}</span>
+                <sc-if value="{{cols.album}}" hint-placeholder-val="{{true}}"><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--mute)">{{r.album}}</span></sc-if>
+                <span style="text-align:right;font-variant-numeric:tabular-nums">{{r.time}}</span>
+                <sc-if value="{{cols.bpm}}" hint-placeholder-val="{{true}}"><span style="text-align:right;font-variant-numeric:tabular-nums;color:{{r.dc}}">{{r.bpm}}</span></sc-if>
+                <sc-if value="{{cols.key}}" hint-placeholder-val="{{true}}"><span style="color:{{r.dc}}">{{r.key}}</span></sc-if>
+                <sc-if value="{{cols.src}}" hint-placeholder-val="{{false}}"><span style="font-size:13px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{r.src}}</span></sc-if>
+              </div>
+            </sc-for>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{showGrid}}" hint-placeholder-val="{{false}}">
+          <div style="flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:20px;display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:22px 18px;align-content:start">
+            <sc-for list="{{cards}}" as="c" hint-placeholder-count="8">
+              <div onClick="{{c.go}}" style="display:flex;flex-direction:column;gap:10px;cursor:pointer;min-width:0">
+                <div style="aspect-ratio:1;border-radius:{{c.radius}};background:{{c.art}};display:flex;align-items:flex-end;padding:12px;box-sizing:border-box;color:rgba(255,255,255,0.9);font-size:26px;font-weight:800;letter-spacing:-0.02em;justify-content:{{c.justify}};align-items:{{c.alignItems}}" style-hover="box-shadow:0 0 0 4px var(--acc)">{{c.ini}}</div>
+                <div style="display:flex;flex-direction:column;gap:2px;min-width:0;text-align:{{c.textAlign}}">
+                  <span style="font-size:15px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{c.title}}</span>
+                  <span style="font-size:13px;font-weight:500;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{c.sub}}</span>
+                </div>
+              </div>
+            </sc-for>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{showGroupList}}" hint-placeholder-val="{{false}}">
+          <div style="flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:10px 8px">
+            <sc-for list="{{cards}}" as="c" hint-placeholder-count="8">
+              <div onClick="{{c.go}}" style="display:grid;grid-template-columns:44px minmax(0,1fr) 120px 80px;gap:14px;align-items:center;padding:6px 12px;border-radius:12px;cursor:pointer" style-hover="background:var(--raised)">
+                <div style="width:44px;height:44px;border-radius:{{c.radiusS}};background:{{c.art}};color:rgba(255,255,255,0.9);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:800">{{c.ini}}</div>
+                <div style="display:flex;flex-direction:column;min-width:0"><span style="font-size:15px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{c.title}}</span><span style="font-size:13px;font-weight:500;color:var(--mute)">{{c.sub}}</span></div>
+                <span style="font-size:13px;color:var(--mute)">{{c.meta}}</span>
+                <span style="font-size:13px;color:var(--mute);text-align:right;font-variant-numeric:tabular-nums">{{c.dur}}</span>
+              </div>
+            </sc-for>
+          </div>
+        </sc-if>
+      </div>
+    </div>
+
+    <sc-if value="{{queueOpen}}" hint-placeholder-val="{{true}}">
+      <div style="width:320px;flex:none;background:var(--tile);border-radius:24px;padding:20px 12px 12px;box-sizing:border-box;display:flex;flex-direction:column;gap:12px;min-height:0">
+        <div style="display:flex;align-items:flex-end;padding:0 8px">
+          <div style="display:flex;flex-direction:column;line-height:1.02;font-weight:800;font-size:22px;letter-spacing:-0.02em"><span>Up next</span><span style="color:var(--soft)">{{queueSub}}</span></div>
+          <div style="flex:1"></div>
+          <sc-if value="{{hasQueue}}" hint-placeholder-val="{{true}}"><span onClick="{{clearQueue}}" style="height:30px;padding:0 12px;border-radius:999px;background:var(--raised);display:inline-flex;align-items:center;font-size:12px;font-weight:700;cursor:pointer">Clear</span></sc-if>
+        </div>
+        <sc-if value="{{hasNow}}" hint-placeholder-val="{{true}}">
+          <div style="display:flex;align-items:center;gap:12px;padding:10px;border-radius:16px;background:var(--accSoft)">
+            <div style="width:44px;height:44px;flex:none;border-radius:10px;background:{{now.art}};color:rgba(255,255,255,0.9);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:800">{{now.ini}}</div>
+            <div style="display:flex;flex-direction:column;min-width:0;flex:1"><span style="font-size:11px;font-weight:700;letter-spacing:0.06em;color:var(--mute)">NOW PLAYING</span><span style="font-size:14px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{now.title}}</span><span style="font-size:12px;font-weight:500;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{now.artist}}</span></div>
+          </div>
+        </sc-if>
+        <div style="flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;display:flex;flex-direction:column;gap:2px">
+          <sc-for list="{{queue}}" as="qi" hint-placeholder-count="5">
+            <div draggable="true" onDragStart="{{qi.dragStart}}" onDragOver="{{qi.dragOver}}" onDrop="{{qi.drop}}" onDoubleClick="{{qi.play}}" style="display:grid;grid-template-columns:14px 36px minmax(0,1fr) 26px;gap:10px;align-items:center;padding:6px 8px;border-radius:12px;background:{{qi.bg}};cursor:grab" style-hover="background:var(--raised)">
+              <span style="display:flex;flex-direction:column;gap:3px"><span style="height:2px;background:var(--groove);border-radius:1px"></span><span style="height:2px;background:var(--groove);border-radius:1px"></span><span style="height:2px;background:var(--groove);border-radius:1px"></span></span>
+              <div style="width:36px;height:36px;border-radius:8px;background:{{qi.art}};color:rgba(255,255,255,0.9);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800">{{qi.ini}}</div>
+              <div style="display:flex;flex-direction:column;min-width:0"><span style="font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{qi.title}}</span><span style="font-size:12px;font-weight:500;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{qi.artist}} · {{qi.time}}</span></div>
+              <span onClick="{{qi.remove}}" style="width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:15px;color:var(--mute);cursor:pointer" style-hover="background:var(--paper);color:var(--ink)">×</span>
+            </div>
+          </sc-for>
+          <sc-if value="{{noQueue}}" hint-placeholder-val="{{false}}">
+            <span style="padding:12px 10px;font-size:13px;font-weight:500;line-height:1.5;color:var(--mute);text-wrap:pretty">{{t.queueEmpty}}</span>
+          </sc-if>
+        </div>
+      </div>
+    </sc-if>
+  </div>
+
+  <sc-if value="{{showErr}}" hint-placeholder-val="{{false}}">
+    <div style="position:absolute;left:50%;bottom:136px;transform:translateX(-50%);z-index:15;display:flex;align-items:center;gap:14px;padding:10px 10px 10px 18px;border-radius:999px;background:var(--ink);color:var(--paper);box-shadow:0 12px 32px rgba(30,20,10,0.25);max-width:860px">
+      <span style="width:10px;height:10px;border-radius:50%;flex:none;background:var(--warn)"></span>
+      <span style="font-size:14px;font-weight:500;line-height:1.4">{{t.unplayable}}</span>
+      <span style="height:32px;padding:0 14px;border-radius:999px;background:var(--paper);color:var(--ink);display:inline-flex;align-items:center;font-size:13px;font-weight:700;white-space:nowrap">How to install</span>
+      <span style="height:32px;padding:0 14px;border-radius:999px;border:1.5px solid var(--soft);display:inline-flex;align-items:center;font-size:13px;font-weight:700;white-space:nowrap">Skip</span>
+    </div>
+  </sc-if>
+
+  <div style="height:104px;flex:none;box-sizing:border-box;background:var(--tile);border-radius:24px;padding:0 24px 0 20px;display:grid;grid-template-columns:340px minmax(0,1fr) 340px;gap:28px;align-items:center">
+    <div style="display:flex;align-items:center;gap:14px;min-width:0">
+      <div style="width:68px;height:68px;flex:none;border-radius:14px;background:{{now.art}};color:rgba(255,255,255,0.9);display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:800">{{now.ini}}</div>
+      <div style="display:flex;flex-direction:column;line-height:1.1;font-weight:800;font-size:18px;letter-spacing:-0.015em;min-width:0">
+        <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{now.title}}</span>
+        <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--soft)">{{now.artist}}</span>
+        <span style="font-size:12px;font-weight:600;letter-spacing:0;color:var(--mute);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{now.meta}}</span>
+      </div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:8px;align-items:center">
+      <div style="display:flex;align-items:center;gap:14px">
+        <span onClick="{{toggleShuffle}}" title="Shuffle" style="position:relative;width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;color:{{shufC}}" style-hover="background:var(--raised)">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h3.5l9 10H21M3 17h3.5l2.6-2.9M13 9.9L15.5 7H21M18 4l3 3-3 3M18 14l3 3-3 3"></path></svg>
+          <span style="position:absolute;bottom:2px;left:50%;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:{{shufDot}}"></span>
+        </span>
+        <span onClick="{{prev}}" title="Previous" style="width:42px;height:42px;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer" style-hover="background:var(--raised)">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="2.6" height="14" rx="1"></rect><path d="M19 5.5v13a.8.8 0 0 1-1.2.7L8.5 12.7a.8.8 0 0 1 0-1.4l9.3-6.5a.8.8 0 0 1 1.2.7z"></path></svg>
+        </span>
+        <span onClick="{{togglePlay}}" title="Play / Pause (Space)" style="width:54px;height:54px;border-radius:50%;background:var(--acc);color:var(--accInk);display:flex;align-items:center;justify-content:center;cursor:pointer" style-hover="filter:brightness(1.08)" style-active="transform:scale(0.96)">
+          <sc-if value="{{playing}}" hint-placeholder-val="{{false}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1.2"></rect><rect x="14" y="5" width="4" height="14" rx="1.2"></rect></svg></sc-if>
+          <sc-if value="{{paused}}" hint-placeholder-val="{{true}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.6v12.8a1 1 0 0 0 1.5.9l10-6.4a1 1 0 0 0 0-1.7l-10-6.4A1 1 0 0 0 8 5.6z"></path></svg></sc-if>
+        </span>
+        <span onClick="{{next}}" title="Next" style="width:42px;height:42px;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer" style-hover="background:var(--raised)">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><rect x="16.4" y="5" width="2.6" height="14" rx="1"></rect><path d="M5 5.5v13a.8.8 0 0 0 1.2.7l9.3-6.5a.8.8 0 0 0 0-1.4L6.2 4.8A.8.8 0 0 0 5 5.5z"></path></svg>
+        </span>
+        <span onClick="{{cycleRepeat}}" title="Repeat" style="position:relative;width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;color:{{repC}}" style-hover="background:var(--raised)">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11V9.5A3.5 3.5 0 0 1 7.5 6H20M17 3l3 3-3 3M20 13v1.5a3.5 3.5 0 0 1-3.5 3.5H4M7 21l-3-3 3-3"></path></svg>
+          <span style="position:absolute;top:3px;right:2px;font-size:9px;font-weight:800;color:var(--acc)">{{repOne}}</span>
+          <span style="position:absolute;bottom:2px;left:50%;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:{{repDot}}"></span>
+        </span>
+      </div>
+      <div style="width:100%;max-width:620px;display:flex;align-items:center;gap:12px">
+        <span style="width:44px;text-align:right;font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--mute)">{{elapsed}}</span>
+        <div onClick="{{seek}}" title="Seek (← →)" style="flex:1;height:20px;position:relative;cursor:pointer">
+          <div style="position:absolute;left:0;right:0;top:8px;height:5px;border-radius:3px;background:var(--well)"></div>
+          <div style="position:absolute;left:0;top:8px;height:5px;border-radius:3px;background:var(--ink);width:{{pct}}"></div>
+          <div style="position:absolute;top:4px;width:13px;height:13px;margin-left:-6.5px;border-radius:50%;background:var(--ink);left:{{pct}};box-shadow:0 0 0 3px var(--tile)"></div>
+        </div>
+        <span style="width:44px;font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--mute)">{{remain}}</span>
+      </div>
+    </div>
+    <div style="display:flex;align-items:center;gap:12px;justify-content:flex-end">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" fill="currentColor"></path><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"></path></svg>
+      <div onClick="{{setVol}}" title="Volume" style="width:96px;height:20px;position:relative;cursor:pointer">
+        <div style="position:absolute;left:0;right:0;top:8px;height:5px;border-radius:3px;background:var(--well)"></div>
+        <div style="position:absolute;left:0;top:8px;height:5px;border-radius:3px;background:var(--ink);width:{{volPct}}"></div>
+        <div style="position:absolute;top:4px;width:13px;height:13px;margin-left:-6.5px;border-radius:50%;background:var(--ink);left:{{volPct}};box-shadow:0 0 0 3px var(--tile)"></div>
+      </div>
+      <span onClick="{{openSettings}}" title="Settings (Ctrl ,)" style="width:38px;height:38px;flex:none;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer" style-hover="background:var(--raised)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"></path></svg></span>
+      <span title="Output device" style="height:34px;max-width:130px;padding:0 12px;border-radius:999px;background:var(--raised);display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;white-space:nowrap;overflow:hidden">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" style="flex:none"><rect x="6" y="3" width="12" height="18" rx="2.5"></rect><circle cx="12" cy="14" r="3"></circle></svg>
+        <span style="overflow:hidden;text-overflow:ellipsis">Speakers</span>
+      </span>
+      <span onClick="{{toggleMini}}" title="Mini player (Ctrl M)" style="width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer" style-hover="background:var(--raised)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.5"></rect><rect x="12" y="12" width="6" height="4" rx="1" fill="currentColor"></rect></svg></span>
+      <span onClick="{{toggleQueue}}" title="Queue" style="width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;background:{{qBtnBg}};color:{{qBtnFg}}" style-hover="filter:brightness(1.05)">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 6h12M4 12h12M4 18h8"></path><path d="M17 15v6l4-3z" fill="currentColor"></path></svg>
+      </span>
+    </div>
+  </div>
+
+  <sc-if value="{{menuOpen}}" hint-placeholder-val="{{false}}">
+    <div onClick="{{stop}}" style="position:absolute;left:{{menuX}};top:{{menuY}};z-index:30;width:210px;background:var(--paper);border-radius:16px;padding:6px;box-shadow:0 14px 36px rgba(30,20,10,0.25);display:flex;flex-direction:column;gap:1px">
+      <sc-for list="{{menuItems}}" as="m" hint-placeholder-count="6">
+        <div onClick="{{m.act}}" style="display:flex;align-items:center;padding:8px 12px;border-radius:10px;font-size:14px;font-weight:{{m.fw}};cursor:pointer;margin-top:{{m.mt}}" style-hover="background:var(--raised)"><span style="flex:1">{{m.label}}</span><span style="font-size:11px;font-weight:600;color:var(--mute);white-space:nowrap">{{m.key}}</span></div>
+      </sc-for>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{dlgOpen}}" hint-placeholder-val="{{false}}">
+    <div onClick="{{dlg.cancel}}" style="position:absolute;inset:0;z-index:40;background:rgba(20,19,18,0.38);display:flex;align-items:center;justify-content:center">
+      <div onClick="{{stop}}" style="width:640px;box-sizing:border-box;background:var(--paper);border-radius:28px;padding:28px;display:flex;flex-direction:column;gap:20px;box-shadow:0 30px 80px rgba(20,15,10,0.35)">
+        <div style="display:flex;align-items:center;gap:18px">
+          <div style="width:88px;height:88px;flex:none;border-radius:16px;background:{{dlg.art}};color:rgba(255,255,255,0.9);display:flex;align-items:flex-end;padding:10px;box-sizing:border-box;font-size:20px;font-weight:800">{{dlg.ini}}</div>
+          <div style="display:flex;flex-direction:column;gap:10px;min-width:0;flex:1">
+            <div style="display:flex;flex-direction:column;font-weight:800;font-size:26px;line-height:1.05;letter-spacing:-0.02em;min-width:0"><span>{{dlg.title}}</span><span style="color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{dlg.sub}}</span></div>
+            <sc-if value="{{dlg.isAlbumE}}" hint-placeholder-val="{{false}}">
+              <div style="display:flex;gap:6px">
+                <span style="height:30px;padding:0 14px;border-radius:999px;background:var(--raised);display:inline-flex;align-items:center;font-size:12px;font-weight:700;cursor:pointer">Change artwork…</span>
+                <span style="height:30px;padding:0 14px;border-radius:999px;display:inline-flex;align-items:center;font-size:12px;font-weight:700;color:var(--mute);cursor:pointer">Remove</span>
+              </div>
+            </sc-if>
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 14px">
+          <sc-for list="{{dlg.fields}}" as="f" hint-placeholder-count="6">
+            <label style="grid-column:{{f.span}};display:flex;flex-direction:column;gap:6px;min-width:0">
+              <span style="font-size:11px;font-weight:700;letter-spacing:0.06em;color:var(--mute)">{{f.label}}</span>
+              <input value="{{f.val}}" onChange="{{f.set}}" style="height:40px;box-sizing:border-box;border:0;border-radius:12px;background:var(--raised);padding:0 14px;font-family:inherit;font-size:14px;font-weight:600;color:var(--ink);outline:none;min-width:0" style-focus="box-shadow:0 0 0 2px var(--acc)">
+            </label>
+          </sc-for>
+          <div style="grid-column:span 2;display:flex;flex-direction:column;gap:6px">
+            <span style="font-size:11px;font-weight:700;letter-spacing:0.06em;color:var(--mute)">Source</span>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              <sc-for list="{{dlg.srcChips}}" as="c" hint-placeholder-count="5"><span onClick="{{c.pick}}" style="height:32px;padding:0 14px;border-radius:999px;display:inline-flex;align-items:center;font-size:13px;font-weight:700;cursor:pointer;background:{{c.bg}};color:{{c.fg}}">{{c.label}}</span></sc-for>
+            </div>
+          </div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px;padding:14px 16px;border-radius:16px;background:var(--ground)">
+          <div style="display:grid;grid-template-columns:72px minmax(0,1fr);gap:12px;align-items:baseline"><span style="font-size:11px;font-weight:700;letter-spacing:0.06em;color:var(--mute)">FILE</span><span style="font-size:13px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{dlg.file}}</span></div>
+          <sc-if value="{{dlg.isTrack}}" hint-placeholder-val="{{true}}">
+            <div style="display:grid;grid-template-columns:72px minmax(0,1fr);gap:12px;align-items:baseline"><span style="font-size:11px;font-weight:700;letter-spacing:0.06em;color:var(--mute)">BPM · KEY</span><span style="font-size:13px;font-weight:600"><span>{{dlg.deckVal}}</span><span style="font-weight:500;color:var(--mute);margin-left:10px">{{t.deckNote}}</span></span></div>
+          </sc-if>
+        </div>
+        <div style="display:flex;align-items:center;gap:12px">
+          <div onClick="{{dlg.toggleTags}}" style="display:flex;align-items:center;gap:10px;cursor:pointer;font-size:14px;font-weight:600">
+            <span style="width:18px;height:18px;box-sizing:border-box;border-radius:5px;border:2px solid {{dlg.tagsBd}};background:{{dlg.tagsBg}};color:var(--accInk);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800">{{dlg.tagsMark}}</span>Also write tags to file
+          </div>
+          <div style="flex:1"></div>
+          <span onClick="{{dlg.cancel}}" style="height:44px;padding:0 20px;border-radius:999px;background:var(--raised);display:inline-flex;align-items:center;font-size:14px;font-weight:700;cursor:pointer">Cancel</span>
+          <span onClick="{{dlg.save}}" style="height:44px;padding:0 24px;border-radius:999px;background:var(--acc);color:var(--accInk);display:inline-flex;align-items:center;font-size:14px;font-weight:700;cursor:pointer" style-hover="filter:brightness(1.08)">Save</span>
+        </div>
+        <span style="font-size:12px;font-weight:500;line-height:1.45;color:var(--mute)">{{t.editNote}}</span>
+      </div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{setOpen}}" hint-placeholder-val="{{false}}">
+    <div onClick="{{st.close}}" style="position:absolute;inset:0;z-index:44;background:rgba(20,19,18,0.38);display:flex;align-items:center;justify-content:center">
+      <div onClick="{{stop}}" style="width:1040px;height:720px;box-sizing:border-box;background:var(--ground);border-radius:28px;padding:16px;display:grid;grid-template-columns:220px minmax(0,1fr);gap:16px;box-shadow:0 30px 80px rgba(20,15,10,0.35)">
+        <div style="background:var(--tile);border-radius:22px;padding:18px 10px;display:flex;flex-direction:column;gap:2px">
+          <div style="display:flex;flex-direction:column;line-height:1;font-weight:800;font-size:22px;letter-spacing:-0.02em;padding:0 10px 16px"><span>Settings</span><span style="color:var(--soft)">moum player</span></div>
+          <sc-for list="{{st.nav}}" as="n" hint-placeholder-count="7">
+            <div onClick="{{n.go}}" style="padding:9px 12px;border-radius:12px;font-size:14px;font-weight:{{n.fw}};background:{{n.bg}};cursor:pointer" style-hover="background:var(--raised)">{{n.label}}</div>
+          </sc-for>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:14px;min-height:0;min-width:0">
+          <div style="display:flex;align-items:flex-start;padding:8px 6px 0 6px">
+            <div style="display:flex;flex-direction:column;font-weight:800;font-size:30px;line-height:1.02;letter-spacing:-0.025em"><span>{{st.title}}</span><span style="color:var(--soft)">{{st.sub}}</span></div>
+            <div style="flex:1"></div>
+            <span onClick="{{st.close}}" style="height:40px;padding:0 20px;border-radius:999px;background:var(--ink);color:var(--paper);display:inline-flex;align-items:center;font-size:14px;font-weight:700;cursor:pointer">Done</span>
+          </div>
+          <div style="flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;background:var(--paper);border-radius:22px;padding:8px 24px">
+            <sc-for list="{{st.rows}}" as="r" hint-placeholder-count="6">
+              <div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:20px;align-items:center;padding:16px 0;border-bottom:1px solid var(--raised)">
+                <div style="display:flex;flex-direction:column;gap:4px;min-width:0">
+                  <sc-if value="{{r.isStatus}}" hint-placeholder-val="{{false}}"><div style="display:flex;align-items:center;gap:8px"><span style="width:9px;height:9px;border-radius:50%;background:{{r.dot}}"></span><span style="font-size:15px;font-weight:700">{{r.label}}</span></div></sc-if>
+                  <sc-if value="{{r.isInfo}}" hint-placeholder-val="{{false}}"><span style="font-size:13px;font-weight:600;color:var(--mute)">{{r.label}}</span></sc-if>
+                  <sc-if value="{{r.isSeg}}" hint-placeholder-val="{{true}}"><span style="font-size:15px;font-weight:700">{{r.label}}</span></sc-if>
+                  <sc-if value="{{r.isTog}}" hint-placeholder-val="{{false}}"><span style="font-size:15px;font-weight:700">{{r.label}}</span></sc-if>
+                  <sc-if value="{{r.isBtn}}" hint-placeholder-val="{{false}}"><span style="font-size:15px;font-weight:700">{{r.label}}</span></sc-if>
+                  <sc-if value="{{r.isFolders}}" hint-placeholder-val="{{false}}"><span style="font-size:15px;font-weight:700">{{r.label}}</span></sc-if>
+                  <sc-if value="{{r.isChips}}" hint-placeholder-val="{{false}}"><span style="font-size:15px;font-weight:700">{{r.label}}</span></sc-if>
+                  <sc-if value="{{r.isSlider}}" hint-placeholder-val="{{false}}"><span style="font-size:15px;font-weight:700">{{r.label}}</span></sc-if>
+                  <span style="font-size:13px;font-weight:500;line-height:1.45;color:var(--mute);text-wrap:pretty;overflow-wrap:anywhere">{{r.hint}}</span>
+                  <sc-if value="{{r.isFolders}}" hint-placeholder-val="{{false}}">
+                    <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px">
+                      <sc-for list="{{r.folders}}" as="f" hint-placeholder-count="2">
+                        <div style="display:flex;align-items:center;gap:10px;height:40px;padding:0 6px 0 14px;border-radius:12px;background:var(--raised)">
+                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" style="flex:none;color:var(--mute)"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>
+                          <span style="flex:1;font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{f.path}}</span>
+                          <span onClick="{{f.remove}}" style="width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:16px;color:var(--mute);cursor:pointer" style-hover="background:var(--paper);color:var(--ink)">×</span>
+                        </div>
+                      </sc-for>
+                    </div>
+                  </sc-if>
+                  <sc-if value="{{r.isKeys}}" hint-placeholder-val="{{false}}">
+                    <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 32px">
+                      <sc-for list="{{r.keys}}" as="k" hint-placeholder-count="10">
+                        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;height:40px;border-bottom:1px solid var(--raised)"><span style="font-size:14px;font-weight:600">{{k.action}}</span><span style="padding:3px 10px;border-radius:8px;background:var(--raised);font-size:12px;font-weight:700;white-space:nowrap">{{k.key}}</span></div>
+                      </sc-for>
+                    </div>
+                  </sc-if>
+                </div>
+                <div style="display:flex;align-items:center;gap:8px;justify-content:flex-end;align-self:{{r.selfAlign}}">
+                  <sc-if value="{{r.isSeg}}" hint-placeholder-val="{{true}}">
+                    <div style="display:flex;gap:2px;padding:3px;border-radius:999px;background:var(--well)">
+                      <sc-for list="{{r.opts}}" as="o" hint-placeholder-count="2"><span onClick="{{o.pick}}" style="padding:7px 14px;border-radius:999px;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap;background:{{o.bg}};color:{{o.fg}}">{{o.label}}</span></sc-for>
+                    </div>
+                  </sc-if>
+                  <sc-if value="{{r.isTog}}" hint-placeholder-val="{{false}}">
+                    <span onClick="{{r.toggle}}" style="position:relative;width:44px;height:26px;border-radius:13px;background:{{r.tBg}};cursor:pointer;flex:none"><span style="position:absolute;top:2px;left:{{r.tX}};width:22px;height:22px;border-radius:50%;background:var(--paper);box-shadow:0 1px 3px rgba(0,0,0,0.25)"></span></span>
+                  </sc-if>
+                  <sc-if value="{{r.isBtn}}" hint-placeholder-val="{{false}}">
+                    <sc-for list="{{r.btns}}" as="b" hint-placeholder-count="1"><span onClick="{{b.act}}" style="height:38px;padding:0 18px;border-radius:999px;background:{{b.bg}};color:{{b.fg}};display:inline-flex;align-items:center;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap">{{b.label}}</span></sc-for>
+                  </sc-if>
+                  <sc-if value="{{r.isStatus}}" hint-placeholder-val="{{false}}">
+                    <sc-for list="{{r.btns}}" as="b" hint-placeholder-count="2"><span onClick="{{b.act}}" style="height:38px;padding:0 18px;border-radius:999px;background:{{b.bg}};color:{{b.fg}};display:inline-flex;align-items:center;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap">{{b.label}}</span></sc-for>
+                  </sc-if>
+                  <sc-if value="{{r.isFolders}}" hint-placeholder-val="{{false}}">
+                    <span onClick="{{r.add}}" style="height:38px;padding:0 18px;border-radius:999px;background:var(--ink);color:var(--paper);display:inline-flex;align-items:center;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap">Add folder…</span>
+                  </sc-if>
+                  <sc-if value="{{r.isChips}}" hint-placeholder-val="{{false}}">
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;max-width:420px">
+                      <sc-for list="{{r.chips}}" as="c" hint-placeholder-count="6"><span onClick="{{c.pick}}" style="height:32px;padding:0 14px;border-radius:999px;display:inline-flex;align-items:center;font-size:13px;font-weight:700;cursor:pointer;background:{{c.bg}};color:{{c.fg}}">{{c.label}}</span></sc-for>
+                    </div>
+                  </sc-if>
+                  <sc-if value="{{r.isSlider}}" hint-placeholder-val="{{false}}">
+                    <div onClick="{{r.set}}" style="width:200px;height:24px;position:relative;cursor:pointer">
+                      <div style="position:absolute;left:0;right:0;top:10px;height:5px;border-radius:3px;background:var(--well)"></div>
+                      <div style="position:absolute;left:0;top:10px;height:5px;border-radius:3px;background:var(--ink);width:{{r.pct}}"></div>
+                      <div style="position:absolute;top:5px;width:15px;height:15px;margin-left:-7.5px;border-radius:50%;background:var(--ink);left:{{r.pct}};box-shadow:0 0 0 3px var(--paper)"></div>
+                    </div>
+                    <span style="width:44px;text-align:right;font-size:14px;font-weight:700;font-variant-numeric:tabular-nums">{{r.val}}</span>
+                  </sc-if>
+                </div>
+              </div>
+            </sc-for>
+          </div>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{expOpen}}" hint-placeholder-val="{{false}}">
+    <div style="position:absolute;inset:0;z-index:45;background:rgba(20,19,18,0.38);display:flex;align-items:center;justify-content:center">
+      <div onClick="{{stop}}" style="width:1080px;max-height:820px;box-sizing:border-box;background:var(--ground);border-radius:28px;padding:26px 28px 24px;display:flex;flex-direction:column;gap:18px;box-shadow:0 30px 80px rgba(20,15,10,0.35)">
+        <div style="display:flex;align-items:flex-start;gap:16px">
+          <div style="display:flex;flex-direction:column;font-weight:800;font-size:30px;line-height:1.02;letter-spacing:-0.025em;min-width:0"><span>Export library</span><span style="color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">to {{ex.destName}}</span></div>
+          <div style="flex:1"></div>
+          <span style="font-size:13px;font-weight:600;color:var(--mute);margin-top:6px">USB, HDD or folder · for DJ use, backup or another PC</span>
+        </div>
+
+        <sc-if value="{{ex.setup}}" hint-placeholder-val="{{true}}">
+          <div style="display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:18px;min-height:0">
+            <div style="display:flex;flex-direction:column;gap:18px;min-width:0">
+              <div style="display:flex;flex-direction:column;gap:8px">
+                <span style="font-size:11px;font-weight:700;letter-spacing:0.06em;color:var(--mute)">DESTINATION</span>
+                <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px">
+                  <sc-for list="{{ex.drives}}" as="dv" hint-placeholder-count="3">
+                    <div onClick="{{dv.pick}}" style="display:flex;flex-direction:column;gap:6px;padding:14px;border-radius:18px;background:{{dv.bg}};outline:{{dv.ol}};outline-offset:-2px;cursor:pointer;min-width:0">
+                      <span style="font-size:15px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{dv.name}}</span>
+                      <span style="font-size:12px;font-weight:500;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{dv.sub}}</span>
+                      <sc-if value="{{dv.hasBar}}" hint-placeholder-val="{{true}}">
+                        <div style="height:5px;border-radius:3px;background:var(--well);overflow:hidden;margin-top:2px"><div style="height:5px;background:var(--ink);width:{{dv.usedPct}}"></div></div>
+                      </sc-if>
+                      <div style="display:flex;justify-content:space-between;gap:8px;font-size:11px;font-weight:600;color:var(--mute)"><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{dv.last}}</span><span style="white-space:nowrap">{{dv.freeTxt}}</span></div>
+                    </div>
+                  </sc-for>
+                </div>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:8px">
+                <span style="font-size:11px;font-weight:700;letter-spacing:0.06em;color:var(--mute)">PURPOSE</span>
+                <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px">
+                  <sc-for list="{{ex.presets}}" as="pr" hint-placeholder-count="3">
+                    <div onClick="{{pr.pick}}" style="display:flex;flex-direction:column;gap:4px;padding:12px 14px;border-radius:18px;background:{{pr.bg}};outline:{{pr.ol}};outline-offset:-2px;cursor:pointer">
+                      <span style="font-size:15px;font-weight:800">{{pr.label}}</span>
+                      <span style="font-size:12px;font-weight:500;line-height:1.4;color:var(--mute);text-wrap:pretty">{{pr.desc}}</span>
+                    </div>
+                  </sc-for>
+                </div>
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 18px">
+                <span style="grid-column:span 2;font-size:11px;font-weight:700;letter-spacing:0.06em;color:var(--mute)">INCLUDE</span>
+                <sc-for list="{{ex.incl}}" as="ic" hint-placeholder-count="6">
+                  <div onClick="{{ic.toggle}}" style="display:flex;align-items:center;gap:10px;cursor:pointer;min-width:0">
+                    <span style="width:18px;height:18px;flex:none;box-sizing:border-box;border-radius:5px;border:2px solid {{ic.bd}};background:{{ic.bg}};color:var(--accInk);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800">{{ic.mark}}</span>
+                    <div style="display:flex;flex-direction:column;min-width:0"><span style="font-size:14px;font-weight:700">{{ic.label}}</span><span style="font-size:12px;font-weight:500;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ic.hint}}</span></div>
+                  </div>
+                </sc-for>
+              </div>
+              <div style="display:grid;grid-template-columns:110px minmax(0,1fr);gap:10px 14px;align-items:center">
+                <span style="font-size:11px;font-weight:700;letter-spacing:0.06em;color:var(--mute)">SONGS</span>
+                <div style="display:flex;gap:2px;padding:3px;border-radius:999px;background:var(--well);justify-self:start">
+                  <sc-for list="{{ex.scopeSeg}}" as="o" hint-placeholder-count="2"><span onClick="{{o.pick}}" style="padding:6px 14px;border-radius:999px;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap;background:{{o.bg}};color:{{o.fg}}">{{o.label}}</span></sc-for>
+                </div>
+                <sc-if value="{{ex.isPls}}" hint-placeholder-val="{{false}}">
+                  <span></span>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap">
+                    <sc-for list="{{ex.plChips}}" as="c" hint-placeholder-count="4"><span onClick="{{c.pick}}" style="height:30px;padding:0 12px;border-radius:999px;display:inline-flex;align-items:center;font-size:12px;font-weight:700;cursor:pointer;background:{{c.bg}};color:{{c.fg}}">{{c.label}}</span></sc-for>
+                  </div>
+                </sc-if>
+                <span style="font-size:11px;font-weight:700;letter-spacing:0.06em;color:var(--mute)">SYNC</span>
+                <div style="display:flex;gap:2px;padding:3px;border-radius:999px;background:var(--well);justify-self:start">
+                  <sc-for list="{{ex.modeSeg}}" as="o" hint-placeholder-count="2"><span onClick="{{o.pick}}" style="padding:6px 14px;border-radius:999px;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap;background:{{o.bg}};color:{{o.fg}}">{{o.label}}</span></sc-for>
+                </div>
+                <span></span>
+                <span style="font-size:12px;font-weight:500;line-height:1.4;color:var(--mute)">{{ex.modeNote}}</span>
+                <span style="font-size:11px;font-weight:700;letter-spacing:0.06em;color:var(--mute)">FOLDERS</span>
+                <div style="display:flex;gap:2px;padding:3px;border-radius:999px;background:var(--well);justify-self:start">
+                  <sc-for list="{{ex.layoutSeg}}" as="o" hint-placeholder-count="3"><span onClick="{{o.pick}}" style="padding:6px 14px;border-radius:999px;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap;background:{{o.bg}};color:{{o.fg}}">{{o.label}}</span></sc-for>
+                </div>
+              </div>
+            </div>
+
+            <div style="background:var(--tile);border-radius:22px;padding:20px;display:flex;flex-direction:column;gap:14px;min-height:0">
+              <span style="font-size:11px;font-weight:700;letter-spacing:0.06em;color:var(--mute)">SUMMARY</span>
+              <div style="display:flex;flex-direction:column;font-weight:800;font-size:28px;line-height:1.02;letter-spacing:-0.02em"><span>{{ex.sumTitle}}</span><span style="color:var(--soft)">{{ex.sumSub}}</span></div>
+              <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">
+                <sc-for list="{{ex.stats}}" as="st" hint-placeholder-count="4">
+                  <div style="padding:10px 12px;border-radius:14px;background:var(--raised);display:flex;flex-direction:column;gap:2px"><span style="font-size:11px;font-weight:700;letter-spacing:0.04em;color:var(--mute)">{{st.label}}</span><span style="font-size:20px;font-weight:800;font-variant-numeric:tabular-nums">{{st.val}}</span></div>
+                </sc-for>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600">
+                <div style="display:flex;justify-content:space-between;gap:8px"><span style="color:var(--mute)">To copy</span><span style="font-variant-numeric:tabular-nums">{{ex.copyTxt}}</span></div>
+                <div style="display:flex;justify-content:space-between;gap:8px"><span style="color:var(--mute)">Time</span><span style="font-variant-numeric:tabular-nums">{{ex.timeTxt}}</span></div>
+              </div>
+              <sc-if value="{{ex.hasCap}}" hint-placeholder-val="{{true}}">
+                <div style="display:flex;flex-direction:column;gap:6px">
+                  <div style="height:8px;border-radius:4px;background:var(--well);overflow:hidden;display:flex"><div style="height:8px;background:var(--ink);width:{{ex.spacePct}}"></div><div style="height:8px;background:var(--acc);width:{{ex.addPct}}"></div></div>
+                  <span style="font-size:12px;font-weight:600;color:var(--mute)">{{ex.freeTxt}}</span>
+                </div>
+              </sc-if>
+              <sc-if value="{{ex.lack}}" hint-placeholder-val="{{false}}">
+                <div style="display:flex;gap:8px;padding:10px 12px;border-radius:14px;background:var(--raised);font-size:12px;font-weight:600;line-height:1.4"><span style="width:8px;height:8px;flex:none;margin-top:4px;border-radius:50%;background:var(--warn)"></span>{{ex.warnTxt}}</div>
+              </sc-if>
+              <sc-if value="{{ex.fsNote}}" hint-placeholder-val="{{false}}">
+                <span style="font-size:12px;font-weight:500;line-height:1.4;color:var(--mute)">exFAT works with moum deck on Windows and Mac.</span>
+              </sc-if>
+              <div style="flex:1"></div>
+              <div onClick="{{ex.toggleVerify}}" style="display:flex;align-items:center;gap:10px;cursor:pointer;font-size:13px;font-weight:600">
+                <span style="width:18px;height:18px;flex:none;box-sizing:border-box;border-radius:5px;border:2px solid {{ex.verifyBd}};background:{{ex.verifyBg}};color:var(--accInk);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800">{{ex.verifyMark}}</span>Verify files after copying
+              </div>
+              <sc-if value="{{ex.canEject}}" hint-placeholder-val="{{true}}">
+                <div onClick="{{ex.toggleEject}}" style="display:flex;align-items:center;gap:10px;cursor:pointer;font-size:13px;font-weight:600">
+                  <span style="width:18px;height:18px;flex:none;box-sizing:border-box;border-radius:5px;border:2px solid {{ex.ejectBd}};background:{{ex.ejectBg}};color:var(--accInk);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800">{{ex.ejectMark}}</span>Eject when finished
+                </div>
+              </sc-if>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px">
+            <span style="font-size:12px;font-weight:500;color:var(--mute)">Only new and changed files are copied. Export again any time to bring the drive up to date.</span>
+            <div style="flex:1"></div>
+            <span onClick="{{ex.cancel}}" style="height:44px;padding:0 20px;border-radius:999px;background:var(--tile);display:inline-flex;align-items:center;font-size:14px;font-weight:700;cursor:pointer">Cancel</span>
+            <span onClick="{{ex.start}}" style="height:44px;padding:0 26px;border-radius:999px;background:{{ex.exportBg}};color:var(--accInk);display:inline-flex;align-items:center;font-size:14px;font-weight:700;cursor:pointer" style-hover="filter:brightness(1.08)">Export</span>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{ex.running}}" hint-placeholder-val="{{false}}">
+          <div style="background:var(--tile);border-radius:22px;padding:28px;display:flex;flex-direction:column;gap:14px">
+            <span style="font-size:11px;font-weight:700;letter-spacing:0.06em;color:var(--mute)">{{ex.phase}}</span>
+            <div style="height:10px;border-radius:5px;background:var(--well);overflow:hidden"><div style="height:10px;border-radius:5px;background:var(--acc);width:{{ex.progPct}}"></div></div>
+            <div style="display:flex;justify-content:space-between;gap:12px;font-size:14px;font-weight:700;font-variant-numeric:tabular-nums"><span>{{ex.progTxt}}</span><span style="color:var(--mute)">{{ex.leftTxt}}</span></div>
+            <span style="font-size:13px;font-weight:500;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ex.curFile}}</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px">
+            <span style="font-size:12px;font-weight:500;color:var(--mute)">You can keep listening while the export runs. Don't unplug the drive.</span>
+            <div style="flex:1"></div>
+            <span onClick="{{ex.cancel}}" style="height:44px;padding:0 20px;border-radius:999px;background:var(--tile);display:inline-flex;align-items:center;font-size:14px;font-weight:700;cursor:pointer">Cancel export</span>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{ex.done}}" hint-placeholder-val="{{false}}">
+          <div style="background:var(--tile);border-radius:22px;padding:28px;display:flex;align-items:center;gap:22px">
+            <div style="width:64px;height:64px;flex:none;border-radius:50%;background:var(--acc);color:var(--accInk);display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:800">✓</div>
+            <div style="display:flex;flex-direction:column;gap:6px;min-width:0">
+              <span style="font-size:24px;font-weight:800;letter-spacing:-0.02em">{{ex.doneTitle}}</span>
+              <span style="font-size:14px;font-weight:500;color:var(--mute)">{{ex.doneTxt}}</span>
+              <sc-if value="{{ex.hasEjectTxt}}" hint-placeholder-val="{{false}}"><span style="font-size:14px;font-weight:600">{{ex.ejectTxt}}</span></sc-if>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px">
+            <div style="flex:1"></div>
+            <span style="height:44px;padding:0 20px;border-radius:999px;background:var(--tile);display:inline-flex;align-items:center;font-size:14px;font-weight:700;cursor:pointer">Show log</span>
+            <span onClick="{{ex.close}}" style="height:44px;padding:0 26px;border-radius:999px;background:var(--ink);color:var(--paper);display:inline-flex;align-items:center;font-size:14px;font-weight:700;cursor:pointer">Done</span>
+          </div>
+        </sc-if>
+      </div>
+    </div>
+  </sc-if>
+</div>
+</sc-if>
+<div style="display:flex;flex-wrap:wrap;gap:8px 24px;max-width:1440px;white-space:nowrap;font-size:13px;font-weight:600;color:#5d564e">
+  <span>Space play / pause</span><span>← → seek 5 s</span><span>↑ ↓ select</span><span>Enter play</span><span>Ctrl F search</span><span>Ctrl M mini player</span><span>Ctrl E export library</span><span>Ctrl + / − / 0 display size</span><span>Ctrl 1–4 views</span><span>Right-click a song for queue actions · drag to reorder the queue</span>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;theme&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;light&quot;,&quot;dark&quot;],&quot;default&quot;:&quot;light&quot;,&quot;tsType&quot;:&quot;'light'|'dark'&quot;},&quot;lang&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;en&quot;,&quot;ja&quot;],&quot;default&quot;:&quot;en&quot;,&quot;tsType&quot;:&quot;'en'|'ja'&quot;},&quot;state&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;normal&quot;,&quot;empty&quot;,&quot;noDb&quot;,&quot;locked&quot;,&quot;unplayable&quot;],&quot;default&quot;:&quot;normal&quot;,&quot;tsType&quot;:&quot;string&quot;},&quot;uiScale&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[80,90,100,110,125],&quot;default&quot;:100,&quot;tsType&quot;:&quot;number&quot;,&quot;unit&quot;:&quot;%&quot;}}">
+const THEMES = {
+  light: { ground:'#d4ccc3', tile:'#c9c0b6', raised:'#e3ddd5', paper:'#f8f6f2', well:'#b9afa4', groove:'#a3998e', ink:'#141312', mute:'#5d564e', soft:'#857c72', acc:'#0b7f78', accInk:'#ffffff', accSoft:'#cfe3df', warn:'#e8453c' },
+  dark:  { ground:'#161514', tile:'#22201e', raised:'#2f2c29', paper:'#1b1a18', well:'#3b3733', groove:'#57514b', ink:'#f1ede8', mute:'#ada59c', soft:'#7f786f', acc:'#3cc4b8', accInk:'#0b1413', accSoft:'#1d3734', warn:'#ff6b5e' }
+};
+const TX = {
+  en: {
+    search: 'Search songs, artists, albums, key',
+    empty: 'Add a folder or import from moum deck to start listening.',
+    zero: 'Check the spelling, or search by artist, album or key.',
+    queueEmpty: 'The queue is empty. Right-click a song and choose Play next or Add to queue.',
+    noDb: 'moum deck database not found. BPM and Key are hidden until moum deck has analysed your library.',
+    locked: 'moum deck is using its database right now. BPM and Key will refresh when it is free.',
+    unplayable: '“Tram Line 4.m4a” can’t be played. ffmpeg is needed for m4a files.',
+    editNote: 'Saved to the moum player library. moum deck is not changed.', deckNote: 'From moum deck analysis. Change it in moum deck.',
+    dbOk: 'BPM and Key come from moum deck. Read-only.', dbNo: 'Not found. BPM and Key hidden.', dbLock: 'In use by moum deck. Showing last values.'
+  },
+  ja: {
+    search: '曲・アーティスト・アルバム・キーで検索',
+    empty: 'フォルダを追加するか、moum deck から取り込むと再生できます。',
+    zero: '綴りを確かめるか、アーティスト・アルバム・キーで検索してください。',
+    queueEmpty: 'キューは空です。曲を右クリックして Play next か Add to queue を選んでください。',
+    noDb: 'moum deck のデータベースが見つかりません。moum deck でライブラリを解析すると BPM とキーが表示されます。',
+    locked: 'moum deck がデータベースを使用中です。空き次第 BPM とキーを更新します。',
+    unplayable: '「Tram Line 4.m4a」を再生できません。m4a の再生には ffmpeg が必要です。',
+    editNote: 'moum player のライブラリに保存します。moum deck は変更しません。', deckNote: 'moum deck の解析値です。変更は moum deck で行います。',
+    dbOk: 'BPM とキーは moum deck の解析値です（読み取り専用）。', dbNo: '見つかりません。BPM とキーは非表示です。', dbLock: 'moum deck が使用中です。前回の値を表示しています。'
+  }
+};
+const ART = ['#e9b949','#9aa7b0','#d9764a','#6f7f73','#b9a38c','#3d4a5c','#a8645a','#7c8fa6'];
+const ALB = [
+  ['Low Tide Sessions','Neon Tidal',2021,['Harbour Lights','Glass Harbour','Salt Line','Breakwater','Undertow','Pier at Six']],
+  ['Paper Monuments','Cyan Press',2019,['Overprint','Register Mark','Halftone Sky','Bleed','Proof Sheet','Plate Four']],
+  ['Arcade Ritual','Arcade Ritual',2022,['Static Bloom','Parallel Streets','Coin Return','High Score','Attract Mode','Continue?']],
+  ['Night Ledger','Ferris & Vale',2020,['Midnight Ledger','Copper Rooms','Late Account','Balance','Quiet Hours','Closing']],
+  ['Tape Weather','Lumen Tape',2018,['Signal / Noise','Wow & Flutter','Hiss','Cassette Rain','Leader Tape','Side B']],
+  ['Index of Rooms','Velvet Index',2023,['Afterimage','Ink Bleed','Room 12','Hallway','Annex','Glass Door']],
+  ['Tram Line','Mori Kenta',2017,['Tram Line 9','Platform','Tram Line 4','Last Stop','Overhead Wire','Depot']],
+  ['Soft Machines','Halden',2024,['Idle Loop','Warm Start','Soft Reset','Fan Noise','Sleep Mode','Wake']]
+];
+const KEYS = ['8A','11B','2A','1A','6A','10A','8B','3A','12A','11A','4A','2B','1B','5A','9B','7A'];
+const DRIVES = [
+  { id: 'usb', name: 'MOUM_USB', kind: 'USB drive', fs: 'exFAT', cap: 64, free: 21.4, speed: 85, last: 'Last export Oct 31 · DJ USB', ratio: [0.29, 0.06, 2] },
+  { id: 'hdd', name: 'Backup HDD', kind: 'External HDD', fs: 'NTFS', cap: 2000, free: 1240, speed: 140, last: 'Last export Oct 12 · Backup', ratio: [0.08, 0.02, 1] },
+  { id: 'folder', name: 'Choose folder…', kind: 'Folder', fs: '', cap: 0, free: 380, speed: 400, last: 'D:\\moum export', ratio: [1, 0, 0] }
+];
+const PRESETS = {
+  dj: { label: 'DJ USB', desc: 'Music, artwork, playlists and analysis, laid out the way moum deck reads a USB.', incl: { music: true, art: true, pls: true, ana: true, edits: true, db: false }, mode: 'add', layout: 'deck' },
+  backup: { label: 'Backup', desc: 'Everything, including the library database and settings, as an exact copy.', incl: { music: true, art: true, pls: true, ana: true, edits: true, db: true }, mode: 'mirror', layout: 'keep' },
+  pc: { label: 'Another PC', desc: 'The library with relative paths, so moum player on another PC opens it as-is.', incl: { music: true, art: true, pls: true, ana: true, edits: true, db: true }, mode: 'mirror', layout: 'keep' }
+};
+const INCL = [['music', 'Music files', 'FLAC, MP3, M4A, WAV'], ['art', 'Artwork', 'Album covers'], ['pls', 'Playlists', 'From moum deck'], ['ana', 'moum deck analysis', 'BPM, key, cues, beat grid'], ['edits', 'Library edits', 'Properties and sources changed here'], ['db', 'Library database & settings', 'Needed to open the library on another PC']];
+const SOURCES = ['Bandcamp', 'Beatport', 'iTunes Store', 'CD', 'Other'];
+const ASRC = ['Bandcamp', 'CD', 'Beatport', 'iTunes Store', 'Bandcamp', 'Beatport', 'CD', 'Other'];
+const AGEN = ['House', 'Electronic', 'Tech House', 'Techno', 'Ambient', 'Techno', 'Downtempo', 'Ambient'];
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const TRACKS = [];
+ALB.forEach(([album, artist, year, titles], ai) => titles.forEach((title, i) => {
+  const id = TRACKS.length + 1, analysed = !(ai === 7 && i > 2);
+  TRACKS.push({ id, title, artist, albumArtist: artist, album, year, ai, src: ASRC[ai], genre: AGEN[ai], no: i + 1, dur: Math.round(180 + rnd() * 240),
+    bpm: analysed ? Math.round(88 + rnd() * 46) : null, key: analysed ? KEYS[Math.floor(rnd() * KEYS.length)] : null,
+    file: title + (ai === 6 && i === 2 ? '.m4a' : '.flac') });
+}));
+const PLAYLISTS = [['Friday Peak',[2,8,13,19,24,26,31,36]],['Warm-up',[1,4,9,15,22,30,40,43,45]],['Morning',[37,38,44,46,47,48]],['B2B 10/03',[3,7,12,14,18,20,27,33,35,41]]];
+const ini = s => s.split(/\s+/).filter(w => /[A-Za-z0-9]/.test(w[0])).slice(0, 2).map(w => w[0]).join('').toUpperCase();
+const fmt = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+const byId = id => TRACKS.find(t => t.id === id);
+
+class Component extends DCLogic {
+  state = { view: 'songs', filter: null, q: '', sort: { k: 'artist', dir: 1 }, sel: 2, cur: 2, playing: true, pos: 142,
+    shuffle: false, repeat: 'all', vol: 0.72, queue: [8, 13, 19, 24, 26], queueOpen: true,
+    cols: { album: true, bpm: true, key: true, src: false }, colsOpen: false, edit: null, exp: null, set: null, langOv: null, cfg: { login: false, splash: true, closeTo: 'tray', folders: ['D:\\Music', 'E:\\Bandcamp downloads'], watch: true, types: { FLAC: true, MP3: true, M4A: true, WAV: true, AIFF: true, OGG: false }, ffmpeg: false,
+      deckBpm: true, deckPls: true, deckRefresh: true, out: 'Speakers (Realtek)', excl: false, gapless: true, xfade: 0, level: 'track', resume: true, expDest: 'usb', expPurpose: 'dj', expVerify: true, expEject: true, updates: true, scanned: 'Today 09:12' }, mb: null, mini: false, themeOv: null, pin: true, menu: null, gridMode: 'grid', sFocus: false, drag: -1 };
+  frameRef = React.createRef(); searchRef = React.createRef();
+  componentDidMount() {
+    this.iv = setInterval(() => { if (this.state.playing && this.mode() !== 'empty') { const t = byId(this.state.cur); this.state.pos + 1 >= t.dur ? this.next() : this.setState(s => ({ pos: s.pos + 1 })); } }, 1000);
+    this.kd = e => {
+      const tag = (e.target.tagName || '').toLowerCase();
+      if (this.state.edit) { if (e.key === 'Escape') this.setState({ edit: null }); return; }
+      if (this.state.set) { if (e.key === 'Escape') this.setState({ set: null }); return; }
+      if ((e.ctrlKey || e.metaKey) && e.key === ',') { e.preventDefault(); this.setState({ set: { sec: 'general' }, mb: null, menu: null }); return; }
+      if (this.state.exp) { if (e.key === 'Escape' && this.state.exp.step !== 'running') this.setState({ exp: null }); return; }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'e') { e.preventDefault(); this.openExport(); return; }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'i') { e.preventDefault(); this.openEdit('track', this.state.sel); return; }
+      if (e.ctrlKey || e.metaKey) { const k = e.key.toLowerCase(), V = { '1': 'songs', '2': 'albums', '3': 'artists', '4': 'playlists' };
+        if (k === '=' || k === '+' || k === ';') { e.preventDefault(); this.setZoom(1); return; }
+        if (k === '-') { e.preventDefault(); this.setZoom(-1); return; }
+        if (k === '0') { e.preventDefault(); this.setZoom(0); return; }
+        if (k === 'm') { e.preventDefault(); this.setState(st => ({ mini: !st.mini })); return; }
+        if (k === 'q') { e.preventDefault(); this.setState(st => ({ queueOpen: !st.queueOpen })); return; }
+        if (k === 'd') { e.preventDefault(); this.setState(st => ({ themeOv: (st.themeOv ?? this.props.theme ?? 'light') === 'dark' ? 'light' : 'dark' })); return; }
+        if (V[k]) { e.preventDefault(); this.setState({ view: V[k], filter: null, q: '' }); return; } }
+      if (e.key === 'Escape' && this.state.mb) { this.setState({ mb: null }); return; }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); this.searchRef.current && this.searchRef.current.focus(); return; }
+      if (tag === 'input') { if (e.key === 'Escape') { this.setState({ q: '' }); e.target.blur(); } else if (e.key === 'ArrowDown' || e.key === 'Enter') { e.target.blur(); } else return; }
+      if (e.key === ' ') { e.preventDefault(); this.setState(s => ({ playing: !s.playing })); }
+      else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); const t = byId(this.state.cur); this.setState(s => ({ pos: Math.max(0, Math.min(t.dur - 1, s.pos + (e.key === 'ArrowLeft' ? -5 : 5))) })); }
+      else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const ids = this.list().map(t => t.id); if (!ids.length) return;
+        const i = ids.indexOf(this.state.sel), n = e.key === 'ArrowDown' ? Math.min(ids.length - 1, i + 1) : Math.max(0, i - 1); this.setState({ sel: ids[n < 0 ? 0 : n] }); }
+      else if (e.key === 'Enter') { this.play(this.state.sel); }
+      else if (e.key === 'Escape') { this.setState({ menu: null, colsOpen: false }); }
+    };
+    document.addEventListener('keydown', this.kd);
+  }
+  componentWillUnmount() { clearInterval(this.iv); clearInterval(this.expIv); document.removeEventListener('keydown', this.kd); }
+  mode() { return this.props.state ?? 'normal'; }
+  zoom() { return this.state.zoom ?? (this.props.uiScale ?? 100) / 100; }
+  fw() { return 1440 / this.zoom(); }
+  setZoom(dir) { const Z = [0.8, 0.9, 1, 1.1, 1.25], z = this.zoom(); let i = Z.findIndex(v => Math.abs(v - z) < 0.01); if (i < 0) i = 2;
+    this.setState({ zoom: dir === 0 ? 1 : Z[Math.max(0, Math.min(Z.length - 1, i + dir))], menu: null, mb: null }); }
+  menuBar() {
+    const s = this.state, dark = (s.themeOv ?? this.props.theme ?? 'light') === 'dark', close = { mb: null };
+    const go = v => () => this.setState({ view: v, filter: null, q: '', ...close });
+    const M = {
+      File: [['Add folder…', 'Ctrl O'], ['Import from moum deck…', ''], '-', ['Export library…', 'Ctrl E', () => this.openExport()], ['Export again to MOUM_USB', '', () => this.openExport('usb')], '-', ['Show in folder', ''], '-', ['Settings…', 'Ctrl ,', () => this.setState({ set: { sec: 'general' }, mb: null })], '-', ['Exit', 'Alt F4']],
+      Edit: [['Edit properties…', 'Ctrl I', () => this.openEdit('track', s.sel)], ['Find', 'Ctrl F', () => { this.setState(close); this.searchRef.current && this.searchRef.current.focus(); }], '-', ['Select all', 'Ctrl A'], ['Copy', 'Ctrl C'], '-', ['Remove from library', 'Del']],
+      View: [['Songs', 'Ctrl 1', go('songs'), s.view === 'songs' && !s.filter], ['Albums', 'Ctrl 2', go('albums'), s.view === 'albums'], ['Artists', 'Ctrl 3', go('artists'), s.view === 'artists'], ['Playlists', 'Ctrl 4', go('playlists'), s.view === 'playlists'], '-',
+        ['Show queue', 'Ctrl Q', () => this.setState(st => ({ queueOpen: !st.queueOpen, ...close })), s.queueOpen], ['Dark mode', 'Ctrl D', () => this.setState({ themeOv: dark ? 'light' : 'dark', ...close }), dark], '-',
+        ['Zoom in', 'Ctrl +', () => this.setZoom(1)], ['Zoom out', 'Ctrl −', () => this.setZoom(-1)], ['Actual size', 'Ctrl 0', () => this.setZoom(0), Math.abs(this.zoom() - 1) < 0.01], '-',
+        ['Mini player', 'Ctrl M', () => this.setState({ mini: true, ...close })]],
+      Controls: [[s.playing ? 'Pause' : 'Play', 'Space', () => this.setState(st => ({ playing: !st.playing, ...close }))], ['Next', 'Ctrl →', () => { this.next(); this.setState(close); }], ['Previous', 'Ctrl ←', () => { this.prev(); this.setState(close); }], '-',
+        ['Shuffle', 'Ctrl S', () => this.setState(st => ({ shuffle: !st.shuffle, ...close })), s.shuffle], ['Repeat off', '', () => this.setState({ repeat: 'off', ...close }), s.repeat === 'off'], ['Repeat all', '', () => this.setState({ repeat: 'all', ...close }), s.repeat === 'all'], ['Repeat one', '', () => this.setState({ repeat: 'one', ...close }), s.repeat === 'one'], '-',
+        ['Volume up', 'Ctrl ↑', () => this.setState(st => ({ vol: Math.min(1, st.vol + 0.1), ...close }))], ['Volume down', 'Ctrl ↓', () => this.setState(st => ({ vol: Math.max(0, st.vol - 0.1), ...close }))]],
+      Help: [['Keyboard shortcuts', 'F1'], ['Third-party notices', ''], '-', ['About moum player', '']]
+    };
+    const menus = Object.keys(M).map(name => ({ label: name, bg: s.mb && s.mb.name === name ? 'var(--raised)' : 'transparent',
+      open: e => { e.stopPropagation(); const r = this.frameRef.current.getBoundingClientRect(), sc = r.width / this.fw(), b = e.currentTarget.getBoundingClientRect();
+        this.setState(st => ({ menu: null, colsOpen: false, mb: st.mb && st.mb.name === name ? null : { name, x: (b.left - r.left) / sc } })); },
+      hover: e => { if (!this.state.mb || this.state.mb.name === name) return; const r = this.frameRef.current.getBoundingClientRect(), sc = r.width / this.fw(), b = e.currentTarget.getBoundingClientRect();
+        this.setState({ mb: { name, x: (b.left - r.left) / sc } }); } }));
+    const items = s.mb ? M[s.mb.name].map(it => it === '-' ? { sep: true, item: false, label: '', key: '', mark: '', act: () => {} }
+      : { sep: false, item: true, label: it[0], key: it[1], mark: it[3] ? '✓' : '', act: e => { e.stopPropagation(); (it[2] || (() => this.setState(close)))(); } }) : [];
+    return { menus, mbOpen: !!s.mb, mbX: s.mb ? s.mb.x + 'px' : '0px', mbItems: items };
+  }
+  openExport(dest) { const p = PRESETS.dj;
+    this.setState({ menu: null, mb: null, colsOpen: false, exp: { step: 'setup', dest: dest || 'usb', preset: 'dj', incl: { ...p.incl }, mode: p.mode, layout: p.layout, scope: 'all', pls: [0, 1], verify: true, eject: true, prog: 0 } }); }
+  setExp(p) { this.setState(st => ({ exp: { ...st.exp, ...p } })); }
+  expCalc() {
+    const x = this.state.exp, d = DRIVES.find(v => v.id === x.dest);
+    const ids = x.scope === 'all' ? TRACKS.map(t => t.id) : [...new Set(x.pls.flatMap(i => PLAYLISTS[i][1]))];
+    const ts = ids.map(byId), n = ts.length;
+    const gb = (x.incl.music ? ts.reduce((a, t) => a + t.dur * 0.11, 0) / 1024 : 0) + (x.incl.art ? new Set(ts.map(t => t.ai)).size * 0.004 : 0) + (x.incl.db ? 0.05 : 0) + 0.001;
+    const nw = Math.round(n * d.ratio[0]), ch = Math.round(n * d.ratio[1]), rm = x.mode === 'mirror' ? d.ratio[2] : 0;
+    const files = nw + ch, copyGb = n ? gb * files / n : 0;
+    return { d, ts, n, gb, nw, ch, rm, un: Math.max(0, n - nw - ch), files, copyGb, secs: copyGb * 1024 / d.speed };
+  }
+  startExport() { const c = this.expCalc(); this.setExp({ step: 'running', prog: 0 }); clearInterval(this.expIv);
+    this.expIv = setInterval(() => { const x = this.state.exp; if (!x || x.step !== 'running') { clearInterval(this.expIv); return; }
+      const p = Math.min(1, x.prog + 0.02 + Math.random() * 0.02); this.setExp(p >= 1 ? { prog: 1, step: 'done' } : { prog: p }); if (p >= 1) clearInterval(this.expIv); }, 140); }
+  expVM() {
+    const x = this.state.exp; if (!x) return { expOpen: false, ex: { drives: [], presets: [], incl: [], plChips: [], scopeSeg: [], modeSeg: [], layoutSeg: [], stats: [] } };
+    const c = this.expCalc(), d = c.d, on = { bg: 'var(--ink)', fg: 'var(--paper)' }, off = { bg: 'transparent', fg: 'var(--ink)' };
+    const gbf = v => v >= 100 ? Math.round(v).toLocaleString() + ' GB' : v >= 1 ? v.toFixed(1) + ' GB' : Math.max(1, Math.round(v * 1024)) + ' MB';
+    const tf = s => s < 60 ? Math.max(1, Math.round(s)) + ' s' : Math.round(s / 60) + ' min';
+    const short = x.preset === 'dj' && d.fs === 'exFAT';
+    const lack = c.copyGb > d.free;
+    const drives = DRIVES.map(v => { const sel = v.id === x.dest, used = v.cap ? (1 - v.free / v.cap) * 100 : 0;
+      return { name: v.name, sub: v.cap ? v.kind + ' · ' + v.fs + ' · ' + gbf(v.cap) : 'Any folder or network drive', last: v.last, usedPct: used.toFixed(0) + '%', hasBar: !!v.cap,
+        freeTxt: v.cap ? gbf(v.free) + ' free' : '', bg: sel ? 'var(--paper)' : 'var(--raised)', ol: sel ? '2px solid var(--acc)' : '2px solid transparent', pick: () => this.setExp({ dest: v.id }) }; });
+    const presets = Object.entries(PRESETS).map(([k, p]) => { const sel = x.preset === k;
+      return { label: p.label, desc: p.desc, bg: sel ? 'var(--paper)' : 'var(--raised)', ol: sel ? '2px solid var(--acc)' : '2px solid transparent', mark: sel ? '●' : '',
+        pick: () => this.setExp({ preset: k, incl: { ...p.incl }, mode: p.mode, layout: p.layout }) }; });
+    const incl = INCL.map(([k, label, hint]) => ({ label, hint, mark: x.incl[k] ? '✓' : '', bg: x.incl[k] ? 'var(--acc)' : 'transparent', bd: x.incl[k] ? 'var(--acc)' : 'var(--groove)',
+      toggle: () => this.setState(st => ({ exp: { ...st.exp, incl: { ...st.exp.incl, [k]: !st.exp.incl[k] } } })) }));
+    const plChips = PLAYLISTS.map(([n, ids], i) => { const s = x.pls.includes(i); return { label: n + ' · ' + ids.length, ...(s ? on : { bg: 'var(--raised)', fg: 'var(--ink)' }),
+      pick: () => this.setState(st => ({ exp: { ...st.exp, pls: s ? st.exp.pls.filter(z => z !== i) : [...st.exp.pls, i] } })) }; });
+    const seg = (cur, opts, key) => opts.map(([k, label]) => ({ label, ...(cur === k ? on : off), pick: () => this.setExp({ [key]: k }) }));
+    const done = Math.round(c.files * x.prog), curT = c.ts[Math.min(c.ts.length - 1, Math.floor(x.prog * Math.max(1, c.files)))] || c.ts[0];
+    const stats = [['New', c.nw], ['Changed', c.ch], ...(x.mode === 'mirror' ? [['Removed', c.rm]] : []), ['Unchanged', c.un]].map(([label, v]) => ({ label, val: String(v) }));
+    return { expOpen: true, ex: {
+      setup: x.step === 'setup', running: x.step === 'running', done: x.step === 'done',
+      destName: d.id === 'folder' ? 'D:\\moum export' : d.name, drives, presets, incl, plChips,
+      scopeSeg: seg(x.scope, [['all', 'Whole library'], ['pls', 'Playlists only']], 'scope'), isPls: x.scope === 'pls',
+      modeSeg: seg(x.mode, [['add', 'Add and update'], ['mirror', 'Mirror']], 'mode'),
+      modeNote: x.mode === 'mirror' ? 'Songs removed from the library are also removed from ' + (d.id === 'folder' ? 'the folder' : d.name) + '.' : 'Nothing is deleted. Files already on the drive that are not in the library are left alone.',
+      layoutSeg: seg(x.layout, [['deck', 'moum deck layout'], ['keep', 'Same as library'], ['aa', 'Artist › Album']], 'layout'),
+      sumTitle: c.n + ' songs', sumSub: gbf(c.gb), stats, copyTxt: c.files + ' files · ' + gbf(c.copyGb), timeTxt: tf(c.secs) + ' at ~' + d.speed + ' MB/s',
+      freeTxt: gbf(Math.max(0, d.free - c.copyGb)) + ' free after export', spacePct: d.cap ? ((1 - d.free / d.cap) * 100).toFixed(1) + '%' : '0%', addPct: d.cap ? Math.min(100, c.copyGb / d.cap * 100).toFixed(1) + '%' : '0%', hasCap: !!d.cap,
+      lack, okSpace: !lack, warnTxt: 'Not enough space on ' + d.name + '. Free ' + gbf(c.copyGb - d.free) + ' or choose fewer songs.',
+      fsNote: short, verifyMark: x.verify ? '✓' : '', verifyBg: x.verify ? 'var(--acc)' : 'transparent', verifyBd: x.verify ? 'var(--acc)' : 'var(--groove)', toggleVerify: () => this.setExp({ verify: !x.verify }),
+      ejectMark: x.eject ? '✓' : '', ejectBg: x.eject ? 'var(--acc)' : 'transparent', ejectBd: x.eject ? 'var(--acc)' : 'var(--groove)', toggleEject: () => this.setExp({ eject: !x.eject }), canEject: !!d.cap,
+      canExport: !lack && c.n > 0 && Object.values(x.incl).some(Boolean), exportBg: !lack && c.n > 0 ? 'var(--acc)' : 'var(--well)',
+      start: () => { if (!lack && c.n > 0) this.startExport(); }, cancel: () => { clearInterval(this.expIv); this.setState({ exp: null }); },
+      progPct: (x.prog * 100).toFixed(1) + '%', progTxt: done + ' of ' + c.files + ' files · ' + gbf(c.copyGb * x.prog) + ' of ' + gbf(c.copyGb),
+      curFile: curT ? curT.artist + ' \\ ' + curT.album + ' \\ ' + String(curT.no).padStart(2, '0') + ' ' + curT.file : '', leftTxt: tf(c.secs * (1 - x.prog)) + ' left · ' + d.speed + ' MB/s',
+      phase: x.prog < 0.85 ? 'Copying music and artwork' : x.verify ? 'Verifying copied files' : 'Writing playlists and analysis',
+      doneTitle: (d.id === 'folder' ? 'Folder' : d.name) + ' is up to date', doneTxt: c.files + ' files copied' + (x.mode === 'mirror' && c.rm ? ', ' + c.rm + ' removed' : '') + (x.verify ? ', all verified' : '') + '.',
+      ejectTxt: x.eject && d.cap ? d.name + ' was ejected. You can unplug it.' : '', hasEjectTxt: !!(x.eject && d.cap),
+      close: () => this.setState({ exp: null }) } };
+  }
+  setVM() {
+    const s = this.state; if (!s.set) return { setOpen: false, st: { nav: [], rows: [] } };
+    const ja = (s.langOv ?? this.props.lang ?? 'en') === 'ja', c = s.cfg, sec = s.set.sec;
+    const on = { bg: 'var(--ink)', fg: 'var(--paper)' }, off = { bg: 'transparent', fg: 'var(--ink)' };
+    const put = (k, v) => this.setState(st => ({ cfg: { ...st.cfg, [k]: v } }));
+    const L = (en, jp) => ja ? jp : en;
+    const blank = { isSeg: false, isTog: false, isBtn: false, isFolders: false, isChips: false, isSlider: false, isInfo: false, isStatus: false, isKeys: false, opts: [], folders: [], chips: [], keys: [], btns: [] };
+    const seg = (label, hint, cur, opts, set) => ({ ...blank, isSeg: true, label, hint, opts: opts.map(([k, l]) => ({ label: l, ...(cur === k ? on : off), pick: () => set(k) })) });
+    const tog = (label, hint, k) => ({ ...blank, isTog: true, label, hint, tBg: c[k] ? 'var(--acc)' : 'var(--well)', tX: c[k] ? '20px' : '2px', toggle: () => put(k, !c[k]) });
+    const btn = (label, hint, btns) => ({ ...blank, isBtn: true, label, hint, btns: btns.map(([l, primary, act]) => ({ label: l, bg: primary ? 'var(--ink)' : 'var(--raised)', fg: primary ? 'var(--paper)' : 'var(--ink)', act: act || (() => {}) })) });
+    const head = (label) => ({ ...blank, isInfo: true, label, hint: '' });
+    const z = this.zoom(), dark = (s.themeOv ?? this.props.theme ?? 'light') === 'dark';
+    const SECS = [['general', 'General'], ['library', 'Library'], ['deck', 'moum deck'], ['playback', 'Playback'], ['export', 'Export'], ['keys', 'Shortcuts'], ['about', 'About']];
+    let rows = [], title = '', sub = '';
+    if (sec === 'general') { title = 'General'; sub = L('Language, look and startup', '言語・表示・起動');
+      rows = [seg('Language', L('Descriptions and messages. Labels stay in English.', '説明文とメッセージの言語。ラベルは英語のままです。'), ja ? 'ja' : 'en', [['en', 'English'], ['ja', '日本語']], v => this.setState({ langOv: v })),
+        seg('Theme', '', s.themeOv ?? this.props.theme ?? 'light', [['light', 'Light'], ['dark', 'Dark']], v => this.setState({ themeOv: v })),
+        seg('Display size', L('Also Ctrl + / Ctrl − / Ctrl 0.', 'Ctrl + / Ctrl − / Ctrl 0 でも変更できます。'), String(Math.round(z * 100)), [['80', '80%'], ['90', '90%'], ['100', '100%'], ['110', '110%'], ['125', '125%']], v => this.setState({ zoom: Number(v) / 100 })),
+        tog('Open at sign-in', L('Start moum player when you sign in to Windows.', 'Windows へのサインイン時に起動します。'), 'login'),
+        tog('Show splash screen', L('While the library and the moum deck database load.', 'ライブラリと moum deck のデータベースを読み込む間に表示します。'), 'splash'),
+        seg('Close button', L('Keep playing in the tray, or quit moum player.', 'トレイで再生を続けるか、終了するかを選びます。'), c.closeTo, [['tray', 'Keep playing in tray'], ['quit', 'Quit']], v => put('closeTo', v))]; }
+    if (sec === 'library') { title = 'Library'; sub = L('Music folders and file types', '音楽フォルダとファイル形式');
+      rows = [{ ...blank, isFolders: true, label: 'Music folders', hint: L('moum player scans these folders for music.', 'これらのフォルダの音楽を読み込みます。'),
+          folders: c.folders.map((f, i) => ({ path: f, remove: () => put('folders', c.folders.filter((_, j) => j !== i)) })), add: () => put('folders', [...c.folders, 'F:\\New folder']) },
+        tog('Watch folders', L('Add new files automatically when they appear.', '新しいファイルを自動で追加します。'), 'watch'),
+        btn('Rescan library', L('Last scan ' + c.scanned + ' · 2,418 files', '最終スキャン ' + c.scanned + ' · 2,418 ファイル'), [['Rescan now', false, () => put('scanned', 'Just now')]]),
+        { ...blank, isChips: true, label: 'File types', hint: '', chips: Object.keys(c.types).map(k => ({ label: k, ...(c.types[k] ? on : { bg: 'var(--raised)', fg: 'var(--mute)' }), pick: () => put('types', { ...c.types, [k]: !c.types[k] }) })) },
+        { ...blank, isStatus: true, label: 'ffmpeg', hint: c.ffmpeg ? L('Installed · M4A and OGG can be played.', 'インストール済み · M4A と OGG を再生できます。') : L('Not found. Needed to play M4A and OGG files.', '見つかりません。M4A と OGG の再生に必要です。'),
+          dot: c.ffmpeg ? 'var(--acc)' : 'var(--warn)', btns: c.ffmpeg ? [] : [{ label: 'Install…', bg: 'var(--ink)', fg: 'var(--paper)', act: () => put('ffmpeg', true) }, { label: 'Locate…', bg: 'var(--raised)', fg: 'var(--ink)', act: () => {} }] }]; }
+    if (sec === 'deck') { const m = this.mode(); title = 'moum deck'; sub = L('Read-only link to the deck library', 'deck ライブラリとの読み取り専用の連携');
+      rows = [{ ...blank, isStatus: true, label: m === 'noDb' ? 'Not found' : m === 'locked' ? 'In use by moum deck' : 'Connected', hint: 'C:\\Users\\DJ\\AppData\\Roaming\\moum deck\\library.db',
+          dot: m === 'noDb' ? 'var(--warn)' : m === 'locked' ? '#e0a400' : 'var(--acc)', btns: [{ label: 'Locate…', bg: 'var(--raised)', fg: 'var(--ink)', act: () => {} }, { label: 'Refresh now', bg: 'var(--raised)', fg: 'var(--ink)', act: () => {} }] },
+        tog('Show BPM and key', L('From moum deck analysis. Editing happens in moum deck.', 'moum deck の解析値を表示します。編集は moum deck で行います。'), 'deckBpm'),
+        tog('Show deck playlists', L('Listed under PLAYLISTS · FROM DECK. Read-only.', 'サイドバーの PLAYLISTS · FROM DECK に表示します（読み取り専用）。'), 'deckPls'),
+        tog('Refresh when moum deck closes', L('Pick up new analysis and playlists automatically.', '新しい解析値とプレイリストを自動で取り込みます。'), 'deckRefresh'),
+        head(L('moum player never writes to the moum deck database.', 'moum player が moum deck のデータベースに書き込むことはありません。'))]; }
+    if (sec === 'playback') { title = 'Playback'; sub = L('Output and playback behaviour', '出力と再生の動作');
+      rows = [seg('Output device', '', c.out, [['Speakers (Realtek)', 'Speakers (Realtek)'], ['Headphones', 'Headphones'], ['System default', 'System default']], v => put('out', v)),
+        tog('Exclusive mode', L('Bypass the Windows mixer for bit-perfect output. Other apps are muted.', 'Windows のミキサーを通さず出力します。他のアプリの音は出なくなります。'), 'excl'),
+        tog('Gapless playback', L('No silence between tracks on the same album.', '同じアルバムの曲間を無音なしでつなぎます。'), 'gapless'),
+        { ...blank, isSlider: true, label: 'Crossfade', hint: L('Between songs that are not on the same album.', '別のアルバムの曲どうしで重ねます。'), val: c.xfade ? c.xfade + ' s' : 'Off', pct: (c.xfade / 12 * 100) + '%',
+          set: e => { const r = e.currentTarget.getBoundingClientRect(); put('xfade', Math.round(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * 12)); } },
+        seg('Volume levelling', L('Uses ReplayGain tags, or moum deck auto gain when present.', 'ReplayGain タグ、または moum deck の Auto gain を使います。'), c.level, [['off', 'Off'], ['track', 'Track'], ['album', 'Album']], v => put('level', v)),
+        tog('Resume where I left off', L('Reopen with the same song, position and queue.', '前回の曲・位置・キューから再開します。'), 'resume')]; }
+    if (sec === 'export') { title = 'Export'; sub = L('Defaults for Export library', 'ライブラリ書き出しの既定値');
+      rows = [seg('Default destination', '', c.expDest, [['usb', 'MOUM_USB'], ['hdd', 'Backup HDD'], ['folder', 'Folder']], v => put('expDest', v)),
+        seg('Default purpose', '', c.expPurpose, [['dj', 'DJ USB'], ['backup', 'Backup'], ['pc', 'Another PC']], v => put('expPurpose', v)),
+        tog('Verify files after copying', '', 'expVerify'), tog('Eject when finished', L('USB and external drives only.', 'USB と外付けドライブのみ。'), 'expEject'),
+        btn('Export library', L('Last export Oct 31 to MOUM_USB.', '最終書き出し 10/31 · MOUM_USB'), [['Export now…', true, () => { this.setState({ set: null }); this.openExport(c.expDest); }]])]; }
+    if (sec === 'keys') { title = 'Shortcuts'; sub = L('Keyboard', 'キーボード');
+      rows = [{ ...blank, isKeys: true, label: '', hint: '', keys: [['Play / pause', 'Space'], ['Seek 5 s', '← →'], ['Select', '↑ ↓'], ['Play selected', 'Enter'], ['Search', 'Ctrl F'], ['Edit properties', 'Ctrl I'], ['Export library', 'Ctrl E'], ['Settings', 'Ctrl ,'], ['Mini player', 'Ctrl M'], ['Views', 'Ctrl 1–4'], ['Queue', 'Ctrl Q'], ['Dark mode', 'Ctrl D'], ['Display size', 'Ctrl + / − / 0'], ['Next / previous', 'Ctrl → / ←']].map(([a, b]) => ({ action: a, key: b })) }]; }
+    if (sec === 'about') { title = 'moum player'; sub = 'v0.1.0';
+      rows = [tog('Check for updates', L('Once a day.', '1 日 1 回確認します。'), 'updates'), btn('Updates', L('You are on the latest version.', '最新版です。'), [['Check now', false]]), btn('Licences', '', [['Third-party notices', false]])]; }
+    rows = rows.map(r => ({ ...r, selfAlign: r.isFolders ? 'flex-start' : 'center' }));
+    return { setOpen: true, st: { title, sub, rows, close: () => this.setState({ set: null }),
+      nav: SECS.map(([k, label]) => ({ label, bg: sec === k ? 'var(--paper)' : 'transparent', fw: sec === k ? '700' : '500', go: () => this.setState({ set: { sec: k } }) })) } };
+  }
+  playAlbum(ai, shuf) { let ids = TRACKS.filter(t => t.ai === ai).sort((a, b) => a.no - b.no).map(t => t.id);
+    if (shuf) ids = ids.map(v => [Math.random(), v]).sort((a, b) => a[0] - b[0]).map(v => v[1]);
+    this.setState({ cur: ids[0], sel: ids[0], pos: 0, playing: true, queue: ids.slice(1), menu: null, shuffle: !!shuf }); }
+  albumMenu(ai) {
+    const ids = TRACKS.filter(t => t.ai === ai).sort((a, b) => a.no - b.no).map(t => t.id);
+    return [['Play', '', () => this.playAlbum(ai, false), '700', '0'],
+      ['Play next', '', () => this.setState(st => ({ queue: [...ids, ...st.queue.filter(z => !ids.includes(z))], menu: null })), '500', '0'],
+      ['Add to queue', '', () => this.setState(st => ({ queue: [...st.queue.filter(z => !ids.includes(z)), ...ids], menu: null })), '500', '0'],
+      ['Edit album info…', '', () => this.openEdit('album', ai), '500', '6px'],
+      ['Change artwork…', '', () => this.openEdit('album', ai), '500', '0'],
+      ['Show in folder', '', () => this.setState({ menu: null }), '500', '6px']].map(([label, key, act, fw, mt]) => ({ label, key, act, fw, mt }));
+  }
+  openEdit(kind, key) {
+    if (kind === 'track') { const x = byId(key); this.setState({ menu: null, edit: { kind, key, tags: false, f: { title: x.title, artist: x.artist, albumArtist: x.albumArtist, album: x.album, genre: x.genre, no: String(x.no), year: String(x.year), src: x.src } } }); }
+    else { const a = ALB[key]; this.setState({ menu: null, edit: { kind, key, tags: false, f: { album: a[0], albumArtist: a[1], year: String(a[2]), genre: AGEN[key], src: ASRC[key] } } }); }
+  }
+  saveEdit() {
+    const e = this.state.edit, f = e.f;
+    if (e.kind === 'track') Object.assign(byId(e.key), { title: f.title, artist: f.artist, albumArtist: f.albumArtist, album: f.album, genre: f.genre, no: parseInt(f.no) || 0, year: parseInt(f.year) || 0, src: f.src });
+    else { const a = ALB[e.key], old = a[1]; a[0] = f.album; a[1] = f.albumArtist; a[2] = parseInt(f.year) || a[2]; AGEN[e.key] = f.genre; ASRC[e.key] = f.src;
+      TRACKS.filter(t => t.ai === e.key).forEach(t => { t.album = f.album; t.albumArtist = f.albumArtist; if (t.artist === old) t.artist = f.albumArtist; t.year = a[2]; t.genre = f.genre; t.src = f.src; }); }
+    this.setState({ edit: null });
+  }
+  play(id) { this.setState({ cur: id, sel: id, pos: 0, playing: true, menu: null }); }
+  next() { const s = this.state; if (s.queue.length) { this.setState({ cur: s.queue[0], queue: s.queue.slice(1), pos: 0 }); return; }
+    const ids = this.list().map(t => t.id), i = ids.indexOf(s.cur); this.setState({ cur: ids[(i + 1) % ids.length] || s.cur, pos: 0 }); }
+  prev() { const s = this.state; if (s.pos > 3) { this.setState({ pos: 0 }); return; } const ids = this.list().map(t => t.id), i = ids.indexOf(s.cur); this.setState({ cur: ids[Math.max(0, i - 1)] || s.cur, pos: 0 }); }
+  list() {
+    const s = this.state; if (this.mode() === 'empty') return [];
+    let L = TRACKS;
+    const f = s.filter;
+    if (f) L = f.type === 'album' ? L.filter(t => t.ai === f.val).sort((a, b) => a.no - b.no) : f.type === 'artist' ? L.filter(t => t.artist === f.val) : f.type === 'src' ? L.filter(t => t.src === f.val) : PLAYLISTS[f.val][1].map(byId);
+    const q = s.q.trim().toLowerCase();
+    if (q) L = L.filter(t => [t.title, t.artist, t.album, t.key || ''].some(v => v.toLowerCase().includes(q)));
+    if (!(f && (f.type === 'pl' || f.type === 'album'))) {
+      const k = s.sort.k, d = s.sort.dir;
+      L = [...L].sort((a, b) => { let x = a[k], y = b[k]; if (k === 'album') { x = a.album + String(a.no).padStart(2, '0'); y = b.album + String(b.no).padStart(2, '0'); }
+        if (k === 'artist') { x = a.artist + a.album + String(a.no).padStart(2, '0'); y = b.artist + b.album + String(b.no).padStart(2, '0'); }
+        if (x == null) return 1; if (y == null) return -1; return (x > y ? 1 : x < y ? -1 : 0) * d; });
+    }
+    return L;
+  }
+  renderVals() {
+    const s = this.state, mode = this.mode(), lang = s.langOv ?? this.props.lang ?? 'en', th = THEMES[s.themeOv ?? this.props.theme ?? 'light'], t = TX[lang];
+    const empty = mode === 'empty', noDb = mode === 'noDb', locked = mode === 'locked';
+    const L = this.list(), nowT = byId(s.cur), q = s.q.trim();
+    const isGroupView = !s.filter && (s.view === 'albums' || s.view === 'artists' || s.view === 'playlists');
+    const go = (view) => () => this.setState({ view, filter: null, q: '', menu: null });
+    const counts = empty ? { songs: 0, albums: 0, artists: 0, playlists: 0 } : { songs: TRACKS.length, albums: ALB.length, artists: new Set(TRACKS.map(x => x.artist)).size, playlists: PLAYLISTS.length };
+    const nav = [['songs','Songs'],['albums','Albums'],['artists','Artists'],['playlists','Playlists']].map(([k, label]) => {
+      const on = s.view === k && (!s.filter || (s.filter.type !== 'pl' && s.filter.type !== 'src')); return { label, count: counts[k].toLocaleString(), go: go(k), bg: on ? 'var(--paper)' : 'transparent', fw: on ? '700' : '500' }; });
+    const pls = empty ? [] : PLAYLISTS.map(([name, ids], i) => { const on = s.filter && s.filter.type === 'pl' && s.filter.val === i;
+      return { name, count: ids.length, bg: on ? 'var(--paper)' : 'transparent', fw: on ? '700' : '500', go: () => this.setState({ view: 'playlists', filter: { type: 'pl', val: i }, q: '' }) }; });
+    const total = L.reduce((a, x) => a + x.dur, 0);
+    let head;
+    const isAlbum = !!s.filter && s.filter.type === 'album';
+    const srcs = empty ? [] : SOURCES.map(n => { const on2 = s.filter && s.filter.type === 'src' && s.filter.val === n;
+      return { name: n, count: TRACKS.filter(x => x.src === n).length, bg: on2 ? 'var(--paper)' : 'transparent', fw: on2 ? '700' : '500', go: () => this.setState({ view: 'songs', filter: { type: 'src', val: n }, q: '' }) }; });
+    if (isAlbum) head = { title: 'Albums', sub: ALB.length + ' albums' };
+    else if (s.filter) head = { title: s.filter.type === 'pl' ? PLAYLISTS[s.filter.val][0] : s.filter.val, sub: L.length + ' songs · ' + Math.round(total / 60) + ' min' };
+    else if (s.view === 'songs') head = { title: 'Songs', sub: q ? L.length + ' of ' + TRACKS.length + ' songs' : (empty ? '0 songs' : TRACKS.length + ' songs · ' + Math.round(TRACKS.reduce((a, x) => a + x.dur, 0) / 3600) + ' h') };
+    else head = { title: s.view[0].toUpperCase() + s.view.slice(1), sub: counts[s.view] + ' ' + s.view };
+    const dimDb = noDb;
+    const colsDef = [['n', '#', '36px', 'right', 'no'], ['title', 'TITLE', 'minmax(0,2.2fr)', 'left', 'title'], ['artist', 'ARTIST', 'minmax(0,1.4fr)', 'left', 'artist'],
+      ['album', 'ALBUM', 'minmax(0,1.4fr)', 'left', 'album'], ['time', 'TIME', '52px', 'right', 'dur'], ['bpm', 'BPM', '48px', 'right', 'bpm'], ['key', 'KEY', '40px', 'left', 'key'], ['src', 'SOURCE', '96px', 'left', 'src']]
+      .filter(c => (!(c[0] in s.cols) || s.cols[c[0]]) && !(isAlbum && c[0] === 'album'));
+    const gridCols = colsDef.map(c => c[2]).join(' ');
+    const colHeads = colsDef.map(([k, label, w, align, sk]) => ({ label: label + (s.sort.k === sk ? (s.sort.dir > 0 ? ' ↑' : ' ↓') : ''), align: align === 'right' ? 'right' : 'left',
+      fg: s.sort.k === sk ? 'var(--ink)' : 'var(--mute)', sort: () => this.setState(st => ({ sort: { k: sk, dir: st.sort.k === sk ? -st.sort.dir : 1 } })) }));
+    const rows = L.map((x, i) => { const now = x.id === s.cur, sel = x.id === s.sel;
+      return { n: isAlbum ? x.no : i + 1, now, notNow: !now, title: x.title, artist: x.artist, album: x.album, src: x.src, time: fmt(x.dur),
+        bpm: dimDb || !x.bpm ? '—' : x.bpm, key: dimDb || !x.key ? '—' : x.key, dc: dimDb ? 'var(--soft)' : 'var(--ink)',
+        art: ART[x.ai], ini: ini(x.album), tw: now ? '700' : '600', tc: now ? 'var(--acc)' : 'var(--ink)',
+        bg: now ? 'var(--accSoft)' : sel ? 'var(--raised)' : 'transparent', hover: now ? 'var(--accSoft)' : 'var(--raised)',
+        ol: sel ? '2px solid var(--acc)' : 'none',
+        select: e => { e.stopPropagation(); this.setState({ sel: x.id, menu: null, colsOpen: false }); },
+        play: () => this.play(x.id),
+        menu: e => { e.preventDefault(); e.stopPropagation(); const r = this.frameRef.current.getBoundingClientRect(), sc = r.width / this.fw();
+          this.setState({ sel: x.id, menu: { id: x.id, x: Math.min(1210, (e.clientX - r.left) / sc), y: Math.min(620, (e.clientY - r.top) / sc) } }); } }; });
+    let cards = [];
+    if (s.view === 'albums') cards = ALB.map(([a, ar, y, ts], i) => ({ title: a, sub: ar + ' · ' + y, meta: ts.length + ' songs', dur: fmt(TRACKS.filter(x => x.ai === i).reduce((p, x) => p + x.dur, 0)), art: ART[i], ini: ini(a), radius: '18px', radiusS: '10px', justify: 'flex-start', alignItems: 'flex-end', textAlign: 'left', go: () => this.setState({ view: 'albums', filter: { type: 'album', val: i }, q: '' }) }));
+    if (s.view === 'artists') cards = [...new Set(TRACKS.map(x => x.artist))].sort().map(ar => { const ts = TRACKS.filter(x => x.artist === ar), ai = ts[0].ai;
+      return { title: ar, sub: new Set(ts.map(x => x.album)).size + ' album · ' + ts.length + ' songs', meta: ts[0].album, dur: fmt(ts.reduce((p, x) => p + x.dur, 0)), art: ART[ai], ini: ini(ar), radius: '50%', radiusS: '50%', justify: 'center', alignItems: 'center', textAlign: 'center', go: () => this.setState({ view: 'songs', filter: { type: 'artist', val: ar }, sort: { k: 'album', dir: 1 } }) }; });
+    if (s.view === 'playlists') cards = PLAYLISTS.map(([n, ids], i) => ({ title: n, sub: ids.length + ' songs · moum deck', meta: 'Read-only', dur: fmt(ids.reduce((p, id) => p + byId(id).dur, 0)), art: ART[(i * 3 + 1) % 8], ini: ini(n), radius: '18px', radiusS: '10px', justify: 'flex-start', alignItems: 'flex-end', textAlign: 'left', go: () => this.setState({ view: 'playlists', filter: { type: 'pl', val: i } }) }));
+    const qq = s.q.trim().toLowerCase();
+    if (qq && isGroupView) cards = cards.filter(c => (c.title + ' ' + c.sub).toLowerCase().includes(qq));
+    const showEmpty = empty, zero = !empty && qq && (isGroupView ? cards.length === 0 : L.length === 0);
+    const on = { bg: 'var(--ink)', fg: 'var(--paper)' }, off = { bg: 'transparent', fg: 'var(--ink)' };
+    const queue = s.queue.map((id, i) => { const x = byId(id); return { title: x.title, artist: x.artist, time: fmt(x.dur), art: ART[x.ai], ini: ini(x.album), bg: s.drag === i ? 'var(--raised)' : 'transparent',
+      dragStart: e => { e.dataTransfer.effectAllowed = 'move'; this.setState({ drag: i }); }, dragOver: e => e.preventDefault(),
+      drop: e => { e.preventDefault(); this.setState(st => { if (st.drag < 0) return null; const a = [...st.queue], [m] = a.splice(st.drag, 1); a.splice(i, 0, m); return { queue: a, drag: -1 }; }); },
+      play: () => this.setState(st => ({ cur: id, pos: 0, playing: true, queue: st.queue.filter((_, j) => j !== i) })),
+      remove: e => { e.stopPropagation(); this.setState(st => ({ queue: st.queue.filter((_, j) => j !== i) })); } }; });
+    const m = s.menu, menuItems = !m ? [] : m.kind === 'album' ? this.albumMenu(m.ai) : [
+      ['Play', 'Enter', () => this.play(m.id), '700', '0'], ['Play next', '', () => this.setState(st => ({ queue: [m.id, ...st.queue.filter(z => z !== m.id)], menu: null })), '500', '0'],
+      ['Add to queue', '', () => this.setState(st => ({ queue: [...st.queue.filter(z => z !== m.id), m.id], menu: null })), '500', '0'],
+      ['Go to album', '', () => this.setState({ view: 'albums', filter: { type: 'album', val: byId(m.id).ai }, menu: null }), '500', '6px'],
+      ['Go to artist', '', () => this.setState({ view: 'songs', filter: { type: 'artist', val: byId(m.id).artist }, menu: null }), '500', '0'],
+      ['Edit properties…', 'Ctrl I', () => this.openEdit('track', m.id), '500', '6px'],
+      ['Show in folder', '', () => this.setState({ menu: null }), '500', '0']
+    ].map(([label, key, act, fw, mt]) => ({ label, key, act, fw, mt }));
+    const hai = isAlbum ? s.filter.val : 0, HA = ALB[hai], hts = TRACKS.filter(x => x.ai === hai);
+    const hero = { title: HA[0], artist: HA[1], kicker: ('Album · ' + ASRC[hai] + ' · FLAC').toUpperCase(), art: ART[hai], ini: ini(HA[0]),
+      meta: HA[2] + ' · ' + AGEN[hai] + ' · ' + hts.length + ' songs, ' + Math.round(hts.reduce((a, x) => a + x.dur, 0) / 60) + ' min',
+      play: () => this.playAlbum(hai, false), shuffle: () => this.playAlbum(hai, true),
+      more: e => { e.stopPropagation(); const r = this.frameRef.current.getBoundingClientRect(), sc = r.width / this.fw(), b = e.currentTarget.getBoundingClientRect();
+        this.setState({ colsOpen: false, menu: { kind: 'album', ai: hai, x: (b.left - r.left) / sc, y: (b.bottom - r.top) / sc + 8 } }); } };
+    const E = s.edit; let dlg = null;
+    if (E) {
+      const isT = E.kind === 'track', x = isT ? byId(E.key) : null, eai = isT ? x.ai : E.key;
+      const defs = isT ? [['title', 'Title', 'span 2'], ['artist', 'Artist', 'span 1'], ['albumArtist', 'Album artist', 'span 1'], ['album', 'Album', 'span 1'], ['genre', 'Genre', 'span 1'], ['no', 'Track #', 'span 1'], ['year', 'Year', 'span 1']]
+                       : [['album', 'Album', 'span 2'], ['albumArtist', 'Album artist', 'span 2'], ['year', 'Year', 'span 1'], ['genre', 'Genre', 'span 1']];
+      const setF = (k, v) => this.setState(st => ({ edit: { ...st.edit, f: { ...st.edit.f, [k]: v } } }));
+      dlg = { title: isT ? 'Edit properties' : 'Edit album', sub: isT ? x.title : ALB[eai][0], art: ART[eai], ini: ini(ALB[eai][0]), isTrack: isT, isAlbumE: !isT,
+        fields: defs.map(([k, label, span]) => ({ label, span, val: E.f[k], set: ev => setF(k, ev.target.value) })),
+        srcChips: SOURCES.map(n => ({ label: n, ...(E.f.src === n ? on : { bg: 'var(--raised)', fg: 'var(--ink)' }), pick: () => setF('src', n) })),
+        file: isT ? 'D:\\Music\\' + x.albumArtist + '\\' + x.album + '\\' + String(x.no).padStart(2, '0') + ' ' + x.file : hts.length + ' files · D:\\Music\\' + ALB[eai][1] + '\\' + ALB[eai][0],
+        deckVal: isT ? (noDb || !x.bpm ? '—' : x.bpm + ' BPM · ' + x.key) : '',
+        tagsMark: E.tags ? '✓' : '', tagsBg: E.tags ? 'var(--acc)' : 'transparent', tagsBd: E.tags ? 'var(--acc)' : 'var(--groove)',
+        toggleTags: () => this.setState(st => ({ edit: { ...st.edit, tags: !st.edit.tags } })),
+        save: () => this.saveEdit(), cancel: () => this.setState({ edit: null }) };
+    }
+    const repOn = s.repeat !== 'off';
+    const pct = (s.pos / nowT.dur * 100).toFixed(2) + '%';
+    return {
+      th, t, frameRef: this.frameRef, searchRef: this.searchRef, nav, pls, head, srcs, isAlbum, hero,
+      backToAlbums: () => this.setState({ view: 'albums', filter: null }),
+      dlgOpen: !!dlg, dlg: dlg || { fields: [], srcChips: [] },
+      db: noDb ? { dot: 'var(--warn)', label: 'deck DB · not found', sub: t.dbNo } : locked ? { dot: '#e0a400', label: 'deck DB · locked', sub: t.dbLock } : { dot: 'var(--acc)', label: 'deck DB · connected', sub: t.dbOk },
+      banner: noDb || locked, bannerText: noDb ? t.noDb : t.locked, bannerBtn: noDb ? 'Locate…' : 'Retry', bannerDot: noDb ? 'var(--warn)' : '#e0a400',
+      filterChip: !!s.filter && s.filter.type === 'artist', filterLabel: s.filter ? 'Artist: ' + s.filter.val : '',
+      clearFilter: e => { e.stopPropagation(); this.setState({ filter: null }); },
+      q: s.q, hasQ: !!s.q, noQ: !s.q, onSearch: e => this.setState({ q: e.target.value }), clearQ: () => { this.setState({ q: '' }); this.searchRef.current && this.searchRef.current.focus(); },
+      onSFocus: () => this.setState({ sFocus: true }), onSBlur: () => this.setState({ sFocus: false }), searchOl: s.sFocus ? '2px solid var(--acc)' : 'none',
+      isSongs: !isGroupView && !empty, isGridView: isGroupView && !empty,
+      colsOpen: s.colsOpen, toggleCols: e => { e.stopPropagation(); this.setState(st => ({ colsOpen: !st.colsOpen, menu: null })); }, stop: e => e.stopPropagation(),
+      colOpts: [['album', 'Album'], ['bpm', 'BPM'], ['key', 'Key'], ['src', 'Source']].map(([k, label]) => ({ label, mark: s.cols[k] ? '✓' : '', bg: s.cols[k] ? 'var(--acc)' : 'transparent', bd: s.cols[k] ? 'var(--acc)' : 'var(--groove)',
+        toggle: () => this.setState(st => ({ cols: { ...st.cols, [k]: !st.cols[k] } })) })),
+      cols: s.cols, gridCols, colHeads, rows, cards,
+      gridSeg: [['grid', 'Grid'], ['list', 'List']].map(([k, label]) => ({ label, ...(s.gridMode === k ? on : off), pick: () => this.setState({ gridMode: k }) })),
+      showEmpty, showZero: zero, showSongs: !empty && !zero && !isGroupView, showGrid: !empty && !zero && isGroupView && s.gridMode === 'grid', showGroupList: !empty && !zero && isGroupView && s.gridMode === 'list',
+      queueOpen: s.queueOpen, queue, hasQueue: queue.length > 0, noQueue: queue.length === 0, hasNow: !empty,
+      queueSub: queue.length + ' songs · ' + fmt(s.queue.reduce((a, id) => a + byId(id).dur, 0)), clearQueue: () => this.setState({ queue: [] }),
+      now: empty ? { title: 'Nothing playing', artist: '—', meta: '', art: 'var(--well)', ini: '' } : { title: nowT.title, artist: nowT.artist, meta: nowT.album + (noDb || !nowT.bpm ? '' : ' · ' + nowT.bpm + ' BPM · ' + nowT.key), art: ART[nowT.ai], ini: ini(nowT.album) },
+      showErr: mode === 'unplayable',
+      playing: s.playing && !empty, paused: !(s.playing && !empty),
+      togglePlay: () => this.setState(st => ({ playing: !st.playing })), next: () => this.next(), prev: () => this.prev(),
+      toggleShuffle: () => this.setState(st => ({ shuffle: !st.shuffle })), shufC: s.shuffle ? 'var(--acc)' : 'var(--ink)', shufDot: s.shuffle ? 'var(--acc)' : 'transparent',
+      cycleRepeat: () => this.setState(st => ({ repeat: st.repeat === 'off' ? 'all' : st.repeat === 'all' ? 'one' : 'off' })), repC: repOn ? 'var(--acc)' : 'var(--ink)', repDot: repOn ? 'var(--acc)' : 'transparent', repOne: s.repeat === 'one' ? '1' : '',
+      elapsed: empty ? '0:00' : fmt(s.pos), remain: empty ? '0:00' : '−' + fmt(nowT.dur - s.pos), pct: empty ? '0%' : pct,
+      seek: e => { const r = e.currentTarget.getBoundingClientRect(); this.setState({ pos: Math.round((e.clientX - r.left) / r.width * nowT.dur) }); },
+      volPct: (s.vol * 100).toFixed(0) + '%', setVol: e => { const r = e.currentTarget.getBoundingClientRect(); this.setState({ vol: Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) }); },
+      toggleQueue: e => { e.stopPropagation(); this.setState(st => ({ queueOpen: !st.queueOpen })); }, qBtnBg: s.queueOpen ? 'var(--ink)' : 'transparent', qBtnFg: s.queueOpen ? 'var(--paper)' : 'var(--ink)',
+      menuOpen: !!m, menuX: m ? m.x + 'px' : '0px', menuY: m ? m.y + 'px' : '0px', menuItems,
+      closeMenus: () => { if (s.menu || s.colsOpen || s.mb) this.setState({ menu: null, colsOpen: false, mb: null }); },
+      ...this.menuBar(), ...this.expVM(), ...this.setVM(), openSettings: e => { e.stopPropagation(); this.setState({ set: { sec: 'general' }, mb: null, menu: null }); },
+      zoomCss: String(this.zoom()), frameW: this.fw().toFixed(2) + 'px', frameH: (900 / this.zoom()).toFixed(2) + 'px',
+      zoomTxt: Math.round(this.zoom() * 100) + '%', zoomIn: e => { e.stopPropagation(); this.setZoom(1); }, zoomOut: e => { e.stopPropagation(); this.setZoom(-1); }, zoomReset: e => { e.stopPropagation(); this.setZoom(0); },
+      mini: s.mini, notMini: !s.mini, toggleMini: e => { e && e.stopPropagation && e.stopPropagation(); this.setState(st => ({ mini: !st.mini, mb: null, menu: null })); },
+      pinC: s.pin ? 'var(--acc)' : 'var(--mute)', togglePin: () => this.setState(st => ({ pin: !st.pin })), pinTitle: s.pin ? 'Always on top: on' : 'Always on top: off'
+    };
+  }
+}
+</script>
+</body>
+</html>

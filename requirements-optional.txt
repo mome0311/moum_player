@@ -1,0 +1,2 @@
+# Optional: SMTC media-key backend (unverified for unpackaged apps; moum player falls back to RegisterHotKey)
+# winrt-runtime / winrt-Windows.Media / winrt-Windows.Media.Playback / winrt-Windows.Foundation

@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<meta name="design_doc_mode" content="canvas">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700;800&display=swap">
+<style>
+body { margin: 0; background: #e8e5e1; }
+a { color: #0b7f78; }
+a:hover { color: #075c57; }
+[data-phone] ::-webkit-scrollbar { width: 0; height: 0; }
+</style>
+</helmet>
+<section style="--ground:{{th.ground}};--tile:{{th.tile}};--raised:{{th.raised}};--paper:{{th.paper}};--well:{{th.well}};--groove:{{th.groove}};--ink:{{th.ink}};--mute:{{th.mute}};--soft:{{th.soft}};--acc:{{th.acc}};--accInk:{{th.accInk}};--accSoft:{{th.accSoft}};padding:80px;display:flex;flex-direction:column;gap:72px;width:max-content;font-family:'Inter Tight',sans-serif;color:#141312">
+
+  <div style="display:flex;flex-direction:column;gap:36px">
+    <div style="display:flex;flex-direction:column;gap:12px;max-width:900px">
+      <div style="display:flex;flex-direction:column;font-weight:800;font-size:56px;line-height:1;letter-spacing:-0.03em"><span>moum player</span><span style="color:#857c72">Splash</span></div>
+      <div style="font-size:18px;font-weight:500;line-height:1.5;color:#5d564e;text-wrap:pretty">Shown while the library and the moum deck database load. The bar fills as each step finishes; the line under it names the current step. Click a splash to replay.</div>
+    </div>
+    <div style="display:flex;gap:56px;align-items:flex-start">
+      <div style="display:flex;flex-direction:column;gap:14px">
+        <div style="display:flex;align-items:center;gap:10px"><span style="height:30px;padding:0 12px;border-radius:999px;background:#141312;color:#f8f6f2;display:inline-flex;align-items:center;font-weight:800;font-size:15px">S1</span><span style="font-size:18px;font-weight:700">Desktop · 560 × 340</span></div>
+        <div onClick="{{replay}}" data-screen-label="S1 Splash desktop" style="position:relative;width:560px;height:340px;box-sizing:border-box;border-radius:24px;background:var(--ground);color:var(--ink);padding:36px 40px 32px;display:flex;flex-direction:column;box-shadow:0 30px 80px rgba(60,50,40,0.22);cursor:pointer;overflow:hidden">
+          <div style="display:flex;align-items:center;gap:22px">
+            <div style="width:76px;height:76px;flex:none;border-radius:50%;background:var(--acc);display:flex;align-items:center;justify-content:center"><div style="width:26px;height:26px;border-radius:50%;background:var(--ground)"></div></div>
+            <div style="display:flex;flex-direction:column;line-height:0.98;font-weight:800;font-size:52px;letter-spacing:-0.035em"><span>moum</span><span style="color:var(--soft)">player</span></div>
+          </div>
+          <div style="flex:1"></div>
+          <div style="display:flex;flex-direction:column;gap:10px">
+            <div style="height:5px;border-radius:3px;background:var(--well);overflow:hidden"><div style="height:5px;border-radius:3px;background:var(--ink);width:{{spPct}}"></div></div>
+            <div style="display:flex;align-items:baseline;gap:12px;font-size:13px;font-weight:600;color:var(--mute)">
+              <span style="flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink)">{{spStep}}</span>
+              <span style="font-variant-numeric:tabular-nums">{{spCount}}</span>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;margin-top:22px;font-size:11px;font-weight:700;letter-spacing:0.06em;color:var(--mute)">
+            <span style="width:7px;height:7px;border-radius:50%;background:{{spDbDot}}"></span><span>{{spDb}}</span>
+            <div style="flex:1"></div><span>v0.1.0</span>
+          </div>
+        </div>
+      </div>
+          </div>
+  </div>
+
+  </section>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;theme&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;light&quot;,&quot;dark&quot;],&quot;default&quot;:&quot;light&quot;,&quot;tsType&quot;:&quot;'light'|'dark'&quot;}}">
+const THEMES = {
+  light: { ground:'#d4ccc3', tile:'#c9c0b6', raised:'#e3ddd5', paper:'#f8f6f2', well:'#b9afa4', groove:'#a3998e', ink:'#141312', mute:'#5d564e', soft:'#857c72', acc:'#0b7f78', accInk:'#ffffff', accSoft:'#cfe3df' },
+  dark:  { ground:'#161514', tile:'#22201e', raised:'#2f2c29', paper:'#1b1a18', well:'#3b3733', groove:'#57514b', ink:'#f1ede8', mute:'#ada59c', soft:'#7f786f', acc:'#3cc4b8', accInk:'#0b1413', accSoft:'#1d3734' }
+};
+const ART = ['#e9b949','#9aa7b0','#d9764a','#6f7f73','#b9a38c','#3d4a5c','#a8645a','#7c8fa6'];
+const ASRC = ['Bandcamp','CD','Beatport','iTunes Store','Bandcamp','Beatport','CD','Other'];
+const ALB = [
+  ['Low Tide Sessions','Neon Tidal',2021,['Harbour Lights','Glass Harbour','Salt Line','Breakwater','Undertow','Pier at Six']],
+  ['Paper Monuments','Cyan Press',2019,['Overprint','Register Mark','Halftone Sky','Bleed','Proof Sheet','Plate Four']],
+  ['Arcade Ritual','Arcade Ritual',2022,['Static Bloom','Parallel Streets','Coin Return','High Score','Attract Mode','Continue?']],
+  ['Night Ledger','Ferris & Vale',2020,['Midnight Ledger','Copper Rooms','Late Account','Balance','Quiet Hours','Closing']],
+  ['Tape Weather','Lumen Tape',2018,['Signal / Noise','Wow & Flutter','Hiss','Cassette Rain','Leader Tape','Side B']],
+  ['Index of Rooms','Velvet Index',2023,['Afterimage','Ink Bleed','Room 12','Hallway','Annex','Glass Door']],
+  ['Tram Line','Mori Kenta',2017,['Tram Line 9','Platform','Tram Line 4','Last Stop','Overhead Wire','Depot']],
+  ['Soft Machines','Halden',2024,['Idle Loop','Warm Start','Soft Reset','Fan Noise','Sleep Mode','Wake']]
+];
+const KEYS = ['8A','11B','2A','1A','6A','10A','8B','3A','12A','11A','4A','2B'];
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const TR = [];
+ALB.forEach(([album, artist, year, ts], ai) => ts.forEach((title, i) => TR.push({ id: TR.length + 1, title, artist, album, year, ai, no: i + 1, dur: Math.round(180 + rnd() * 240), bpm: Math.round(88 + rnd() * 46), key: KEYS[Math.floor(rnd() * KEYS.length)] })));
+const PL = [['Friday Peak',[2,8,13,19,24,26,31,36]],['Warm-up',[1,4,9,15,22,30,40,43,45]],['Morning',[37,38,44,46,47,48]],['B2B 10/03',[3,7,12,14,18,20,27,33,35,41]]];
+const ini = s => s.split(/\s+/).filter(w => /[A-Za-z0-9]/.test(w[0])).slice(0, 2).map(w => w[0]).join('').toUpperCase();
+const fmt = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+const byId = id => TR.find(t => t.id === id);
+const SPLASH = [['Opening library', 'Opening library'], ['Reading moum deck database', 'Reading moum deck database'], ['Checking 2,418 files', 'Checking files'], ['Loading artwork', 'Loading artwork'], ['Ready', 'Ready']];
+
+class Component extends DCLogic {
+  state = { tab: 'songs', cur: 2, playing: true, pos: 142, shuffle: false, repeat: 'all', queue: [8, 13, 19, 24, 26, 31], sheet: null, albAi: 0, sp: 0 };
+  componentDidMount() {
+    this.iv = setInterval(() => { const s = this.state;
+      const upd = {}; if (s.playing) { const t = byId(s.cur); if (s.pos + 1 >= t.dur) this.next(); else upd.pos = s.pos + 1; }
+      if (s.sp < 100) upd.sp = Math.min(100, s.sp + 4 + Math.random() * 6);
+      this.setState(upd); }, 300);
+  }
+  componentWillUnmount() { clearInterval(this.iv); }
+  play(id) { this.setState({ cur: id, pos: 0, playing: true, sheet: null }); }
+  next() { const s = this.state; if (s.queue.length) this.setState({ cur: s.queue[0], queue: s.queue.slice(1), pos: 0 }); else this.setState({ cur: s.cur % TR.length + 1, pos: 0 }); }
+  prev() { const s = this.state; if (s.pos > 3) this.setState({ pos: 0 }); else this.setState({ cur: Math.max(1, s.cur - 1), pos: 0 }); }
+  playAlbum(ai, shuf) { let ids = TR.filter(t => t.ai === ai).map(t => t.id); if (shuf) ids = ids.map(v => [Math.random(), v]).sort((a, b) => a[0] - b[0]).map(v => v[1]);
+    this.setState({ cur: ids[0], pos: 0, playing: true, queue: ids.slice(1), shuffle: !!shuf }); }
+  renderVals() {
+    const s = this.state, th = THEMES[this.props.theme ?? 'light'], t = byId(s.cur);
+    const on = { bg: 'var(--ink)', fg: 'var(--paper)' }, off = { bg: 'var(--tile)', fg: 'var(--ink)' };
+    const TABS = [['songs', 'Songs', TR.length + ' songs'], ['albums', 'Albums', ALB.length + ' albums'], ['artists', 'Artists', ALB.length + ' artists'], ['playlists', 'Playlists', PL.length + ' from moum deck'], ['sources', 'Sources', '5 sources']];
+    const tb = TABS.find(x => x[0] === s.tab);
+    const songs = [...TR].sort((a, b) => (a.artist + a.album + a.no).localeCompare(b.artist + b.album + b.no)).slice(0, 18);
+    const longFor = x => e => { e.preventDefault(); e.stopPropagation(); this.setState({ sheet: x.id }); };
+    const songRows = songs.map(x => { const now = x.id === s.cur; return { title: x.title, sub: x.artist + ' · ' + x.album, art: ART[x.ai], ini: ini(x.album), tc: now ? 'var(--acc)' : 'var(--ink)', bg: now ? 'var(--accSoft)' : 'transparent', play: () => this.play(x.id), long: longFor(x) }; });
+    const albumCards = ALB.map((a, i) => ({ title: a[0], sub: a[1] + ' · ' + a[2], art: ART[i], ini: ini(a[0]), open: () => this.setState({ albAi: i }) }));
+    let listRows = [];
+    if (s.tab === 'artists') listRows = ALB.map((a, i) => ({ title: a[1], sub: '1 album · ' + a[3].length + ' songs', art: ART[i], ini: ini(a[1]), radius: '50%', go: () => this.setState({ albAi: i }) })).sort((a, b) => a.title.localeCompare(b.title));
+    if (s.tab === 'playlists') listRows = PL.map(([n, ids], i) => ({ title: n, sub: ids.length + ' songs · read-only', art: ART[(i * 3 + 1) % 8], ini: ini(n), radius: '10px', go: () => {} }));
+    if (s.tab === 'sources') listRows = ['Bandcamp', 'Beatport', 'iTunes Store', 'CD', 'Other'].map((n, i) => ({ title: n, sub: TR.filter(x => ASRC[x.ai] === n).length + ' songs', art: ART[(i * 2 + 3) % 8], ini: ini(n), radius: '10px', go: () => {} }));
+    const A = ALB[s.albAi], ats = TR.filter(x => x.ai === s.albAi);
+    const sx = s.sheet ? byId(s.sheet) : null;
+    const sheetItems = sx ? [['Play next', () => this.setState(st => ({ queue: [sx.id, ...st.queue.filter(z => z !== sx.id)], sheet: null }))], ['Add to queue', () => this.setState(st => ({ queue: [...st.queue.filter(z => z !== sx.id), sx.id], sheet: null }))],
+      ['Go to album', () => this.setState({ albAi: sx.ai, sheet: null })], ['Go to artist', () => this.setState({ tab: 'artists', sheet: null })], ['Edit properties', () => this.setState({ sheet: null })], ['Share', () => this.setState({ sheet: null })]].map(([label, act]) => ({ label, act })) : [];
+    const spI = Math.min(SPLASH.length - 1, Math.floor(s.sp / 100 * (SPLASH.length - 1)));
+    return {
+      th, tabTitle: tb[1], tabSub: tb[2],
+      tabs: TABS.map(([k, label]) => ({ label, ...(s.tab === k ? on : off), pick: () => this.setState({ tab: k }) })),
+      isSongsTab: s.tab === 'songs', isAlbumsTab: s.tab === 'albums', isListTab: ['artists', 'playlists', 'sources'].includes(s.tab),
+      songRows, albumCards, listRows, shuffleAll: () => this.setState({ shuffle: true, cur: 1 + Math.floor(Math.random() * TR.length), pos: 0, playing: true }),
+      sheetOpen: !!sx, sheet: sx ? { title: sx.title, artist: sx.artist, art: ART[sx.ai], ini: ini(sx.album) } : { title: '', artist: '', art: '', ini: '' }, sheetItems,
+      closeSheet: () => this.setState({ sheet: null }), stop: e => e.stopPropagation(),
+      openNow: () => {}, nowMore: () => this.setState({ sheet: s.cur }),
+      now: { title: t.title, artist: t.artist, album: t.album, art: ART[t.ai], ini: ini(t.album), bpmKey: t.bpm + ' BPM · ' + t.key },
+      playing: s.playing, paused: !s.playing,
+      togglePlay: e => { e && e.stopPropagation && e.stopPropagation(); this.setState(st => ({ playing: !st.playing })); },
+      next: e => { e && e.stopPropagation && e.stopPropagation(); this.next(); }, prev: () => this.prev(),
+      pct: (s.pos / t.dur * 100).toFixed(2) + '%', elapsed: fmt(s.pos), remain: '−' + fmt(t.dur - s.pos),
+      seek: e => { const r = e.currentTarget.getBoundingClientRect(); this.setState({ pos: Math.round((e.clientX - r.left) / r.width * t.dur) }); },
+      toggleShuffle: () => this.setState(st => ({ shuffle: !st.shuffle })), shufC: s.shuffle ? 'var(--acc)' : 'var(--ink)',
+      cycleRepeat: () => this.setState(st => ({ repeat: st.repeat === 'off' ? 'all' : st.repeat === 'all' ? 'one' : 'off' })), repC: s.repeat !== 'off' ? 'var(--acc)' : 'var(--ink)', repOne: s.repeat === 'one' ? '1' : '',
+      alb: { title: A[0], artist: A[1], art: ART[s.albAi], ini: ini(A[0]), kicker: ('Album · ' + ASRC[s.albAi]).toUpperCase(), meta: A[2] + ' · ' + ats.length + ' songs, ' + Math.round(ats.reduce((p, x) => p + x.dur, 0) / 60) + ' min',
+        play: () => this.playAlbum(s.albAi, false), shuffle: () => this.playAlbum(s.albAi, true) },
+      albRows: ats.map(x => { const now = x.id === s.cur; return { no: x.no, title: x.title, sub: x.bpm + ' BPM · ' + x.key, time: fmt(x.dur), tc: now ? 'var(--acc)' : 'var(--ink)', bg: now ? 'var(--accSoft)' : 'transparent', play: () => this.play(x.id) }; }),
+      queue: s.queue.map((id, i) => { const x = byId(id); return { title: x.title, artist: x.artist, time: fmt(x.dur), art: ART[x.ai], ini: ini(x.album), remove: () => this.setState(st => ({ queue: st.queue.filter((_, j) => j !== i) })) }; }),
+      noQueue: s.queue.length === 0, queueCount: s.queue.length, queueSub: s.queue.length + ' songs · ' + fmt(s.queue.reduce((a, id) => a + byId(id).dur, 0)),
+      clearQueue: () => this.setState({ queue: [] }),
+      spPct: s.sp.toFixed(1) + '%', spStep: SPLASH[spI][0] + (s.sp < 100 ? '…' : ''), spStepShort: SPLASH[spI][1] + (s.sp < 100 ? '…' : ''), spCount: Math.round(s.sp) + '%',
+      spDb: s.sp > 30 ? 'MOUM DECK DB · CONNECTED' : 'MOUM DECK DB · LOOKING…', spDbDot: s.sp > 30 ? 'var(--acc)' : 'var(--groove)',
+      replay: () => this.setState({ sp: 0 })
+    };
+  }
+}
+</script>
+</body>
+</html>
