@@ -1,36 +1,55 @@
-"""Design tokens. Surfaces and text use the same palette as moum deck (warm beige light /
-warm charcoal dark: GROUND, TILE, RAISED, PAPER, WELL, GROOVE, INK, MUTE, SOFT). The accent is
-moum player's own teal - deliberately not deck's S2 orange or DDJ blue.
+"""Design tokens, display size (zoom) and fonts.
+
+Colours are the final values of the mock-up README (`mock/.../design_handoff_moum_player/README.md`,
+"Design Tokens"): the warm beige / warm charcoal surfaces of moum deck v4 plus moum player's own
+teal accent (deliberately not deck's S2 orange or DDJ blue).
+
+Display size: every size in the UI is written in the mock-up's px and passed through `px()`, which
+multiplies by the display size (80-125 %). Qt's own high-DPI scaling (the OS scale, 125 % / 150 %)
+comes on top of that, so the real size is  design px x display size x OS scale.
 
 Font: Inter Tight (SIL OFL 1.1), bundled in ui/fonts/, with CJK fallbacks.
 """
 from __future__ import annotations
 
+import zlib
 from pathlib import Path
 
 FONT_DIR = Path(__file__).resolve().parent / "fonts"
 FONT_FAMILY = "Inter Tight"
-CJK_FALLBACKS = ["Yu Gothic UI", "Meiryo UI", "Meiryo", "Hiragino Sans", "Hiragino Kaku Gothic ProN",
+CJK_FALLBACKS = ["Yu Gothic UI", "Yu Gothic", "Meiryo UI", "Meiryo", "Hiragino Sans", "Hiragino Kaku Gothic ProN",
                  "Noto Sans CJK JP", "Noto Sans JP", "MS Gothic"]
 
+# README "Colors". LOCKED is the same in both themes.
 LIGHT = {
     "GROUND": "#d4ccc3", "TILE": "#c9c0b6", "RAISED": "#e3ddd5", "PAPER": "#f8f6f2",
     "WELL": "#b9afa4", "GROOVE": "#a3998e", "INK": "#141312", "MUTE": "#5d564e", "SOFT": "#857c72",
-    "ACCENT": "#0f8f7e", "ON_ACCENT": "#ffffff", "ERROR": "#c9302c",
+    "ACC": "#0b7f78", "ACC_INK": "#ffffff", "ACC_SOFT": "#cfe3df", "WARN": "#e8453c", "LOCKED": "#e0a400",
 }
 DARK = {
-    "GROUND": "#171410", "TILE": "#221e1a", "RAISED": "#3a342e", "PAPER": "#2d2823",
-    "WELL": "#12100e", "GROOVE": "#5c5349", "INK": "#ebe4d8", "MUTE": "#aaa196", "SOFT": "#8a8176",
-    "ACCENT": "#2dd4bf", "ON_ACCENT": "#04201c", "ERROR": "#ff6b63",
+    "GROUND": "#161514", "TILE": "#22201e", "RAISED": "#2f2c29", "PAPER": "#1b1a18",
+    "WELL": "#3b3733", "GROOVE": "#57514b", "INK": "#f1ede8", "MUTE": "#ada59c", "SOFT": "#7f786f",
+    "ACC": "#3cc4b8", "ACC_INK": "#0b1413", "ACC_SOFT": "#1d3734", "WARN": "#ff6b5e", "LOCKED": "#e0a400",
 }
 PALETTES = {"light": LIGHT, "dark": DARK}
 THEME_NAMES = ("light", "dark")
 DEFAULT_THEME = "light"
+# placeholder artwork colours (README "仮アート色"): one colour + the initials
+ART_COLORS = ("#e9b949", "#9aa7b0", "#d9764a", "#6f7f73", "#b9a38c", "#3d4a5c", "#a8645a", "#7c8fa6")
+# shadows (README "Radius / Shadow"): (y offset, blur, rgba)
+SHADOW_MENU = (14, 36, (30, 20, 10, 0.25))
+SHADOW_ART = (18, 40, (30, 20, 10, 0.25))
+SHADOW_TOAST = (12, 32, (30, 20, 10, 0.25))
+
+ZOOM_STEPS = (80, 90, 100, 110, 125)
 
 _name = DEFAULT_THEME
+_zoom = 1.0
 STYLESHEET = ""
-# current tokens as module attributes (theme.INK, theme.ACCENT ...), set by apply()
-GROUND = TILE = RAISED = PAPER = WELL = GROOVE = INK = MUTE = SOFT = ACCENT = ON_ACCENT = ERROR = ""
+# current tokens as module attributes (theme.INK, theme.ACC ...), set by apply()
+GROUND = TILE = RAISED = PAPER = WELL = GROOVE = INK = MUTE = SOFT = ""
+ACC = ACC_INK = ACC_SOFT = WARN = LOCKED = ""
+ACCENT = ON_ACCENT = ERROR = ""          # older names, kept as aliases
 
 
 def current_name() -> str:
@@ -41,14 +60,98 @@ def normalize(name) -> str:
     return name if name in PALETTES else DEFAULT_THEME
 
 
+def is_dark() -> bool:
+    return _name == "dark"
+
+
 def apply(name: str) -> str:
-    global _name, STYLESHEET
+    """Make `name` the live theme (tokens + stylesheet). Returns the normalised name."""
+    global _name, ACCENT, ON_ACCENT, ERROR
     _name = normalize(name)
     globals().update(PALETTES[_name])
-    STYLESHEET = build_stylesheet()
+    ACCENT, ON_ACCENT, ERROR = ACC, ACC_INK, WARN
+    _qcolors.clear()
+    _rebuild()
     return _name
 
 
+# ---- display size ----------------------------------------------------------------------------------
+def normalize_zoom(pct) -> int:
+    try:
+        pct = int(pct)
+    except (TypeError, ValueError):
+        return 100
+    return pct if pct in ZOOM_STEPS else 100
+
+
+def zoom_pct() -> int:
+    return int(round(_zoom * 100))
+
+
+def zoom() -> float:
+    return _zoom
+
+
+def set_zoom(pct) -> int:
+    global _zoom
+    pct = normalize_zoom(pct)
+    _zoom = pct / 100
+    _rebuild()
+    return pct
+
+
+def step_zoom(pct: int, direction: int) -> int:
+    """The next display size up (+1) / down (-1); 0 = 100 %."""
+    if direction == 0:
+        return 100
+    i = ZOOM_STEPS.index(normalize_zoom(pct))
+    return ZOOM_STEPS[max(0, min(len(ZOOM_STEPS) - 1, i + direction))]
+
+
+def px(n: float) -> int:
+    """A mock-up px value at the current display size (rounded, never 0 for a non-zero value)."""
+    v = int(round(n * _zoom))
+    return v if v or not n else (1 if n > 0 else -1)
+
+
+def pxf(n: float) -> float:
+    return n * _zoom
+
+
+# ---- colours ----------------------------------------------------------------------------------------
+_qcolors: dict = {}
+
+
+def qc(token: str, alpha: float | None = None):
+    """QColor of a token name ("INK") or a literal "#rrggbb"."""
+    from PySide6.QtGui import QColor
+
+    key = (token, alpha)
+    c = _qcolors.get(key)
+    if c is None:
+        c = QColor(PALETTES[_name].get(token, token))
+        if alpha is not None:
+            c.setAlphaF(alpha)
+        _qcolors[key] = c
+    return c
+
+
+def art_color(name: str) -> str:
+    """Stable placeholder colour for an album / artist / playlist name."""
+    return ART_COLORS[zlib.crc32((name or "").casefold().encode("utf-8")) % len(ART_COLORS)]
+
+
+def initials(name: str) -> str:
+    """Up to two initials like the mock-up (`ini`): first letters of the words that start with a
+    letter or digit. Names without such words (e.g. Japanese) use their first character."""
+    words = [w for w in (name or "").split() if w[:1].isascii() and w[:1].isalnum()]
+    if words:
+        return "".join(w[0] for w in words[:2]).upper()
+    s = (name or "").strip()
+    return s[:1].upper()
+
+
+# ---- fonts --------------------------------------------------------------------------------------------
 _loaded: str | None = None
 
 
@@ -56,7 +159,7 @@ def load_fonts() -> str:
     global _loaded
     if _loaded is not None:
         return _loaded
-    from PySide6.QtGui import QFont, QFontDatabase, QGuiApplication
+    from PySide6.QtGui import QFontDatabase, QGuiApplication
 
     family = ""
     for path in sorted(FONT_DIR.glob("InterTight-*.ttf")):
@@ -66,70 +169,87 @@ def load_fonts() -> str:
             family = fams[0] if fams else ""
     _loaded = family or "Segoe UI"
     if QGuiApplication.instance() is not None:
-        f = QFont(_loaded)
-        f.setFamilies([_loaded, *CJK_FALLBACKS])
-        f.setPixelSize(13)
-        f.setWeight(QFont.Weight(500))
-        QGuiApplication.setFont(f)
+        QGuiApplication.setFont(font(13, 500))
     return _loaded
 
 
-def font(px: int, weight: int = 500):
+_fonts: dict = {}
+
+
+def font(size: float, weight: int = 500, spacing_em: float = 0.0, tnum: bool = False, scaled: bool = True):
+    """Inter Tight at `size` mock-up px (x display size unless scaled=False), weight 400-800,
+    letter spacing in em (README: headings -0.02..-0.035em, small labels 0.06em)."""
     from PySide6.QtGui import QFont
 
-    f = QFont(load_fonts())
+    key = (size, weight, spacing_em, tnum, scaled, _zoom)
+    f = _fonts.get(key)
+    if f is not None:
+        return QFont(f)
+    f = QFont(load_fonts() if _loaded is None else _loaded)
     f.setFamilies([f.family(), *CJK_FALLBACKS])
-    f.setPixelSize(max(1, int(px)))
+    pxs = size * (_zoom if scaled else 1.0)
+    f.setPixelSize(max(1, int(round(pxs))))
     f.setWeight(QFont.Weight(weight))
-    return f
+    f.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
+    if spacing_em:
+        f.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, spacing_em * pxs)
+    if tnum:
+        try:
+            f.setFeature(QFont.Tag("tnum"), 1)
+        except (AttributeError, TypeError):  # Qt < 6.7: no OpenType feature API
+            pass
+    _fonts[key] = f
+    return QFont(f)
 
 
+# ---- stylesheet ------------------------------------------------------------------------------------------
 def build_stylesheet() -> str:
+    """Only what custom painting does not cover: scroll bars, tool tips and the bare line edits.
+    No universal `QWidget {}` rule: it would override the custom-painted widgets and menus."""
     t = PALETTES[_name]
+    sb, r = px(6), px(3)
     return f"""
-QWidget {{ background: {t['GROUND']}; color: {t['INK']}; }}
-QToolTip {{ background: {t['PAPER']}; color: {t['INK']}; border: 1px solid {t['GROOVE']}; padding: 4px; }}
-QFrame#panel {{ background: {t['TILE']}; border-radius: 10px; }}
-QFrame#panel QLabel {{ background: transparent; }}
-QListWidget#nav {{ background: {t['TILE']}; border: none; border-radius: 10px; padding: 6px; outline: 0; }}
-QListWidget#nav::item {{ padding: 8px 12px; border-radius: 7px; color: {t['MUTE']}; font-weight: 600; }}
-QListWidget#nav::item:selected {{ background: {t['ACCENT']}; color: {t['ON_ACCENT']}; }}
-QListWidget#nav::item:hover:!selected {{ background: {t['RAISED']}; color: {t['INK']}; }}
-QTableView, QListView {{ background: {t['PAPER']}; alternate-background-color: {t['PAPER']};
-    border: none; border-radius: 10px; gridline-color: {t['PAPER']}; outline: 0;
-    selection-background-color: {t['RAISED']}; selection-color: {t['INK']}; }}
-QTableView::item {{ padding: 2px 6px; }}
-QHeaderView {{ background: {t['PAPER']}; }}
-QHeaderView::section {{ background: {t['PAPER']}; color: {t['MUTE']}; border: none;
-    border-bottom: 1px solid {t['RAISED']}; padding: 6px; font-weight: 600; }}
-QLineEdit, QComboBox {{ background: {t['PAPER']}; border: 1px solid {t['GROOVE']}; border-radius: 8px;
-    padding: 5px 8px; selection-background-color: {t['ACCENT']}; selection-color: {t['ON_ACCENT']}; }}
-QLineEdit:focus, QComboBox:focus {{ border: 1px solid {t['ACCENT']}; }}
-QComboBox QAbstractItemView {{ background: {t['PAPER']}; selection-background-color: {t['ACCENT']};
-    selection-color: {t['ON_ACCENT']}; border: 1px solid {t['GROOVE']}; }}
-QPushButton, QToolButton {{ background: {t['RAISED']}; border: none; border-radius: 8px; padding: 6px 10px; }}
-QPushButton:hover, QToolButton:hover {{ background: {t['WELL']}; }}
-QToolButton:checked {{ background: {t['ACCENT']}; color: {t['ON_ACCENT']}; }}
-QToolButton#play {{ background: {t['ACCENT']}; border-radius: 20px; }}
-QSlider::groove:horizontal {{ height: 4px; background: {t['WELL']}; border-radius: 2px; }}
-QSlider::sub-page:horizontal {{ background: {t['ACCENT']}; border-radius: 2px; }}
-QSlider::handle:horizontal {{ background: {t['INK']}; width: 12px; height: 12px; margin: -4px 0; border-radius: 6px; }}
-QScrollBar:vertical {{ background: transparent; width: 10px; margin: 0; }}
-QScrollBar::handle:vertical {{ background: {t['GROOVE']}; border-radius: 5px; min-height: 24px; }}
-QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; width: 0; }}
-QScrollBar:horizontal {{ background: transparent; height: 10px; }}
-QScrollBar::handle:horizontal {{ background: {t['GROOVE']}; border-radius: 5px; min-width: 24px; }}
-QMenu {{ background: {t['PAPER']}; border: 1px solid {t['GROOVE']}; padding: 4px; }}
-QMenu::item {{ padding: 6px 18px; border-radius: 5px; }}
-QMenu::item:selected {{ background: {t['ACCENT']}; color: {t['ON_ACCENT']}; }}
-QMenuBar {{ background: {t['GROUND']}; }}
-QMenuBar::item:selected {{ background: {t['RAISED']}; }}
-QStatusBar {{ background: {t['GROUND']}; color: {t['MUTE']}; }}
-QLabel#muted {{ color: {t['MUTE']}; }}
-QLabel#title {{ font-size: 15px; font-weight: 700; }}
-QLabel#banner {{ background: {t['RAISED']}; color: {t['INK']}; border-radius: 8px; padding: 8px 12px; }}
-QSplitter::handle {{ background: {t['GROUND']}; }}
+QToolTip {{ background: {t['PAPER']}; color: {t['INK']}; border: 1px solid {t['GROOVE']}; padding: {px(4)}px {px(6)}px;
+    font-size: {px(12)}px; }}
+QScrollBar:vertical {{ background: transparent; width: {sb}px; margin: 0; border: none; }}
+QScrollBar::handle:vertical {{ background: {t['GROOVE']}; border-radius: {r}px; min-height: {px(28)}px; }}
+QScrollBar:horizontal {{ background: transparent; height: {sb}px; margin: 0; border: none; }}
+QScrollBar::handle:horizontal {{ background: {t['GROOVE']}; border-radius: {r}px; min-width: {px(28)}px; }}
+QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; width: 0; border: none; background: none; }}
+QScrollBar::add-page, QScrollBar::sub-page {{ background: none; }}
+QLineEdit#bare {{ background: transparent; border: none; padding: 0; color: {t['INK']};
+    selection-background-color: {t['ACC']}; selection-color: {t['ACC_INK']}; }}
+QAbstractScrollArea#bare {{ background: transparent; border: none; }}
+QListView#bare {{ background: transparent; border: none; outline: 0; }}
 """
+
+
+def palette():
+    """QPalette for widgets that are not custom painted (line edit text, tool tips, focus)."""
+    from PySide6.QtGui import QPalette
+
+    pal = QPalette()
+    roles = QPalette.ColorRole
+    for role, token in ((roles.Window, "GROUND"), (roles.Base, "PAPER"), (roles.AlternateBase, "PAPER"),
+                        (roles.Text, "INK"), (roles.WindowText, "INK"), (roles.ButtonText, "INK"),
+                        (roles.Button, "RAISED"), (roles.Highlight, "ACC"), (roles.HighlightedText, "ACC_INK"),
+                        (roles.ToolTipBase, "PAPER"), (roles.ToolTipText, "INK"), (roles.PlaceholderText, "SOFT"),
+                        (roles.Link, "ACC")):
+        pal.setColor(role, qc(token))
+    return pal
+
+
+def _rebuild() -> None:
+    global STYLESHEET
+    _fonts.clear()
+    STYLESHEET = build_stylesheet()
+
+
+def install(app) -> None:
+    """Push the live theme to the application (stylesheet, palette, default font)."""
+    app.setPalette(palette())
+    app.setStyleSheet(STYLESHEET)
+    app.setFont(font(13, 500))
 
 
 apply(DEFAULT_THEME)

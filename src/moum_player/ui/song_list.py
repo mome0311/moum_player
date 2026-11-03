@@ -1,0 +1,429 @@
+"""The song list: one QListView row per track, painted whole by a delegate (radius 12 row, 2 px
+--acc outline when selected, --accSoft for the playing track) with the mock-up's column grid
+`36 | 2.2fr | 1.4fr | 1.4fr | 52 | 48 | 40 | 96`, gap 14, and a painted column header that sorts
+on click. Rows are read lazily from the model, all the same height (uniform sizes), so 20,000
+tracks scroll like 20."""
+from __future__ import annotations
+
+from PySide6.QtCore import QAbstractListModel, QModelIndex, QPoint, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QPainter, QPen
+from PySide6.QtWidgets import QAbstractItemView, QListView, QSizePolicy, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget
+
+from ..audio.sources import can_play
+from ..library.models import Track
+from . import theme
+from .artwork_cache import artwork_cache
+from .i18n import tr
+from .theme import px, pxf, qc
+from .widgets import PopupMenu, add_action, elide, painter, text_width
+
+# key, header, width (int = fixed px, float = fr), right-aligned, sort key (None = not sortable)
+COLUMNS = (
+    ("n", "#", 36, True, "number"),
+    ("title", "TITLE", 2.2, False, "title"),
+    ("artist", "ARTIST", 1.4, False, "artist"),
+    ("album", "ALBUM", 1.4, False, "album"),
+    ("time", "TIME", 52, True, "duration"),
+    ("bpm", "BPM", 48, True, "bpm"),
+    ("key", "KEY", 40, False, "key"),
+    ("src", "SOURCE", 96, False, None),
+)
+OPTIONAL = ("album", "bpm", "key", "src")          # the Columns popover
+DEFAULT_COLS = {"album": True, "bpm": True, "key": True, "src": False}
+DASH = "—"
+
+
+def fmt_time(sec: float) -> str:
+    sec = max(0, int(sec or 0))
+    h, rem = divmod(sec, 3600)
+    m, s = divmod(rem, 60)
+    return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
+
+
+def visible_columns(cols: dict, album_mode: bool = False) -> list[tuple]:
+    out = []
+    for c in COLUMNS:
+        if c[0] in OPTIONAL and not cols.get(c[0], DEFAULT_COLS[c[0]]):
+            continue
+        if album_mode and c[0] == "album":
+            continue
+        out.append(c)
+    return out
+
+
+def layout_columns(columns: list[tuple], width: float) -> list[tuple[tuple, float, float]]:
+    """CSS grid: fixed px columns, the rest shared by fr; returns (column, x, w) from x = 0."""
+    gap = pxf(14)
+    fixed = sum(pxf(c[2]) for c in columns if isinstance(c[2], int))
+    frs = sum(c[2] for c in columns if isinstance(c[2], float))
+    free = max(0.0, width - fixed - gap * (len(columns) - 1))
+    out, x = [], 0.0
+    for c in columns:
+        w = pxf(c[2]) if isinstance(c[2], int) else (free * c[2] / frs if frs else 0.0)
+        out.append((c, x, w))
+        x += w + gap
+    return out
+
+
+class TrackModel(QAbstractListModel):
+    """Rows = tracks. `numbered`: show the list position in # (Songs, playlists) instead of the
+    tag's track number (album detail)."""
+
+    def __init__(self, tracks: list[Track] | None = None):
+        super().__init__()
+        self.tracks: list[Track] = tracks or []
+        self.numbered = True
+        self.dim = False                 # deck DB not found: BPM / Key shown as "—" in --soft
+        self.current_id: int | None = None
+        self._rows: dict[int, int] | None = None
+        self._playable: dict[str, bool] = {}
+        self.art_path = lambda t: t.path
+
+    def set_tracks(self, tracks: list[Track]) -> None:
+        self.beginResetModel()
+        self.tracks = tracks
+        self._rows = None
+        self.endResetModel()
+
+    def row_of(self, track_id: int | None) -> int:
+        if track_id is None:
+            return -1
+        if self._rows is None:
+            self._rows = {t.id: i for i, t in enumerate(self.tracks)}
+        return self._rows.get(track_id, -1)
+
+    def set_current(self, track_id: int | None) -> None:
+        """Mark the playing track; only the two rows that change are repainted."""
+        old, self.current_id = self.current_id, track_id
+        if old == track_id:
+            return
+        for tid in (old, track_id):
+            r = self.row_of(tid)
+            if r >= 0:
+                i = self.index(r)
+                self.dataChanged.emit(i, i)
+
+    def rowCount(self, parent=QModelIndex()):
+        return 0 if parent.isValid() else len(self.tracks)
+
+    def is_playable(self, path: str) -> bool:
+        ext = path[path.rfind("."):].lower() if "." in path else ""
+        if ext not in self._playable:
+            self._playable[ext] = can_play("x" + ext)
+        return self._playable[ext]
+
+    def data(self, index, role=Qt.ItemDataRole.DisplayRole):
+        if not index.isValid() or index.row() >= len(self.tracks):
+            return None
+        t = self.tracks[index.row()]
+        if role == Qt.ItemDataRole.DisplayRole:
+            return t.display_title
+        if role == Qt.ItemDataRole.AccessibleTextRole:
+            return ", ".join(x for x in (t.display_title, t.artist, t.album, fmt_time(t.duration)) if x)
+        if role == Qt.ItemDataRole.ToolTipRole and not self.is_playable(t.path):
+            return tr("This format needs ffmpeg, which was not found, so it cannot be played.")
+        return None
+
+
+class SongDelegate(QStyledItemDelegate):
+    def __init__(self, view: "SongListView"):
+        super().__init__(view)
+        self.view = view
+
+    def sizeHint(self, option, index):
+        return QSize(100, px(40))
+
+    def paint(self, p: QPainter, option, index):
+        view, model = self.view, self.view.tmodel
+        row = index.row()
+        if row >= len(model.tracks):
+            return
+        t = model.tracks[row]
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        rect = QRectF(option.rect).adjusted(pxf(8), 0, -pxf(8), 0)
+        now = t.id == model.current_id
+        sel = bool(option.state & QStyle.StateFlag.State_Selected)
+        hover = bool(option.state & QStyle.StateFlag.State_MouseOver)
+        rad = pxf(12)
+        bg = "ACC_SOFT" if now else ("RAISED" if sel or hover else None)
+        if bg:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(qc(bg))
+            p.drawRoundedRect(rect, rad, rad)
+        if sel:
+            w = pxf(2)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(qc("ACC"), w))
+            p.drawRoundedRect(rect.adjusted(w / 2, w / 2, -w / 2, -w / 2), rad - w / 2, rad - w / 2)
+        inner = rect.adjusted(pxf(12), 0, -pxf(12), 0)
+        y, h = inner.y(), inner.height()
+        playable = model.is_playable(t.path)
+        dpr = p.device().devicePixelRatioF()
+        for (c, x, w) in view.layout(inner.width()):
+            key = c[0]
+            cell = QRectF(inner.x() + x, y, w, h)
+            if key == "n":
+                if now:
+                    self._eq(p, cell)
+                else:
+                    num = str(row + 1) if model.numbered else (str(t.track_number) if t.track_number else "")
+                    self._text(p, cell, num, theme.font(13, 500, tnum=True), "MUTE", False)
+            elif key == "title":
+                s = pxf(28)
+                art = QRectF(cell.x(), cell.center().y() - s / 2, s, s)
+                self._art(p, t, art, dpr)
+                tx = cell.adjusted(s + pxf(10), 0, 0, 0)
+                color = "ACC" if now else ("INK" if playable else "SOFT")
+                self._text(p, tx, t.display_title, theme.font(14, 700 if now else 600), color, False)
+            elif key == "artist":
+                self._text(p, cell, t.artist, theme.font(14, 500), "INK" if playable else "SOFT", False)
+            elif key == "album":
+                self._text(p, cell, t.album, theme.font(14, 500), "MUTE", False)
+            elif key == "time":
+                self._text(p, cell, fmt_time(t.duration), theme.font(14, 500, tnum=True), "INK", True)
+            elif key == "bpm":
+                v = f"{t.bpm:.0f}" if (t.bpm and not model.dim) else DASH
+                self._text(p, cell, v, theme.font(14, 500, tnum=True), "INK" if v != DASH else "SOFT", True)
+            elif key == "key":
+                v = t.key if (t.key and not model.dim) else DASH
+                self._text(p, cell, v, theme.font(14, 500), "INK" if v != DASH else "SOFT", False)
+            elif key == "src":
+                self._text(p, cell, DASH, theme.font(13, 500), "SOFT", False)
+        p.restore()
+
+    @staticmethod
+    def _text(p: QPainter, cell: QRectF, text: str, font, color: str, right: bool) -> None:
+        p.setFont(font)
+        p.setPen(qc(color))
+        align = (Qt.AlignmentFlag.AlignRight if right else Qt.AlignmentFlag.AlignLeft) | Qt.AlignmentFlag.AlignVCenter
+        p.drawText(cell, int(align), elide(text, font, cell.width()))
+
+    @staticmethod
+    def _eq(p: QPainter, cell: QRectF) -> None:
+        """Three --acc bars (60 / 100 / 40 % of 13 px) in place of the number."""
+        bw, gap, hh = pxf(3), pxf(2), pxf(13)
+        base = cell.center().y() + hh / 2
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(qc("ACC"))
+        for i, f in enumerate((0.6, 1.0, 0.4)):
+            bh = hh * f
+            p.drawRoundedRect(QRectF(cell.x() + i * (bw + gap), base - bh, bw, bh), pxf(1), pxf(1))
+
+    def _art(self, p: QPainter, t: Track, r: QRectF, dpr: float) -> None:
+        size = int(round(r.width()))
+        cache = artwork_cache()
+        path = self.view.tmodel.art_path(t)
+        pm = cache.pixmap(path, size, pxf(7), False, dpr)
+        if pm is None:
+            pm = cache.placeholder(t.album or t.display_title, size, pxf(7), False, dpr, font_px=pxf(10),
+                                   text_alpha=0.85)
+        p.drawPixmap(r, pm, QRectF(pm.rect()))
+
+
+class SongListView(QListView):
+    """The rows. Signals: `activated_row(row)` (double click / Enter / Play), `enqueue_requested(
+    tracks, next_up)` (context menu), `layout_changed` (column geometry, for the header)."""
+
+    activated_row = Signal(int)
+    enqueue_requested = Signal(list, bool)
+    layout_changed = Signal()
+
+    def __init__(self, cols: dict | None = None, album_mode: bool = False, parent=None):
+        super().__init__(parent)
+        self.setObjectName("bare")
+        self.tmodel = TrackModel()
+        self.setModel(self.tmodel)
+        self.album_mode = album_mode
+        self.cols = dict(cols or DEFAULT_COLS)
+        self.setItemDelegate(SongDelegate(self))
+        self.setUniformItemSizes(True)
+        self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        self.verticalScrollBar().setSingleStep(px(40))
+        self.setFrameShape(QListView.Shape.NoFrame)
+        self.setMouseTracking(True)
+        self.viewport().setAttribute(Qt.WidgetAttribute.WA_Hover)
+        self.setViewportMargins(0, 0, 0, px(8))
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.customContextMenuRequested.connect(self._menu)
+        self.doubleClicked.connect(lambda idx: self.activated_row.emit(idx.row()))
+        self._cols_cache: tuple | None = None
+        self._repaint = QTimer(self)
+        self._repaint.setSingleShot(True)
+        self._repaint.setInterval(30)
+        self._repaint.timeout.connect(self.viewport().update)
+        artwork_cache().ready.connect(self._art_ready)
+        self.setAccessibleName("Songs")
+
+    def _art_ready(self, _path: str) -> None:
+        if not self._repaint.isActive():
+            self._repaint.start()
+
+    def set_cols(self, cols: dict) -> None:
+        self.cols = dict(cols)
+        self._cols_cache = None
+        self.layout_changed.emit()
+        self.viewport().update()
+
+    def columns(self) -> list[tuple]:
+        return visible_columns(self.cols, self.album_mode)
+
+    def layout(self, inner_width: float):
+        key = (inner_width, tuple(c[0] for c in self.columns()), theme.zoom())
+        if self._cols_cache is None or self._cols_cache[0] != key:
+            self._cols_cache = (key, layout_columns(self.columns(), inner_width))
+        return self._cols_cache[1]
+
+    def inner_left(self) -> float:
+        return pxf(8) + pxf(12)
+
+    def inner_width(self) -> float:
+        return self.viewport().width() - 2 * (pxf(8) + pxf(12))
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self.layout_changed.emit()
+
+    def keyPressEvent(self, e):
+        if e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.currentIndex().isValid():
+            self.activated_row.emit(self.currentIndex().row())
+            return
+        super().keyPressEvent(e)
+
+    def selected_tracks(self) -> list[Track]:
+        rows = sorted({i.row() for i in self.selectionModel().selectedIndexes()})
+        return [self.tmodel.tracks[r] for r in rows if r < len(self.tmodel.tracks)]
+
+    def select_track(self, track_id: int | None) -> None:
+        r = self.tmodel.row_of(track_id)
+        if r >= 0:
+            idx = self.tmodel.index(r)
+            self.setCurrentIndex(idx)
+            self.scrollTo(idx, QAbstractItemView.ScrollHint.EnsureVisible)
+
+    def _menu(self, pos: QPoint) -> None:
+        """Provisional context menu (U1): Play / Play next / Add to queue. The full menu of the
+        mock-up (Go to album / artist, Edit properties…, Show in folder) comes with U2."""
+        idx = self.indexAt(pos)
+        tracks = self.selected_tracks()
+        if idx.isValid() and (not tracks or self.tmodel.tracks[idx.row()] not in tracks):
+            self.setCurrentIndex(idx)
+            tracks = [self.tmodel.tracks[idx.row()]]
+        if not tracks:
+            return
+        menu = PopupMenu("context", self, width=210, bold_first=True)
+        a_play = add_action(menu, "Play", key_text="Enter")
+        a_next = add_action(menu, "Play next")
+        a_add = add_action(menu, "Add to queue")
+        menu.popup_at(self.viewport().mapToGlobal(pos))
+        menu.triggered.connect(lambda a: self._menu_chosen(a, a_play, a_next, a_add, idx, tracks))
+        self._open_menu = menu
+
+    def _menu_chosen(self, a, a_play, a_next, a_add, idx, tracks) -> None:
+        if a is a_play:
+            self.activated_row.emit(idx.row() if idx.isValid() else self.tmodel.tracks.index(tracks[0]))
+        elif a is a_next:
+            self.enqueue_requested.emit(tracks, True)
+        elif a is a_add:
+            self.enqueue_requested.emit(tracks, False)
+
+
+class SongHeader(QWidget):
+    """Column titles (11/700, 0.05em, --mute; the sorted one --ink with ↑ / ↓). Click = sort,
+    again = reverse. `sortable=False` (album detail, playlists: fixed order) shows no arrow."""
+
+    sort_changed = Signal(str, bool)
+
+    def __init__(self, view: SongListView, parent=None):
+        super().__init__(parent)
+        self.view = view
+        self.sortable = True
+        self.sort_key: str | None = None
+        self.sort_desc = False
+        self.setMouseTracking(True)
+        self._hover = None
+        f = theme.font(11, 700, 0.05)
+        from PySide6.QtGui import QFontMetricsF
+
+        self.setFixedHeight(int(round(pxf(14) + QFontMetricsF(f).height() + pxf(8))))
+        view.layout_changed.connect(self.update)
+
+    def set_sort(self, key: str | None, desc: bool) -> None:
+        self.sort_key, self.sort_desc = key, desc
+        self.update()
+
+    def _cells(self):
+        x0 = self.view.inner_left()
+        return [(c, QRectF(x0 + x, 0, w, self.height())) for c, x, w in self.view.layout(self.view.inner_width())]
+
+    def _hit(self, pos) -> tuple | None:
+        for c, r in self._cells():
+            if r.adjusted(-pxf(7), 0, pxf(7), 0).contains(pos):
+                return c
+        return None
+
+    def mouseMoveEvent(self, e):
+        c = self._hit(e.position()) if self.sortable else None
+        key = c[0] if c and c[4] else None
+        if key != self._hover:
+            self._hover = key
+            self.setCursor(Qt.CursorShape.PointingHandCursor if key else Qt.CursorShape.ArrowCursor)
+            self.update()
+
+    def leaveEvent(self, e):
+        self._hover = None
+        self.update()
+
+    def mousePressEvent(self, e):
+        if not self.sortable:
+            return
+        c = self._hit(e.position())
+        if c and c[4]:
+            self.click_column(c[0])
+
+    def click_column(self, col_key: str) -> None:
+        c = next(x for x in COLUMNS if x[0] == col_key)
+        key = c[4]
+        if key is None or not self.sortable:
+            return
+        desc = (not self.sort_desc) if key == self.sort_key else False
+        self.set_sort(key, desc)
+        self.sort_changed.emit(key, desc)
+
+    def paintEvent(self, e):
+        p = painter(self)
+        f = theme.font(11, 700, 0.05)
+        p.setFont(f)
+        for c, r in self._cells():
+            label = c[1]
+            on = self.sortable and c[4] is not None and c[4] == self.sort_key
+            if on:
+                label += " ↓" if self.sort_desc else " ↑"
+            p.setPen(qc("INK" if (on or c[0] == self._hover) else "MUTE"))
+            r = QRectF(r.x(), pxf(14), max(r.width(), text_width(label, f) + 1) if not c[3] else r.width(),
+                       self.height() - pxf(22))
+            if c[3]:
+                r = QRectF(r.right() - max(r.width(), text_width(label, f) + 1), r.y(),
+                           max(r.width(), text_width(label, f) + 1), r.height())
+            align = (Qt.AlignmentFlag.AlignRight if c[3] else Qt.AlignmentFlag.AlignLeft) | Qt.AlignmentFlag.AlignVCenter
+            p.drawText(r, int(align), label)
+
+
+class SongPanel(QWidget):
+    """Header + rows, as one piece of the --paper list panel."""
+
+    def __init__(self, cols: dict | None = None, album_mode: bool = False, parent=None):
+        super().__init__(parent)
+        self.view = SongListView(cols, album_mode)
+        self.header = SongHeader(self.view)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        lay.addWidget(self.header)
+        lay.addWidget(self.view, 1)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)

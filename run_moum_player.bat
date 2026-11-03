@@ -31,7 +31,7 @@ if errorlevel 1 (
     goto :end
 )
 
-python -c "import PySide6, sounddevice, soundfile, numpy" >nul 2>nul
+python -c "import PySide6, sounddevice, soundfile, numpy, mutagen" >nul 2>nul
 if errorlevel 1 (
     echo [moum player] Installing dependencies from requirements.txt...
     pip install -r requirements.txt

@@ -91,26 +91,29 @@ def test_japanese_placeholders_match_english():
 
 
 # ---- theme -------------------------------------------------------------------------------------
-DECK_SURFACE_TOKENS = {
+# the mock-up README's "Design Tokens" (final values); the surfaces are moum deck v4's
+README_TOKENS = {
     "light": {"GROUND": "#d4ccc3", "TILE": "#c9c0b6", "RAISED": "#e3ddd5", "PAPER": "#f8f6f2", "WELL": "#b9afa4",
-              "GROOVE": "#a3998e", "INK": "#141312", "MUTE": "#5d564e", "SOFT": "#857c72"},
-    "dark": {"GROUND": "#171410", "TILE": "#221e1a", "RAISED": "#3a342e", "PAPER": "#2d2823", "WELL": "#12100e",
-             "GROOVE": "#5c5349", "INK": "#ebe4d8", "MUTE": "#aaa196", "SOFT": "#8a8176"},
+              "GROOVE": "#a3998e", "INK": "#141312", "MUTE": "#5d564e", "SOFT": "#857c72", "ACC": "#0b7f78",
+              "ACC_INK": "#ffffff", "ACC_SOFT": "#cfe3df", "WARN": "#e8453c", "LOCKED": "#e0a400"},
+    "dark": {"GROUND": "#161514", "TILE": "#22201e", "RAISED": "#2f2c29", "PAPER": "#1b1a18", "WELL": "#3b3733",
+             "GROOVE": "#57514b", "INK": "#f1ede8", "MUTE": "#ada59c", "SOFT": "#7f786f", "ACC": "#3cc4b8",
+             "ACC_INK": "#0b1413", "ACC_SOFT": "#1d3734", "WARN": "#ff6b5e", "LOCKED": "#e0a400"},
 }
 DECK_IDENTITY = {"#ff6a1a", "#2f6bff", "#3d78ff"}      # S2 orange, DDJ blue (light / dark)
 
 
 @pytest.mark.parametrize("name", ["light", "dark"])
-def test_theme_surfaces_match_deck_and_accent_differs(name):
+def test_theme_tokens_match_readme_and_accent_differs_from_deck(name):
     pal = theme.PALETTES[name]
-    for k, v in DECK_SURFACE_TOKENS[name].items():
-        assert pal[k] == v
-    assert pal["ACCENT"].lower() not in DECK_IDENTITY
+    assert pal == README_TOKENS[name]
+    assert pal["ACC"].lower() not in DECK_IDENTITY
 
 
 def test_theme_apply_switches_module_tokens():
     theme.apply("dark")
-    assert theme.current_name() == "dark" and theme.INK == "#ebe4d8" and "#171410" in theme.STYLESHEET
+    assert theme.current_name() == "dark" and theme.INK == "#f1ede8" and theme.ACCENT == theme.ACC == "#3cc4b8"
+    assert "#57514b" in theme.STYLESHEET                     # scroll bar thumb = --groove
     theme.apply("nonsense")
     assert theme.current_name() == "light" and theme.GROUND == "#d4ccc3"
 

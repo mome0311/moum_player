@@ -61,6 +61,35 @@ def _english_ui():
     i18n.set_language("en")
 
 
+@pytest.fixture(autouse=True)
+def _ui_defaults():
+    """Each test starts from the light theme at 100 % with a fresh artwork cache (whose disk
+    cache lives in that test's own player data folder)."""
+    yield
+    from moum_player.ui import artwork_cache, theme
+
+    artwork_cache.reset()
+    theme.set_zoom(100)
+    theme.apply("light")
+
+
+def register_cjk_fonts() -> None:
+    """The offscreen platform does not see Windows' fonts: register the CJK fallbacks, so
+    Japanese text is measured and drawn with real glyphs (not boxes) in tests."""
+    from PySide6.QtGui import QFontDatabase
+
+    for f in ("YuGothR.ttc", "YuGothM.ttc", "YuGothB.ttc", "meiryo.ttc"):
+        p = Path("C:/Windows/Fonts") / f
+        if p.exists():
+            QFontDatabase.addApplicationFont(str(p))
+
+
+@pytest.fixture
+def qapp_cjk(qapp):
+    register_cjk_fonts()
+    return qapp
+
+
 @pytest.fixture
 def deck_db_path(tmp_path):
     from moum_player import paths

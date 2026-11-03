@@ -28,16 +28,15 @@ def main(argv: list[str] | None = None) -> int:
     lang = settings.get("language") or i18n.system_language()
     i18n.set_language(lang)
     theme.apply(settings.get("theme"))
-    app.setStyleSheet(theme.STYLESHEET)
+    theme.set_zoom(settings.get("display_scale"))
+    theme.install(app)
 
     engine = PlayerEngine(output_factory=SoundDeviceOutput)
-    holder: dict = {}
     keys = MediaKeys(lambda action: {
         "toggle": engine.toggle, "next": engine.next, "previous": engine.previous, "stop": engine.stop,
     }[action]())
     win = MainWindow(settings, engine, media_keys=keys)
-    holder["status"] = keys.start()
-    win.statusBar().showMessage(f"media keys: {holder['status']}", 5000)
+    logging.getLogger(__name__).info("media keys: %s", keys.start())
     win.show()
     return app.exec()
 

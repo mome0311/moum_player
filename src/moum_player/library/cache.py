@@ -1,6 +1,6 @@
 """In-memory library: search, sort and the album / artist / playlist groupings.
 
-Search is a case-insensitive AND of whitespace-separated terms over title + artist + album.
+Search is a case-insensitive AND of whitespace-separated terms over title + artist + album + key.
 Each track carries a precomputed lower-case haystack, so a 20,000-track scan is a single
 list comprehension; typing one more character re-filters only the previous result.
 """
@@ -15,8 +15,9 @@ VARIOUS = "Various Artists"
 _NUM = re.compile(r"(\d+)")
 
 # sortable columns -> index into Track.sk
-SORT_KEYS = ("title", "artist", "album", "duration", "added", "year", "bpm", "album_order")
+SORT_KEYS = ("title", "artist", "album", "duration", "added", "year", "bpm", "album_order", "key", "number")
 _SK_INDEX = {k: i for i, k in enumerate(SORT_KEYS)}
+_BIG = 10 ** 6
 
 
 def _natural(s: str) -> tuple:
@@ -24,13 +25,23 @@ def _natural(s: str) -> tuple:
     return tuple((0, int(p)) if p.isdecimal() else (1, p) for p in _NUM.split(s.casefold()) if p != "")
 
 
+def album_key(t: Track) -> str:
+    return t.album.casefold().strip()
+
+
 def _prep(t: Track) -> None:
-    t.hay = f"{t.display_title}\x00{t.artist}\x00{t.album}".casefold()
+    t.hay = f"{t.display_title}\x00{t.artist}\x00{t.album}\x00{t.key}".casefold()
     title, artist, album = _natural(t.display_title), _natural(t.artist), _natural(t.album)
-    big = 10 ** 6
+    in_album = (t.disc_number or 1, t.track_number or _BIG)
     t.sk = (
-        title, (artist, title), (album, title), t.duration, t.added_at, (t.year or 0, album, title),
-        (t.bpm if t.bpm is not None else -1.0), (album, t.disc_number or 1, t.track_number or big, title),
+        title,
+        (artist, album, *in_album, title),          # mock-up: artist, then album, then track number
+        (album, *in_album, title),                  # mock-up: album, then track number
+        t.duration, t.added_at, (t.year or 0, album, title),
+        (t.bpm if t.bpm is not None else -1.0),
+        (album, *in_album, title),
+        (t.key == "", _natural(t.key), title),      # tracks without a key last
+        (t.track_number or _BIG, album, title),
     )
 
 
@@ -44,21 +55,35 @@ class LibraryCache:
         self._last_query = ""
         self._last_result: list[Track] = []
         self._albums: list[AlbumInfo] | None = None
+        self._album_by_key: dict[str, AlbumInfo] = {}
         self._artists: list[ArtistInfo] | None = None
         self._sorted: dict[tuple, list[Track]] = {}
+        self._art_path: dict[str, str] = {}
         if data is not None:
             self.load(data)
 
     def load(self, data: LibraryData) -> None:
         self.status, self.message = data.status, data.message
+        art: dict[str, str] = {}
         for t in data.tracks:
             _prep(t)
+            k = album_key(t)
+            if k and k not in art:
+                art[k] = t.path
         self.tracks = data.tracks
         self.by_id = {t.id: t for t in self.tracks}
         self.playlists = data.playlists
         self._last_query, self._last_result = "", self.tracks
         self._albums = self._artists = None
+        self._album_by_key = {}
         self._sorted = {}
+        self._art_path = art
+
+    # ---- artwork ------------------------------------------------------------------------
+    def art_path(self, t: Track) -> str:
+        """The file whose cover stands for `t`'s album (one per album, so a 20,000-track list
+        reads a few hundred covers, not 20,000). Tracks without an album use their own file."""
+        return self._art_path.get(album_key(t)) or t.path
 
     # ---- search ---------------------------------------------------------------------
     def search(self, query: str, within: list[Track] | None = None) -> list[Track]:
@@ -93,8 +118,9 @@ class LibraryCache:
         if self._albums is None:
             groups: dict[str, list[Track]] = defaultdict(list)
             for t in self.tracks:
-                groups[t.album.casefold().strip()].append(t)
+                groups[album_key(t)].append(t)
             out = []
+            by_key = {}
             for key, ts in groups.items():
                 name = Counter(t.album for t in ts if t.album).most_common(1)
                 name = name[0][0] if name else ""
@@ -102,11 +128,21 @@ class LibraryCache:
                 artists = Counter(t.artist for t in ts if t.artist)
                 artist = "" if not artists else (next(iter(artists)) if len(artists) == 1 else VARIOUS)
                 years = [t.year for t in ts if t.year]
-                out.append(AlbumInfo(name, artist, min(years) if years else None, ts,
-                                     sum(t.duration for t in ts)))
+                a = AlbumInfo(name, artist, min(years) if years else None, ts, sum(t.duration for t in ts))
+                out.append(a)
+                by_key[key] = a
             out.sort(key=lambda a: (a.name == "", _natural(a.name)))
             self._albums = out
+            self._album_by_key = by_key
         return self._albums
+
+    def album_of(self, t: Track) -> AlbumInfo | None:
+        self.albums()
+        return self._album_by_key.get(album_key(t))
+
+    def album_by_key(self, key: str) -> AlbumInfo | None:
+        self.albums()
+        return self._album_by_key.get(key)
 
     def artists(self) -> list[ArtistInfo]:
         if self._artists is None:
@@ -123,5 +159,12 @@ class LibraryCache:
             self._artists = out
         return self._artists
 
+    def artist_tracks(self, name: str) -> list[Track]:
+        key = name.casefold().strip()
+        return [t for t in self.tracks if t.artist.casefold().strip() == key]
+
     def playlist_tracks(self, playlist: Playlist) -> list[Track]:
         return [self.by_id[i] for i in playlist.track_ids if i in self.by_id]
+
+    def playlist_by_id(self, pid: int) -> Playlist | None:
+        return next((p for p in self.playlists if p.id == pid), None)

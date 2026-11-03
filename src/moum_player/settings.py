@@ -19,8 +19,13 @@ DEFAULTS: dict = {
     "repeat": "off",           # off | all | one
     "deck_db_path": "",        # "" = deck's default location
     "last_view": "songs",
-    "sort_key": "title",
+    "sort_key": "artist",      # the mock-up's default order (artist, album, track number)
     "sort_desc": False,
+    "display_scale": 100,      # 80 / 90 / 100 / 110 / 125 (%), multiplied with the OS scale
+    "columns": {"album": True, "bpm": True, "key": True, "src": False},   # the Columns popover
+    "grid_mode": "grid",       # Albums / Artists / Playlists: grid | list
+    "queue_open": True,        # Up next panel shown
+    "system_title_bar": False,  # True: the OS window frame instead of the custom one (D1)
 }
 
 
@@ -31,7 +36,7 @@ class Settings:
         self.load()
 
     def load(self) -> None:
-        self.data = dict(DEFAULTS)
+        self.data = {k: (dict(v) if isinstance(v, dict) else v) for k, v in DEFAULTS.items()}
         try:
             raw = json.loads(self.path.read_text(encoding="utf-8"))
         except FileNotFoundError:
@@ -50,6 +55,13 @@ class Settings:
         self.data["volume"] = min(1.0, max(0.0, float(self.data["volume"])))
         if self.data["repeat"] not in ("off", "all", "one"):
             self.data["repeat"] = "off"
+        if self.data["display_scale"] not in (80, 90, 100, 110, 125):
+            self.data["display_scale"] = 100
+        if self.data["grid_mode"] not in ("grid", "list"):
+            self.data["grid_mode"] = "grid"
+        cols = dict(DEFAULTS["columns"])
+        cols.update({k: v for k, v in self.data["columns"].items() if k in cols and isinstance(v, bool)})
+        self.data["columns"] = cols
         dev = self.data["output_device"]
         if dev is not None and not (isinstance(dev, dict) and isinstance(dev.get("name"), str)):
             self.data["output_device"] = None
