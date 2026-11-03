@@ -276,7 +276,7 @@ class IconButton(_Button):
             c = QRectF(self.rect()).center()
             icons.draw(p, self.glyph, qc(fg).name(), QRectF(c.x() - s / 2, c.y() - s / 2, s, s), self.devicePixelRatioF())
         if self.kind == "toggle_acc":
-            if self.isChecked():
+            if self.isChecked() and getattr(self, "show_dot", True):
                 d = pxf(4)
                 p.setPen(Qt.PenStyle.NoPen)
                 p.setBrush(qc("ACC"))
@@ -368,7 +368,7 @@ class PillButton(_Button):
 
     def paintEvent(self, e):
         p = painter(self)
-        if not self.isEnabled():
+        if not self.isEnabled() and getattr(self, "fade_disabled", True):
             p.setOpacity(0.45)
         r = QRectF(self.rect())
         path = QPainterPath()
@@ -378,6 +378,8 @@ class PillButton(_Button):
             c = QColor(qc(bg))
             if self.hover == "bright" and self.hovered():
                 c = QColor(qc(self.bg)).lighter(108)
+            if self.isDown():                         # pressed: one step deeper
+                c = c.lighter(115) if theme.is_dark() else c.darker(108)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(c)
             p.drawPath(path)
@@ -401,22 +403,33 @@ class PillButton(_Button):
 
 
 class Segmented(QWidget):
-    """README segmented control: --tile track (padding 3), options 8/14 padding, 13/700, selected ink."""
+    """README segmented control: --tile / --well track (padding 3), options 8/14 padding (settings 7/14),
+    13/700, selected ink. Options in `disabled` are drawn faded and cannot be picked (their reason is the
+    tooltip). Keyboard: Tab focus, ← → pick the neighbour."""
 
     changed = Signal(str)
 
-    def __init__(self, options: list[tuple[str, str]], current: str, parent=None, track: str = "TILE"):
+    def __init__(self, options: list[tuple[str, str]], current: str, parent=None, track: str = "TILE",
+                 vpad: float = 8, disabled: dict | None = None):
         super().__init__(parent)
         self.options, self.current, self.track = options, current, track
+        self.disabled = dict(disabled or {})          # key -> reason
         self.setAttribute(Qt.WidgetAttribute.WA_Hover)
         self.setMouseTracking(True)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self._hover = -1
+        self._kbd_focus = False
         f = theme.font(13, 700)
         self._w = [pxf(14) * 2 + text_width(lbl, f) for _k, lbl in options]
         self.setFixedSize(int(round(sum(self._w) + pxf(2) * (len(options) - 1) + pxf(3) * 2)) + 1,
-                          int(round(pxf(3) * 2 + pxf(8) * 2 + QFontMetricsF(f).height())))
+                          int(round(pxf(3) * 2 + pxf(vpad) * 2 + QFontMetricsF(f).height())))
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setAccessibleName(" / ".join(lbl for _k, lbl in options))
+        self._sync_a11y()
+
+    def _sync_a11y(self) -> None:
+        lbl = next((l for k, l in self.options if k == self.current), "")
+        self.setAccessibleDescription(f"Selected: {lbl}")
 
     def _rects(self) -> list[QRectF]:
         out, x = [], pxf(3)
@@ -428,33 +441,157 @@ class Segmented(QWidget):
     def set_current(self, key: str) -> None:
         if key != self.current:
             self.current = key
+            self._sync_a11y()
             self.update()
 
+    def _pick(self, k: str) -> None:
+        if k in self.disabled or not self.isEnabled():
+            return
+        if k != self.current:
+            self.current = k
+            self._sync_a11y()
+            self.update()
+            self.changed.emit(k)
+
+    def _index_at(self, pos) -> int:
+        for i, r in enumerate(self._rects()):
+            if r.contains(pos):
+                return i
+        return -1
+
     def mousePressEvent(self, e):
-        for (k, _l), r in zip(self.options, self._rects()):
-            if r.contains(e.position()):
-                if k != self.current:
-                    self.current = k
-                    self.update()
-                    self.changed.emit(k)
-                return
+        i = self._index_at(e.position())
+        if i >= 0:
+            self._pick(self.options[i][0])
+
+    def mouseMoveEvent(self, e):
+        i = self._index_at(e.position())
+        if i != self._hover:
+            self._hover = i
+            k = self.options[i][0] if i >= 0 else None
+            self.setToolTip(self.disabled.get(k, "") if k else "")
+            self.update()
+
+    def leaveEvent(self, e):
+        self._hover = -1
+        self.update()
+
+    def focusInEvent(self, e):
+        self._kbd_focus = e.reason() in (Qt.FocusReason.TabFocusReason, Qt.FocusReason.BacktabFocusReason)
+        self.update()
+        super().focusInEvent(e)
+
+    def focusOutEvent(self, e):
+        self.update()
+        super().focusOutEvent(e)
+
+    def keyPressEvent(self, e):
+        if e.key() in (Qt.Key.Key_Left, Qt.Key.Key_Right):
+            keys = [k for k, _l in self.options if k not in self.disabled]
+            if self.current in keys and keys:
+                i = keys.index(self.current) + (1 if e.key() == Qt.Key.Key_Right else -1)
+                self._pick(keys[max(0, min(len(keys) - 1, i))])
+            return
+        super().keyPressEvent(e)
 
     def paintEvent(self, e):
         p = painter(self)
+        if not self.isEnabled():
+            p.setOpacity(0.45)
         r = QRectF(self.rect())
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(qc(self.track))
         p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
         f = theme.font(13, 700)
         p.setFont(f)
-        for (k, lbl), rr in zip(self.options, self._rects()):
+        for i, ((k, lbl), rr) in enumerate(zip(self.options, self._rects())):
             on = k == self.current
+            off = k in self.disabled
             if on:
                 p.setPen(Qt.PenStyle.NoPen)
                 p.setBrush(qc("INK"))
                 p.drawRoundedRect(rr, rr.height() / 2, rr.height() / 2)
+            elif i == self._hover and not off and self.isEnabled():
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(qc("RAISED"))
+                p.drawRoundedRect(rr, rr.height() / 2, rr.height() / 2)
+            p.save()
+            if off:
+                p.setOpacity(p.opacity() * 0.45)
             p.setPen(qc("PAPER" if on else "INK"))
             p.drawText(rr, int(Qt.AlignmentFlag.AlignCenter), lbl)
+            p.restore()
+        if self.hasFocus() and self._kbd_focus:
+            w = pxf(2)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(qc("ACC"), w))
+            p.drawRoundedRect(r.adjusted(w / 2, w / 2, -w / 2, -w / 2), (r.height() - w) / 2, (r.height() - w) / 2)
+
+
+class Toggle(_Button):
+    """README toggle: 44 x 26 track (on --acc, off --well), 22 px --paper knob with a soft shadow."""
+
+    def __init__(self, on: bool = False, name: str = "", parent=None):
+        super().__init__(parent)
+        self.setCheckable(True)
+        self.setChecked(on)
+        self.setFixedSize(px(44), px(26))
+        if name:
+            self.setAccessibleName(name)
+        self.toggled.connect(lambda _on: self.update())
+
+    def paintEvent(self, e):
+        p = painter(self)
+        if not self.isEnabled():
+            p.setOpacity(0.45)
+        r = QRectF(self.rect())
+        path = QPainterPath()
+        path.addRoundedRect(r, r.height() / 2, r.height() / 2)
+        p.setPen(Qt.PenStyle.NoPen)
+        c = QColor(qc("ACC" if self.isChecked() else "WELL"))
+        if self.hovered():
+            c = c.lighter(106) if not theme.is_dark() else c.lighter(115)
+        p.setBrush(c)
+        p.drawPath(path)
+        k = pxf(22)
+        x = pxf(20) if self.isChecked() else pxf(2)
+        knob = QRectF(x, (r.height() - k) / 2, k, k)
+        p.setBrush(QColor(0, 0, 0, 50))
+        p.drawEllipse(knob.translated(0, pxf(1)).adjusted(-pxf(0.5), -pxf(0.5), pxf(0.5), pxf(0.5)))
+        p.setBrush(qc("PAPER"))
+        p.drawEllipse(knob)
+        if self.hasFocus() and self._kbd_focus:
+            w = pxf(2)
+            ring = QPainterPath()
+            ring.addRoundedRect(r.adjusted(w / 2, w / 2, -w / 2, -w / 2), (r.height() - w) / 2, (r.height() - w) / 2)
+            self._focus_ring(p, ring)
+
+
+class ProgressBar(QWidget):
+    """A flat bar: --well track, fill (--ink / --acc), height `h`, radius h/2."""
+
+    def __init__(self, h: float = 5, fill: str = "INK", parent=None):
+        super().__init__(parent)
+        self.h, self.fill, self.frac = h, fill, 0.0
+        self.setFixedHeight(px(h))
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+
+    def set_frac(self, f: float) -> None:
+        f = max(0.0, min(1.0, float(f)))
+        if f != self.frac:
+            self.frac = f
+            self.update()
+
+    def paintEvent(self, e):
+        p = painter(self)
+        r = QRectF(self.rect())
+        rad = r.height() / 2
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(qc("WELL"))
+        p.drawRoundedRect(r, rad, rad)
+        if self.frac > 0:
+            p.setBrush(qc(self.fill))
+            p.drawRoundedRect(QRectF(0, 0, max(r.height(), r.width() * self.frac), r.height()), rad, rad)
 
 
 # ---- sliders ------------------------------------------------------------------------------------------------
@@ -463,16 +600,18 @@ class Slider(QSlider):
     surface colour; a click jumps to the point (and starts a drag)."""
 
     def __init__(self, groove: float = 5, knob: float = 13, ring_token: str = "TILE", show_knob: bool = True,
-                 height: float = 20, parent=None):
+                 height: float = 20, parent=None, inset: float = 0):
         super().__init__(Qt.Orientation.Horizontal, parent)
         self.groove, self.knob, self.ring_token, self.show_knob = groove, knob, ring_token, show_knob
+        self.inset = inset                    # room for the knob at both ends (mock-up px)
         self.setFixedHeight(px(height))
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
 
     def _value_at(self, x: float) -> int:
-        w = max(1.0, float(self.width()))
-        frac = min(1.0, max(0.0, x / w))
+        i = pxf(self.inset)
+        w = max(1.0, float(self.width()) - 2 * i)
+        frac = min(1.0, max(0.0, (x - i) / w))
         return int(round(self.minimum() + frac * (self.maximum() - self.minimum())))
 
     def mousePressEvent(self, e):
@@ -499,7 +638,11 @@ class Slider(QSlider):
 
     def paintEvent(self, e):
         p = painter(self)
-        w, h = float(self.width()), float(self.height())
+        if not self.isEnabled():
+            p.setOpacity(0.45)
+        i = pxf(self.inset)
+        p.translate(i, 0)
+        w, h = float(self.width()) - 2 * i, float(self.height())
         g = pxf(self.groove)
         y = (h - g) / 2
         p.setPen(Qt.PenStyle.NoPen)
@@ -1139,10 +1282,13 @@ class Overlay(QWidget):
 
     cancelled = Signal()
 
-    def __init__(self, parent: QWidget, panel: QWidget, name: str, radius: float = 28):
+    def __init__(self, parent: QWidget, panel: QWidget, name: str, radius: float = 28, bg: str = "PAPER",
+                 modal_close: bool = True):
         super().__init__(parent)
         self.panel = panel
         self.radius = radius
+        self.bg = bg
+        self.modal_close = modal_close            # False: Esc / a click on the veil do nothing (export running)
         panel.setParent(self)
         self.setAttribute(Qt.WidgetAttribute.WA_NoMousePropagation)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
@@ -1171,7 +1317,10 @@ class Overlay(QWidget):
         p = self.panel
         p.adjustSize()
         h = min(p.sizeHint().height(), self.height() - px(32))
-        p.setGeometry(int((self.width() - p.width()) / 2), int((self.height() - h) / 2), p.width(), h)
+        w = min(p.sizeHint().width(), self.width() - px(32))
+        if p.minimumWidth() == p.maximumWidth():
+            w = p.width()
+        p.setGeometry(int((self.width() - w) / 2), int((self.height() - h) / 2), w, h)
 
     def resizeEvent(self, e):
         self._place()
@@ -1182,16 +1331,17 @@ class Overlay(QWidget):
         r = QRectF(self.panel.geometry())
         paint_shadow(p, r, pxf(self.radius), (pxf(30), pxf(80), (20, 15, 10, 0.35)))
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(qc("PAPER"))
+        p.setBrush(qc(self.bg))
         p.drawRoundedRect(r, pxf(self.radius), pxf(self.radius))
 
     def mousePressEvent(self, e):
-        if not self.panel.geometry().contains(e.position().toPoint()):
+        if not self.panel.geometry().contains(e.position().toPoint()) and self.modal_close:
             self.cancelled.emit()
 
     def keyPressEvent(self, e):
         if e.key() == Qt.Key.Key_Escape:
-            self.cancelled.emit()
+            if self.modal_close:
+                self.cancelled.emit()
             return
         super().keyPressEvent(e)
 

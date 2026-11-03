@@ -31,13 +31,26 @@ def main(argv: list[str] | None = None) -> int:
     theme.set_zoom(settings.get("display_scale"))
     theme.install(app)
 
+    splash = None
+    if settings.get("show_splash"):                     # Settings › General › Show splash screen
+        from .ui.splash import Splash
+
+        splash = Splash()
+        splash.center_on_screen()
+        splash.show()
+        splash.step("Opening library", 0.02)
     engine = PlayerEngine(output_factory=SoundDeviceOutput)
     keys = MediaKeys(lambda action: {
         "toggle": engine.toggle, "next": engine.next, "previous": engine.previous, "stop": engine.stop,
     }[action]())
-    win = MainWindow(settings, engine, media_keys=keys)
+    win = MainWindow(settings, engine, media_keys=keys, startup=splash.step if splash is not None else None)
     logging.getLogger(__name__).info("media keys: %s", keys.start())
+    if splash is not None:
+        win.prime_artwork(1.0)                          # "Loading artwork": the covers of the first screen
+        splash.step("Ready", 1.0)
     win.show()
+    if splash is not None:
+        splash.finish()
     return app.exec()
 
 

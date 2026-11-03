@@ -26,6 +26,18 @@ DEFAULTS: dict = {
     "grid_mode": "grid",       # Albums / Artists / Playlists: grid | list
     "queue_open": True,        # Up next panel shown
     "system_title_bar": False,  # True: the OS window frame instead of the custom one (D1)
+    # U3: Settings
+    "show_splash": True,       # General › Show splash screen
+    "close_action": "quit",    # General › Close button: quit (tray comes later)
+    "show_bpm_key": True,      # moum deck › Show BPM and key
+    "show_deck_playlists": True,  # moum deck › Show deck playlists
+    "deck_auto_refresh": True,  # moum deck › Refresh when moum deck closes (re-read when deck's DB changes)
+    "gapless": True,           # Playback › Gapless playback
+    "resume": True,            # Playback › Resume where I left off
+    "ffmpeg_path": "",         # Library › ffmpeg › Locate… ("" = the usual lookup order)
+    "mini_pos": None,          # [x, y] of the mini player
+    "mini_pin": True,          # mini player: keep on top
+    "settings_section": "general",
 }
 
 
@@ -62,6 +74,11 @@ class Settings:
         cols = dict(DEFAULTS["columns"])
         cols.update({k: v for k, v in self.data["columns"].items() if k in cols and isinstance(v, bool)})
         self.data["columns"] = cols
+        if self.data["close_action"] not in ("quit", "tray"):
+            self.data["close_action"] = "quit"
+        mp = self.data["mini_pos"]
+        if mp is not None and not (isinstance(mp, list) and len(mp) == 2 and all(isinstance(v, int) for v in mp)):
+            self.data["mini_pos"] = None
         dev = self.data["output_device"]
         if dev is not None and not (isinstance(dev, dict) and isinstance(dev.get("name"), str)):
             self.data["output_device"] = None

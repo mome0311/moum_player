@@ -243,7 +243,8 @@ def test_menu_bar_items_and_states(qtbot, lib):
     assert names["Controls"][:3] == ["Play", "Next", "Previous"] and "Repeat one" in names["Controls"]
     assert names["Help"] == ["Keyboard shortcuts", "Third-party notices", "About moum player"]
     A = win.actions_by_name
-    assert not A["export"].isEnabled() and A["export"].toolTip()            # shell only, says why
+    # U3: Export library… opens the shell (its Export button is disabled); Export again stays disabled, says why
+    assert A["export"].isEnabled() and not A["export_again"].isEnabled() and "Coming soon" in A["export_again"].toolTip()
     assert A["play"].shortcut().toString() == "Space" and A["show_queue"].shortcut().toString() == "Ctrl+Q"
     assert A["dark"].shortcut().toString() == "Ctrl+D"
     win.menubar.open_menu("View")

@@ -12,7 +12,12 @@ moum deck のライブラリ（`local_library.db`）を**読み取り専用**で
 - ライブラリ表示（曲 / アルバム / アーティスト / プレイリスト / キュー）、検索、並べ替え。
 - 再生: ギャップレス（次曲を先読みして同じ出力ストリームに連結）、シャッフル、リピート（なし / 全曲 / 1曲）、
   シーク、音量、出力デバイス選択（名前＋ホスト API の組で保存）。出力デバイスのサンプルレートに合わせて再サンプリング。
-- 形式: aiff / wav / flac / mp3（libsndfile）。m4a / alac は ffmpeg が PATH にあれば再生、無ければ「再生不可」表示。
+- 形式: aiff / wav / flac / mp3（libsndfile）。m4a / alac は ffmpeg で再生。ffmpeg は「player の専用コピー →
+  moum deck の専用コピー（読むだけ）→ PATH」の順に探し、無ければ「再生不可」のお知らせから **Install ffmpeg**
+  （または Settings › Library › ffmpeg › Install…）でアプリ内に入れられます（Windows）。
+  ffmpeg は moum player に**同梱・再配布していません**。ユーザーの操作でのみ、gyan.dev が公開している GPL ビルドを
+  HTTPS で取得し、別 URL の SHA-256 と照合し、`ffmpeg.exe` だけを `%APPDATA%\moum_player\ffmpeg\` に置きます
+  （詳細は `THIRD_PARTY_NOTICE.md`）。
 - ダーク / ライト、English / 日本語（説明文のみ日本語。moum deck と同じ方針）。
 - メディアキー: SMTC（任意の winrt があれば）、だめなら RegisterHotKey。**実機では未確認**（下記）。
 - 取り込み・CD・メタデータ編集は P2 以降。
@@ -37,6 +42,8 @@ venv\Scripts\python -m moum_player.main
 | 何 | どこ |
 |---|---|
 | player の設定 | `%APPDATA%\moum_player\settings.json`（`MOUM_PLAYER_APP_DATA_DIR` で変更） |
+| player のライブラリ（購入元・編集・再生位置） | `%APPDATA%\moum_player\player.db` |
+| player が入れた ffmpeg | `%APPDATA%\moum_player\ffmpeg\ffmpeg.exe` |
 | deck のライブラリ | `%APPDATA%\moum_deck\local_library.db`（`MOUM_DECK_APP_DATA_DIR` で変更。File > Choose library file... でも指定可） |
 
 - deck の DB は `file:...?mode=ro` + `PRAGMA query_only=ON` で開き、短時間で読み切って閉じます。deck の `LibraryStore` は使いません

@@ -28,8 +28,17 @@ before distributing a build.
 
 ## Optional, not bundled
 
-- **ffmpeg** (m4a / ALAC playback): found on PATH (or `MOUM_PLAYER_FFMPEG`) and run as a separate
-  process. Not shipped with moum player.
+- **ffmpeg** (m4a / ALAC playback), run as a separate process. **Not shipped or redistributed with moum
+  player.** Lookup order (`src/moum_player/ffmpeg_setup.py`): `MOUM_PLAYER_FFMPEG`, a file chosen in
+  Settings › Library › ffmpeg › Locate…, moum player's own copy (`<app data>/ffmpeg/ffmpeg.exe`), moum
+  deck's own copy (`<moum deck app data>/ffmpeg/ffmpeg.exe`, only read), then PATH.
+  On Windows the user can install it from the app (Install ffmpeg in the "can't be played" notice, or
+  Settings › Library › ffmpeg › Install…): only after the user's click, moum player downloads the
+  "release essentials" build published by **gyan.dev** (https://www.gyan.dev/ffmpeg/builds/ - the build
+  ffmpeg.org's download page links to; the same source moum deck uses) over HTTPS, checks it against the
+  SHA-256 published next to it, keeps only `bin/ffmpeg.exe` and saves it in moum player's own folder. That
+  build is licensed under the **GNU GPL v3** (ffmpeg: https://ffmpeg.org/legal.html); the user obtains it
+  from its publisher, moum player does not include it.
 - **winrt-** packages (SMTC media keys): optional, see `requirements-optional.txt`.
 
 ## Icons and design

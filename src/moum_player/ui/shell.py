@@ -6,7 +6,7 @@ from __future__ import annotations
 import time
 
 from PySide6.QtCore import QAbstractListModel, QEvent, QModelIndex, QPoint, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QFontMetricsF, QPainter
+from PySide6.QtGui import QFontMetricsF, QPainter, QPainterPath
 from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QLabel, QListView, QScrollArea, QSizePolicy,
                                QStyle, QStyledItemDelegate, QVBoxLayout, QWidget)
 
@@ -321,6 +321,10 @@ class NavRow(_Button):
             p.setPen(qc("MUTE"))
             p.drawText(QRectF(r.width() - x - cw - 1, 0, cw + 1, r.height()),
                        int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight), self.count)
+        p.setOpacity(1.0)
+        ring = QPainterPath()
+        ring.addRoundedRect(r.adjusted(pxf(1), pxf(1), -pxf(1), -pxf(1)), pxf(11), pxf(11))
+        self._focus_ring(p, ring)
 
 
 def _section(text: str, top: float) -> QWidget:
@@ -392,7 +396,8 @@ class Sidebar(Tile):
             row.clicked.connect(lambda _c=False, k=key: self.view_clicked.emit(k))
             self.body.addWidget(row)
             self.nav[key] = row
-        self.body.addWidget(_section("PLAYLISTS · FROM DECK", 16))
+        self.pl_header = _section("PLAYLISTS · FROM DECK", 16)
+        self.body.addWidget(self.pl_header)
         self.pl_box = QVBoxLayout()
         self.pl_box.setSpacing(px(2))
         self.body.addLayout(self.pl_box)
@@ -425,6 +430,12 @@ class Sidebar(Tile):
             row.clicked.connect(lambda _c=False, i=pid: self.playlist_clicked.emit(i))
             self.pl_box.addWidget(row)
             self.playlist_rows[pid] = row
+
+    def set_playlists_visible(self, on: bool) -> None:
+        """Settings › moum deck › Show deck playlists."""
+        self.pl_header.setVisible(on)
+        for r in self.playlist_rows.values():
+            r.setVisible(on)
 
     def set_sources_visible(self, on: bool) -> None:
         for r in self.src_rows.values():

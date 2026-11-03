@@ -515,11 +515,16 @@ def test_unplayable_toast_buttons(qtbot, lib, monkeypatch):
     monkeypatch.setattr(main_window, "open_url", lambda u: opened.append(u) or True)
     win = build(qtbot)
     win.show_unplayable("“Tram Line 4.m4a” can’t be played. ffmpeg is needed for m4a files.", ffmpeg=True)
-    assert win.toast.kind == "unplayable" and [b.text() for b in win.toast.buttons] == ["How to install", "Skip"]
+    # U3 (user decision): the button installs ffmpeg in the app instead of opening the browser
+    assert win.toast.kind == "unplayable" and [b.text() for b in win.toast.buttons] == ["Install ffmpeg", "Skip"]
     assert not win.toast.timer.isActive()                         # stays until dealt with
     win.grab()
-    win.toast.button("How to install").click()
-    assert opened == [main_window.FFMPEG_HELP_URL] and win.toast.isHidden()
+    monkeypatch.setattr(main_window.ffmpeg_setup, "can_install", lambda: True)
+    win.toast.button("Install ffmpeg").click()
+    assert opened == [] and win.toast.isHidden() and win.overlay is not None
+    assert win.overlay.panel.accessibleName() == "Install ffmpeg"
+    win.overlay.panel.buttons["Cancel"].click()
+    assert win.overlay is None
     # Skip after the engine stopped on an unplayable song: on to the next one
     v = win.songs_pane
     win._play_from(v.tmodel.tracks, 0)

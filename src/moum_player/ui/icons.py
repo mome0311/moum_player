@@ -46,6 +46,9 @@ SHAPES: dict[str, tuple[str, str]] = {
               '<path d="M4 6h12M4 12h12M4 18h8"/><path d="M17 15v6l4-3z" fill="currentColor"/>'),
     "pin": (_STROKE + ' stroke-width="2.4"', '<path d="M9 4h6l-1 6 4 4H6l4-4zM12 14v7"/>'),
     "expand": (_STROKE + ' stroke-width="2.4"', '<path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/>'),
+    "folder": ('fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"',
+               '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>'),
+    "close": (_STROKE + ' stroke-width="2.4"', '<path d="M6 6l12 12M18 6L6 18"/>'),
 }
 
 _cache: dict[tuple, QPixmap] = {}

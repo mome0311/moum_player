@@ -7,7 +7,6 @@ available; otherwise `FormatUnavailable` is raised and the UI shows "cannot play
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -29,10 +28,14 @@ class FormatUnavailable(SourceError):
 
 
 def find_ffmpeg() -> str | None:
+    """MOUM_PLAYER_FFMPEG, then the lookup order of moum_player.ffmpeg_setup (the player's own copy,
+    moum deck's copy, PATH)."""
     env = os.environ.get("MOUM_PLAYER_FFMPEG")
     if env and Path(env).is_file():
         return env
-    return shutil.which("ffmpeg")
+    from .. import ffmpeg_setup
+
+    return ffmpeg_setup.find_ffmpeg()
 
 
 def can_play(path: str) -> bool:

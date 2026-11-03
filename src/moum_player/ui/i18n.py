@@ -144,6 +144,18 @@ def tr(text: str, **kw) -> TrStr:
     return TrStr(platform_shortcut_text(s), text, kw)
 
 
+def tr_heading(text: str, **kw) -> TrStr:
+    """The second line of a Settings heading ("Language, look and startup", "Keyboard"): translated
+    even though it is short (decision D9, as the mock-up)."""
+    s = (_ja().get(text) or text) if _language == "ja" else text
+    if kw:
+        try:
+            s = s.format(**kw)
+        except (KeyError, IndexError, ValueError):
+            pass
+    return TrStr(s, text, kw)
+
+
 def trn(singular: str, plural: str, n: int, **kw) -> TrStr:
     """Singular/plural for English; Japanese uses the plural entry's translation (no plural)."""
     kw = {**kw, "n": n}

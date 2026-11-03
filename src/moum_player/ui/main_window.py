@@ -11,6 +11,7 @@ sort, selection, playback) lives here and survives the rebuild.
 """
 from __future__ import annotations
 
+import datetime
 import logging
 import os
 import random
@@ -20,7 +21,7 @@ from PySide6.QtCore import QEvent, QPoint, Qt, QTimer
 from PySide6.QtGui import QAction, QGuiApplication, QImage, QKeySequence, QShortcut
 from PySide6.QtWidgets import QApplication, QFileDialog, QHBoxLayout, QLineEdit, QMainWindow, QVBoxLayout, QWidget
 
-from .. import paths
+from .. import ffmpeg_setup, paths
 from ..audio.devices import list_output_devices
 from ..audio.engine import PLAYING, STOPPED, PlayerEngine
 from ..audio.queue import QueueItem
@@ -36,6 +37,7 @@ from .edit_dialog import ConfirmPanel, EditPanel
 from .grid import Card
 from .i18n import tr, trn
 from .library_page import LibraryPage
+from .settings_panel import EXPORT_SOON, SettingsPanel
 from .shell import MenuBar, QueuePanel, Sidebar, Transport
 from .song_list import OPTIONAL, fmt_time
 from .theme import px
@@ -47,7 +49,7 @@ VIEWS = ("songs", "albums", "artists", "playlists")
 NOT_YET = "Not available yet: this comes in a later stage of moum player."
 SEEK_STEP = 5.0
 QUEUE_MIN_WINDOW = 1180          # window width (logical px, NOT x display size) below which Up next hides
-FFMPEG_HELP_URL = "https://ffmpeg.org/download.html"
+FFMPEG_HELP_URL = "https://ffmpeg.org/download.html"   # only where moum player cannot install ffmpeg itself
 # keys a text field keeps for itself (never taken by the window's shortcuts while typing)
 _TEXT_KEYS = {Qt.Key.Key_Space, Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_Up, Qt.Key.Key_Down,
               Qt.Key.Key_Home, Qt.Key.Key_End, Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Delete,
@@ -83,8 +85,11 @@ class _Root(QWidget):
 
 class MainWindow(QMainWindow):
     def __init__(self, settings: Settings, engine: PlayerEngine, device_lister=list_output_devices,
-                 media_keys=None, deck_db: str | Path | None = None):
+                 media_keys=None, deck_db: str | Path | None = None, startup=None):
+        """startup(text, fraction, db_state=None): the splash screen's step callback (main.py)."""
         super().__init__()
+        self._startup = startup
+        self._step("Opening library", 0.04)
         self.settings = settings
         self.engine = engine
         self.media_keys = media_keys
@@ -120,6 +125,17 @@ class MainWindow(QMainWindow):
         self._alt_tap = False
         self._toast_batch = 0
         self._batch = 0
+        self._resume: tuple | None = None            # (queue item, position) restored, not started yet
+        self._unplayable_item = None                 # the song that could not be played (ffmpeg missing)
+        self._last_read = None                       # when the deck DB was last read (Settings › Library)
+        self.mini = None                             # the mini player window (ui/mini_player.py)
+        self._mini_pos = settings.get("mini_pos")
+        self._settings_sec: str | None = None        # the Settings section while Settings is open
+        ffmpeg_setup.set_custom_path(settings.get("ffmpeg_path") or None)
+        self._prefetch_default = engine.prefetch_sec
+        if not settings.get("gapless"):
+            engine.prefetch_sec = 0.0                # the next song is opened only when this one ended: a gap
+        self._step("Reading moum deck database", 0.15)
         theme.set_zoom(settings.get("display_scale"))
         theme.install(QApplication.instance())
         self.setWindowTitle("moum player")
@@ -138,6 +154,8 @@ class MainWindow(QMainWindow):
         self._apply_window_size(first=True)
         self.load_library()
         self.refresh()
+        if settings.get("resume"):
+            self.restore_session()
         self._update_transport()
         self._update_now_playing()
         self._refresh_queue()
@@ -147,6 +165,13 @@ class MainWindow(QMainWindow):
         self.timer.start(100)
         QApplication.instance().installEventFilter(self)
         self._report_player_db()
+
+    def _step(self, text: str, frac: float, db_state=None) -> None:
+        if self._startup is not None:
+            try:
+                self._startup(text, frac, db_state)
+            except Exception:  # noqa: BLE001 - the splash is never a reason not to start
+                logger.debug("splash step failed", exc_info=True)
 
     def _report_player_db(self) -> None:
         db = self.pdb
@@ -182,15 +207,15 @@ class MainWindow(QMainWindow):
         A = self.actions_by_name = {}
         A["add_folder"] = act("Add folder…", key="Ctrl O", **later)
         A["import"] = act("Import from moum deck…", **later)
-        A["export"] = act("Export library…", key="Ctrl E", **later)
-        A["export_again"] = act("Export again to MOUM_USB", **later)
+        A["export"] = act("Export library…", self.open_export, "Ctrl+E", "Ctrl E")
+        A["export_again"] = act("Export again to MOUM_USB", enabled=False, tip=tr(EXPORT_SOON))
         A["show_in_folder"] = act("Show in folder", self.show_in_folder)
-        A["settings"] = act("Settings…", key="Ctrl ,", **later)
+        A["settings"] = act("Settings…", lambda: self.open_settings(), "Ctrl+,", "Ctrl ,")
         A["exit"] = act("Exit", self.close, key="Alt F4")
         A["edit"] = act("Edit properties…", self.edit_properties, "Ctrl+I", "Ctrl I")
         A["find"] = act("Find", self.focus_search, "Ctrl+F", "Ctrl F")
         A["select_all"] = act("Select all", self.select_all, "Ctrl+A", "Ctrl A")
-        A["copy"] = act("Copy", key="Ctrl C", **later)
+        A["copy"] = act("Copy", self.copy_selection, "Ctrl+C", "Ctrl C")
         # Del itself is handled by the song lists (a window-wide Del would eat it in text fields)
         A["remove"] = act("Remove from library", lambda: self.remove_from_library(), key="Del")
         for i, v in enumerate(VIEWS, 1):
@@ -201,7 +226,7 @@ class MainWindow(QMainWindow):
         A["zoom_in"] = act("Zoom in", lambda: self.step_zoom(1), "Ctrl++|Ctrl+=|Ctrl+;", "Ctrl +")
         A["zoom_out"] = act("Zoom out", lambda: self.step_zoom(-1), "Ctrl+-", "Ctrl −")
         A["zoom_reset"] = act("Actual size", lambda: self.step_zoom(0), "Ctrl+0", "Ctrl 0", checkable=True)
-        A["mini"] = act("Mini player", key="Ctrl M", **later)
+        A["mini"] = act("Mini player", self.toggle_mini, "Ctrl+M", "Ctrl M", checkable=True)
         A["play"] = act("Play", self.toggle_play, "Space", "Space")
         A["next"] = act("Next", self.next_track, "Ctrl+Right", "Ctrl →")
         A["prev"] = act("Previous", self.previous_track, "Ctrl+Left", "Ctrl ←")
@@ -210,9 +235,9 @@ class MainWindow(QMainWindow):
             A["repeat_" + mode] = act(f"Repeat {mode}", lambda _c=False, m=mode: self.set_repeat(m), checkable=True)
         A["vol_up"] = act("Volume up", lambda: self.step_volume(0.1), "Ctrl+Up", "Ctrl ↑")
         A["vol_down"] = act("Volume down", lambda: self.step_volume(-0.1), "Ctrl+Down", "Ctrl ↓")
-        A["keys"] = act("Keyboard shortcuts", key="F1", **later)
-        A["notices"] = act("Third-party notices", **later)
-        A["about"] = act("About moum player", **later)
+        A["keys"] = act("Keyboard shortcuts", lambda: self.open_settings("keys"), "F1", "F1")
+        A["notices"] = act("Third-party notices", self.open_notices)
+        A["about"] = act("About moum player", lambda: self.open_settings("about"))
         A["refresh"] = act("Refresh library", lambda: self.load_library(force=True), "Ctrl+R")
         # keyboard only (README "Keyboard"): ← → seek 5 s; text fields keep their arrows (eventFilter)
         A["seek_back"] = act("Seek back", lambda: self.seek_by(-SEEK_STEP), "Left")
@@ -256,7 +281,7 @@ class MainWindow(QMainWindow):
         """Items greyed while a menu was open stay usable from the keyboard (their slots check
         for themselves whether there is something to act on)."""
         A = self.actions_by_name
-        for k in ("show_in_folder", "edit", "remove"):
+        for k in ("show_in_folder", "edit", "remove", "copy"):
             A[k].setEnabled(True)
 
     def _sync_actions(self) -> None:
@@ -273,6 +298,8 @@ class MainWindow(QMainWindow):
         A["show_in_folder"].setEnabled(bool(self._focus_tracks()))
         A["edit"].setEnabled(self._edit_target() is not None)
         A["remove"].setEnabled(bool(self._selected_tracks()))
+        A["copy"].setEnabled(bool(self._selected_tracks()))
+        A["mini"].setChecked(self.mini is not None and self.mini.isVisible())
 
     # ==== window frame ====================================================================================
     def _install_frame(self) -> None:
@@ -380,7 +407,7 @@ class MainWindow(QMainWindow):
         mid.setSpacing(px(16))
         self.sidebar = Sidebar()
         mid.addWidget(self.sidebar)
-        self.page = LibraryPage(self.cols, self.grid_mode)
+        self.page = LibraryPage(self.effective_cols(), self.grid_mode)
         mid.addWidget(self.page, 1)
         self.queue_panel = QueuePanel()
         mid.addWidget(self.queue_panel)
@@ -415,9 +442,12 @@ class MainWindow(QMainWindow):
         mb.min_btn.clicked.connect(self.showMinimized)
         mb.max_btn.clicked.connect(lambda: self.showNormal() if self.isMaximized() else self.showMaximized())
         mb.close_btn.clicked.connect(self.close)
-        for b in (mb.mini_btn, tp.mini_btn, tp.settings_btn):
-            b.setEnabled(False)
-            b.setToolTip(tr(NOT_YET))
+        mb.mini_btn.clicked.connect(self.toggle_mini)
+        tp.mini_btn.clicked.connect(self.toggle_mini)
+        tp.settings_btn.clicked.connect(lambda: self.open_settings())
+        mb.mini_btn.setAccessibleName("Mini player")
+        tp.mini_btn.setAccessibleName("Mini player")
+        tp.settings_btn.setAccessibleName("Settings")
         sb = self.sidebar
         sb.view_clicked.connect(self.set_view)
         sb.playlist_clicked.connect(self.open_playlist)
@@ -451,7 +481,7 @@ class MainWindow(QMainWindow):
         tp.seek_slider.sliderReleased.connect(self._seek_released)
         tp.volume_slider.setValue(int(round(self.engine.volume * 100)))
         tp.volume_slider.valueChanged.connect(self._volume_changed)
-        tp.device_btn.clicked.connect(self._device_menu)
+        tp.device_btn.clicked.connect(lambda: self._device_menu())
         tp.queue_btn.setChecked(self.queue_open)
         tp.queue_btn.clicked.connect(lambda: self.set_queue_open(tp.queue_btn.isChecked()))
         self.queue_panel.clear_clicked.connect(self.clear_up_next)
@@ -473,6 +503,7 @@ class MainWindow(QMainWindow):
                                                             self.songs_pane.selectionModel().SelectionFlag.Select)
 
     def _rebuild_shell(self) -> None:
+        reopen = self._settings_sec                # Settings stays open across a theme / size / language change
         self.close_overlay()                       # it belongs to the old widgets
         focus_search = self.search.hasFocus()
         theme.install(QApplication.instance())
@@ -488,6 +519,10 @@ class MainWindow(QMainWindow):
             QApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest)
         if focus_search:
             self.search.setFocus()
+        if self.mini is not None:
+            self._rebuild_mini()
+        if reopen:
+            self.open_settings(reopen)
 
     # ==== theme / display size / language ======================================================================
     def set_theme(self, name: str) -> None:
@@ -532,6 +567,9 @@ class MainWindow(QMainWindow):
             return
         w.arm()                                  # baseline before the read (see DeckChangeWatcher)
         data = read_library(path)
+        self._last_read = datetime.datetime.now()
+        # splash "Checking N files" (D11): the player's own values applied + the library cache built
+        self._step(f"Checking {len(data.tracks):,} files", 0.55, data.status)
         self._lib_stale = data.status != lm.OK   # retry on the next poll
         if data.status != lm.OK:
             w.close()                            # do not hold a file we cannot read
@@ -545,6 +583,7 @@ class MainWindow(QMainWindow):
         data.tracks, removed = overrides.apply(data.tracks, self._ov, self._art_files)
         self._removed_ids = {t.id for t in removed}
         self.cache.load(data)
+        self._step("Loading artwork", 0.8)
         self._show_db_state()
         self._refresh_sidebar()
         self.refresh()
@@ -615,6 +654,7 @@ class MainWindow(QMainWindow):
                                  "playlists": len(c.playlists)})
         self.sidebar.set_playlists([(p.id, p.name, len(c.playlist_tracks(p))) for p in self.playlists()])
         self.sidebar.set_sources_visible(bool(c.tracks))
+        self.sidebar.set_playlists_visible(bool(self.settings.get("show_deck_playlists")))
         self.sidebar.set_source_counts(self.source_counts())
         self._show_db_state()
         self._select_sidebar()
@@ -974,9 +1014,12 @@ class MainWindow(QMainWindow):
 
     def _columns_menu(self) -> None:
         m = PopupMenu("checks", self, width=200)
+        hidden = not self.settings.get("show_bpm_key")
         for k in OPTIONAL:
+            off = hidden and k in ("bpm", "key")
             a = add_action(m, {"album": "Album", "bpm": "BPM", "key": "Key", "src": "Source"}[k],
-                           checkable=True, checked=self.cols.get(k, False))
+                           checkable=True, checked=self.cols.get(k, False) and not off, enabled=not off,
+                           tip=tr("Turned off in Settings › moum deck › Show BPM and key.") if off else "")
             a.toggled.connect(lambda on, k=k: self.set_column(k, on))
         btn = self.page.columns_btn
         g = btn.mapToGlobal(QPoint(btn.width(), btn.height() + px(8)))
@@ -988,13 +1031,24 @@ class MainWindow(QMainWindow):
     def set_column(self, key: str, on: bool) -> None:
         self.cols[key] = bool(on)
         self.settings.set("columns", dict(self.cols))
+        self._apply_cols()
+
+    def effective_cols(self) -> dict:
+        """The Columns choice, without BPM / Key when Settings › moum deck › Show BPM and key is off."""
+        c = dict(self.cols)
+        if not self.settings.get("show_bpm_key"):
+            c["bpm"] = c["key"] = False
+        return c
+
+    def _apply_cols(self) -> None:
         for v in (self.songs_pane, self.album_pane):
-            v.set_cols(self.cols)
+            v.set_cols(self.effective_cols())
 
     # ==== playback glue ==========================================================================================
     def _play_from(self, tracks: list[lm.Track], row: int) -> None:
         if not tracks or not 0 <= row < len(tracks):
             return
+        self._resume = None
         self.engine.set_queue([queue_item(t) for t in tracks], row, play=True)
         if self._explicit:                                 # Up next survives a new list (mock-up)
             self.engine.enqueue(self._explicit, next_up=True)
@@ -1123,14 +1177,20 @@ class MainWindow(QMainWindow):
 
     # ---- transport ------------------------------------------------------------------------------------------------
     def toggle_play(self) -> None:
+        if self._resume is not None and self.engine.state == STOPPED:
+            self._start_resumed()
+            return
+        self._resume = None
         self.engine.toggle()
         self._update_transport()
 
     def next_track(self) -> None:
+        self._resume = None
         self.engine.next()
         self._after_transport_change()
 
     def previous_track(self) -> None:
+        self._resume = None
         self.engine.previous()
         self._after_transport_change()
 
@@ -1162,11 +1222,21 @@ class MainWindow(QMainWindow):
     def _volume_changed(self, v: int) -> None:
         self.engine.set_volume(v / 100)
         self.settings.set("volume", v / 100)
+        for sl in (self.volume_slider, self.mini.volume_slider if self.mini is not None else None):
+            if sl is not None and sl.value() != v:
+                sl.blockSignals(True)
+                sl.setValue(v)
+                sl.blockSignals(False)
 
-    def _seek_released(self) -> None:
+    def _seek_released(self, slider=None) -> None:
+        sl = slider or self.seek_slider
+        if self._resume is not None and self.engine.state == STOPPED:
+            item, _pos = self._resume
+            self._resume = (item, sl.value() / 1000 * (item.duration or 0))
+            return
         dur = self.engine.duration()
         if dur:
-            self.engine.seek(self.seek_slider.value() / 1000 * dur)
+            self.engine.seek(sl.value() / 1000 * dur)
 
     # ---- output device ----------------------------------------------------------------------------------------
     def _populate_devices(self) -> None:
@@ -1198,15 +1268,18 @@ class MainWindow(QMainWindow):
         self.transport.device_btn.setToolTip(f"Output device: {lbl}")
         self.transport.device_btn.updateGeometry()
 
-    def _device_menu(self) -> None:
+    def _device_menu(self, anchor=None) -> None:
         m = PopupMenu("bar", self, min_width=250)
         for lbl, key in self._devices:
             add_action(m, lbl, lambda _c=False, k=key: self.set_output_device(k), checkable=True,
                        checked=key == self.engine.device)
-        btn = self.transport.device_btn
         m.adjustSize()
-        g = btn.mapToGlobal(QPoint(0, 0))
-        m.popup_at(QPoint(g.x(), g.y() - (m.sizeHint().height() - px(m.shadow_m) * 2) - px(8)))
+        if anchor is not None:                         # Settings › Playback: below the pill
+            m.popup_at(anchor.mapToGlobal(QPoint(0, anchor.height() + px(8))))
+        else:
+            btn = self.transport.device_btn
+            g = btn.mapToGlobal(QPoint(0, 0))
+            m.popup_at(QPoint(g.x(), g.y() - (m.sizeHint().height() - px(m.shadow_m) * 2) - px(8)))
         self._open_popup = m
 
     def set_output_device(self, key) -> None:
@@ -1215,6 +1288,9 @@ class MainWindow(QMainWindow):
         self.settings.save()
         self.engine.set_device(key)
         self._sync_device_label()
+        sp = self.settings_panel()
+        if sp is not None and sp.section == "playback":
+            sp.show_section("playback")
 
     # ---- show in folder ------------------------------------------------------------------------------------------
     def _focus_tracks(self) -> list[lm.Track]:
@@ -1320,9 +1396,9 @@ class MainWindow(QMainWindow):
         panel.first_field().setFocus(Qt.FocusReason.PopupFocusReason)
         panel.first_field().selectAll()
 
-    def _open_overlay(self, panel, name: str) -> None:
+    def _open_overlay(self, panel, name: str, bg: str = "PAPER") -> None:
         self._focus_before = QApplication.focusWidget()
-        self.overlay = Overlay(self.centralWidget(), panel, name)
+        self.overlay = Overlay(self.centralWidget(), panel, name, bg=bg)
         self.overlay.cancelled.connect(self.close_overlay)
         self.overlay.show()
         self.overlay.raise_()
@@ -1330,8 +1406,13 @@ class MainWindow(QMainWindow):
             self.toast.raise_()
 
     def close_overlay(self) -> None:
-        ov, self.overlay = self.overlay, None
+        ov = self.overlay
+        if ov is not None and getattr(ov.panel, "busy", lambda: False)():
+            ov.panel.cancel()                         # installing ffmpeg: Esc / outside = Cancel, first
+            return
+        self.overlay = None
         self._edit = None
+        self._settings_sec = None
         if ov is not None:
             ov.hide()
             ov.deleteLater()
@@ -1529,7 +1610,8 @@ class MainWindow(QMainWindow):
         self._reload_ticks += 1
         if self._reload_ticks >= 30:
             self._reload_ticks = 0
-            self.load_library()
+            if self.settings.get("deck_auto_refresh") or self._lib_stale:
+                self.load_library()
 
     def _on_event(self, ev: tuple) -> None:
         kind = ev[0]
@@ -1551,6 +1633,7 @@ class MainWindow(QMainWindow):
             _, what, title, detail = ev
             name = self._file_name(title)
             if what == "no_decoder":
+                self._unplayable_item = self._item_titled(title)
                 ext = name.rsplit(".", 1)[-1].lower() if "." in name else "these"
                 self.show_unplayable(tr("“{name}” can’t be played. ffmpeg is needed for {ext} files.",
                                         name=name, ext=ext), ffmpeg=True)
@@ -1573,13 +1656,34 @@ class MainWindow(QMainWindow):
         self.toast.show_message(text, timeout_ms, actions, dot, kind)
 
     def show_unplayable(self, text: str, ffmpeg: bool = False) -> None:
-        """README "Error toast": stays until Skip / How to install, or until another song starts."""
-        acts = [("How to install", self.how_to_install, True)] if ffmpeg else []
+        """README "Error toast": stays until Skip / Install ffmpeg, or until another song starts.
+        Install ffmpeg opens the in-app installer (or, where moum player cannot install it, the
+        download page)."""
+        acts = [("Install ffmpeg", self.install_ffmpeg_from_toast, True)] if ffmpeg else []
         acts.append(("Skip", self.skip_unplayable, False))
         self.show_toast(text, 0, acts, "WARN", "unplayable")
 
+    def install_ffmpeg_from_toast(self) -> None:
+        if ffmpeg_setup.can_install():
+            self.open_ffmpeg_install(retry=True)
+        else:
+            self.how_to_install()
+
     def how_to_install(self) -> None:
+        """Where ffmpeg cannot be installed by moum player (not Windows): its download page."""
         open_url(FFMPEG_HELP_URL)
+
+    def _item_titled(self, title: str):
+        q = self.engine.queue
+        items = q.items
+        start = q.current_index if q.current_index is not None else 0
+        start = min(start, len(items) - 1)
+        order = list(range(start, -1, -1)) + list(range(start + 1, len(items)))
+        for i in order:
+            it = items[i]
+            if (it.title or it.path) == title:
+                return it
+        return None
 
     def skip_unplayable(self) -> None:
         """Skip: on to the next song if playback stopped at the one that cannot be played (the
@@ -1608,22 +1712,26 @@ class MainWindow(QMainWindow):
         self.album_pane.tmodel.set_current(tid)
 
     def _update_transport(self) -> None:
-        tp = self.transport
-        tp.play_btn.set_glyph("pause" if self.engine.state == PLAYING else "play")
-        tp.shuffle_btn.setChecked(self.engine.queue.shuffle)
         mode = self.engine.queue.repeat
-        tp.repeat_btn.setChecked(mode != "off")
-        tp.repeat_btn.badge = "1" if mode == "one" else ""
-        tp.repeat_btn.update()
+        for tp in (self.transport, self.mini):
+            if tp is None:
+                continue
+            tp.play_btn.set_glyph("pause" if self.engine.state == PLAYING else "play")
+            tp.shuffle_btn.setChecked(self.engine.queue.shuffle)
+            tp.repeat_btn.setChecked(mode != "off")
+            tp.repeat_btn.badge = "1" if mode == "one" else ""
+            tp.repeat_btn.update()
 
     def now_info(self) -> dict | None:
         it = self.engine.queue.current
-        if it is None or self.engine.state == STOPPED:
+        if self._resume is not None and self.engine.state == STOPPED:
+            it = self._resume[0]                       # restored, not started yet (Resume where I left off)
+        elif it is None or self.engine.state == STOPPED:
             return None
         t = self.cache.by_id.get(it.track_id)
         album = (t.album if t else it.album) or ""
         meta = album
-        if t is not None and t.bpm and self._db_state != lm.MISSING:
+        if t is not None and t.bpm and self._db_state != lm.MISSING and self.settings.get("show_bpm_key"):
             meta += f" · {t.bpm:.0f} BPM" + (f" · {t.key}" if t.key else "")
         title, artist = (t.display_title, t.artist) if t is not None else (it.title, it.artist)
         return {"title": title, "artist": artist, "meta": meta, "art_name": album or title,
@@ -1633,17 +1741,354 @@ class MainWindow(QMainWindow):
         info = self.now_info()
         self.transport.set_now(info)
         self.queue_panel.set_now(info)
+        if self.mini is not None:
+            self.mini.set_now(info)
 
     def _update_position(self) -> None:
         pos, dur = self.engine.position(), self.engine.duration()
         if self.engine.state == STOPPED:
             pos = dur = 0.0
-        self.pos_label.setText(fmt_time(pos))
-        self.dur_label.setText("−" + fmt_time(max(0, int(dur) - int(pos))) if dur else "0:00")
-        if not self.seek_slider.isSliderDown():
-            self.seek_slider.blockSignals(True)
-            self.seek_slider.setValue(int(pos / dur * 1000) if dur else 0)
-            self.seek_slider.blockSignals(False)
+            if self._resume is not None:
+                pos, dur = self._resume[1], self._resume[0].duration
+        sets = [(self.pos_label, self.dur_label, self.seek_slider)]
+        if self.mini is not None:
+            sets.append((self.mini.pos_label, self.mini.dur_label, self.mini.seek_slider))
+        for pl, dl, sl in sets:
+            pl.setText(fmt_time(pos))
+            dl.setText("−" + fmt_time(max(0, int(dur) - int(pos))) if dur else "0:00")
+            if not sl.isSliderDown():
+                sl.blockSignals(True)
+                sl.setValue(int(pos / dur * 1000) if dur else 0)
+                sl.blockSignals(False)
+
+    # ==== U3: Settings, Export (shell), ffmpeg, notices, mini player, session ==========================================
+    def set_setting(self, key: str, value) -> None:
+        """Settings: applied at once, saved at once."""
+        self.settings.set(key, value)
+        self.settings.save()
+        if key == "show_bpm_key":
+            self._apply_cols()
+            self._update_now_playing()
+        elif key == "show_deck_playlists":
+            self._refresh_sidebar()
+        elif key == "gapless":
+            self.engine.prefetch_sec = self._prefetch_default if value else 0.0
+        elif key == "ffmpeg_path":
+            ffmpeg_setup.set_custom_path(value or None)
+
+    def open_settings(self, section: str | None = None) -> None:
+        """File › Settings… (Ctrl ,), the play bar's gear, Help › Keyboard shortcuts / About."""
+        sec = section or self.settings.get("settings_section") or "general"
+        self.close_overlay()
+        if self.overlay is not None:                  # an ffmpeg download is running
+            return
+        panel = SettingsPanel(self, sec)
+        panel.done.connect(self.close_overlay)
+        panel.section_changed.connect(self._settings_section_changed)
+        self._open_overlay(panel, "Settings", bg="GROUND")
+        self._settings_sec = panel.section
+        panel.first_focus().setFocus(Qt.FocusReason.PopupFocusReason)
+
+    def _settings_section_changed(self, sec: str) -> None:
+        self._settings_sec = sec
+        self.settings.set("settings_section", sec)
+
+    def settings_panel(self) -> SettingsPanel | None:
+        ov = self.overlay
+        return ov.panel if ov is not None and isinstance(ov.panel, SettingsPanel) else None
+
+    def deck_status(self) -> tuple[str, str, str]:
+        st = self._db_state
+        label, dot = {lm.OK: ("Connected", "ACC"), lm.MISSING: ("Not found", "WARN"),
+                      lm.LOCKED: ("In use by moum deck", "LOCKED")}.get(st, ("Cannot be read", "WARN"))
+        return label, dot, str(self.deck_db_path())
+
+    def last_read_text(self) -> str:
+        t = self._last_read
+        return t.strftime("%H:%M") if t is not None else "—"
+
+    def library_folders(self, limit: int = 6) -> list[str]:
+        """The top folders the library's songs are in (Settings › Library › Music folders)."""
+        seen: dict[str, int] = {}
+        for t in self.cache.tracks:
+            p = Path(t.path)
+            # <music folder>/<artist>/<album>/<file>: the folder above the artist folders
+            root = str(p.parents[2]) if len(p.parents) > 3 else str(p.parent)
+            seen[root] = seen.get(root, 0) + 1
+        return [k for k, _n in sorted(seen.items(), key=lambda kv: -kv[1])[:limit]]
+
+    def ffmpeg_status(self) -> dict:
+        r = ffmpeg_setup.locate()
+        where, path = r if r else (None, None)
+        if where is None:
+            text = tr("Not found. Needed to play M4A and ALAC files.")
+        elif where == "player":
+            text = tr("Installed for moum player. M4A and ALAC files can be played.")
+        elif where == "deck":
+            text = tr("Using the copy moum deck installed. M4A and ALAC files can be played.")
+        else:
+            text = tr("Found at {path}. M4A and ALAC files can be played.", path=path)
+        return {"where": where, "path": path, "text": text, "can_install": ffmpeg_setup.can_install()}
+
+    def open_ffmpeg_install(self, retry: bool = False, installer=None) -> None:
+        """Install ffmpeg (toast "Install ffmpeg", Settings › Library › ffmpeg › Install…)."""
+        from .ffmpeg_panel import FfmpegPanel
+
+        item = self._unplayable_item if retry else None
+        back_to = self._settings_sec
+        self.close_overlay()
+        if self.overlay is not None:
+            return
+        panel = FfmpegPanel(item.title if item is not None else "", installer=installer)
+
+        def closed():
+            self.close_overlay()
+            if back_to and self.overlay is None:
+                self.open_settings(back_to)
+
+        panel.closed.connect(closed)
+        panel.installed.connect(self._ffmpeg_installed)
+        if item is not None:
+            panel.retry.connect(lambda it=item: self.retry_unplayable(it))
+        self._open_overlay(panel, "Install ffmpeg")
+        (panel.buttons.get("Install") or panel.buttons.get("Cancel")).setFocus()
+
+    def _ffmpeg_installed(self, _path: str) -> None:
+        ffmpeg_setup.invalidate()
+        if self.toast.kind == "unplayable":
+            self.toast.hide()
+
+    def retry_unplayable(self, item=None) -> bool:
+        """Play the song that could not be played again (after ffmpeg was installed)."""
+        item = item or self._unplayable_item
+        if item is None:
+            return False
+        idx = next((i for i, it in enumerate(self.engine.queue.items) if it is item), None)
+        if idx is None:
+            return False
+        self._unplayable_item = None
+        self._resume = None
+        if self.toast.kind == "unplayable":
+            self.toast.hide()
+        self.engine.play_index(idx)
+        self._after_transport_change()
+        return True
+
+    def locate_ffmpeg(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, "Locate ffmpeg", "", "ffmpeg (ffmpeg.exe ffmpeg);;All files (*)")
+        if path:
+            self.set_setting("ffmpeg_path", path)
+            p = self.settings_panel()
+            if p is not None:
+                p.show_section(p.section)
+
+    def open_export(self) -> None:
+        """File › Export library… (Ctrl E), Settings › Export › Export now…: the screens only (shell)."""
+        from .export_panel import ExportPanel, mounted_drives
+
+        try:
+            drives = mounted_drives()
+        except Exception:  # noqa: BLE001
+            drives = [{"id": "folder", "name": "Choose folder…", "kind": "Folder", "fs": "", "cap": 0, "free": 0,
+                       "last": ""}]
+        self.close_overlay()
+        if self.overlay is not None:
+            return
+        c = self.cache
+        panel = ExportPanel(drives, len(c.tracks), sum(t.duration for t in c.tracks),
+                            [(p.name, len(c.playlist_tracks(p))) for p in self.playlists()])
+        panel.closed.connect(self.close_overlay)
+        self._open_overlay(panel, "Export library", bg="GROUND")
+        if panel.cancel_btn is not None:
+            panel.cancel_btn.setFocus()
+
+    def open_notices(self) -> None:
+        """Help › Third-party notices, Settings › About › Third-party notices."""
+        from .notices_panel import NoticesPanel
+
+        back_to = self._settings_sec
+        self.close_overlay()
+        if self.overlay is not None:
+            return
+        panel = NoticesPanel()
+
+        def closed():
+            self.close_overlay()
+            if back_to:
+                self.open_settings(back_to)
+
+        panel.closed.connect(closed)
+        self._open_overlay(panel, "Third-party notices", bg="GROUND")
+        panel.done_btn.setFocus()
+
+    def copy_selection(self) -> None:
+        """Edit › Copy: the selected songs as "Artist – Title" lines."""
+        ts = self._selected_tracks()
+        if ts:
+            QApplication.clipboard().setText("\n".join(f"{t.artist} – {t.display_title}" if t.artist else t.display_title
+                                                       for t in ts))
+
+    # ---- mini player ---------------------------------------------------------------------------------------------
+    def toggle_mini(self) -> None:
+        if self.mini is not None and self.mini.isVisible():
+            self.show_full()
+        else:
+            self.show_mini()
+
+    def _make_mini(self):
+        from PySide6.QtGui import QShortcut
+
+        from .mini_player import MiniPlayer
+
+        mp = MiniPlayer(bool(self.settings.get("mini_pin")))
+        mp.expand_clicked.connect(self.show_full)
+        mp.close_clicked.connect(self.show_full)              # D15: x = back to the full player
+        mp.pin_toggled.connect(lambda on: self.set_setting("mini_pin", bool(on)))
+        mp.moved.connect(lambda p: setattr(self, "_mini_pos", [p.x(), p.y()]) if mp.isVisible() else None)
+        mp.play_btn.clicked.connect(self.toggle_play)
+        mp.prev_btn.clicked.connect(self.previous_track)
+        mp.next_btn.clicked.connect(self.next_track)
+        mp.shuffle_btn.clicked.connect(lambda: self.set_shuffle(mp.shuffle_btn.isChecked()))
+        mp.repeat_btn.clicked.connect(self._cycle_repeat)
+        mp.seek_slider.sliderReleased.connect(lambda: self._seek_released(mp.seek_slider))
+        mp.volume_slider.setValue(int(round(self.engine.volume * 100)))
+        mp.volume_slider.valueChanged.connect(self._volume_changed)
+        mp.shortcuts = []
+        for keys, slot in (("Ctrl+M", self.show_full), ("Space", self.toggle_play), ("Ctrl+Right", self.next_track),
+                           ("Ctrl+Left", self.previous_track), ("Left", lambda: self.seek_by(-SEEK_STEP)),
+                           ("Right", lambda: self.seek_by(SEEK_STEP)), ("Ctrl+S", self.toggle_shuffle),
+                           ("Ctrl+Up", lambda: self.step_volume(0.1)), ("Ctrl+Down", lambda: self.step_volume(-0.1)),
+                           ("Ctrl++", lambda: self.step_zoom(1)), ("Ctrl+=", lambda: self.step_zoom(1)),
+                           ("Ctrl+-", lambda: self.step_zoom(-1)), ("Ctrl+0", lambda: self.step_zoom(0)),
+                           ("Ctrl+D", self.toggle_dark)):
+            sc = QShortcut(QKeySequence(keys), mp)
+            sc.activated.connect(slot)
+            mp.shortcuts.append(sc)
+        return mp
+
+    def _place_mini(self) -> None:
+        mp = self.mini
+        pos = self._mini_pos
+        scr = self.screen() or QGuiApplication.primaryScreen()
+        avail = scr.availableGeometry() if scr is not None else None
+        if pos is not None and avail is not None:
+            from PySide6.QtCore import QRect
+
+            panel = QRect(pos[0], pos[1], mp.width(), mp.height()).adjusted(60, 60, -60, -60)
+            if not avail.intersects(panel):
+                pos = None                                   # off screen (a monitor was removed): back in view
+        if pos is None and avail is not None:
+            pos = [avail.right() - mp.width() + 24, avail.bottom() - mp.height() + 24]
+        if pos is not None:
+            mp.move(pos[0], pos[1])
+
+    def show_mini(self) -> None:
+        """Ctrl M, View › Mini player, the menu bar / play bar buttons: the main window hides."""
+        self.close_overlay()
+        if self.mini is None:
+            self.mini = self._make_mini()
+        self._place_mini()
+        self._update_now_playing()
+        self._update_transport()
+        self._update_position()
+        self.mini.show()
+        self.mini.raise_()
+        self.mini.activateWindow()
+        self.hide()
+
+    def show_full(self) -> None:
+        if self.mini is not None:
+            self._save_mini_pos()
+            self.mini.hide()
+        self.show()
+        self.raise_()
+        self.activateWindow()
+
+    def _save_mini_pos(self) -> None:
+        if self.mini is not None and self.mini.isVisible():
+            self._mini_pos = [self.mini.x(), self.mini.y()]
+        if self._mini_pos is not None:
+            self.settings.set("mini_pos", [int(v) for v in self._mini_pos])
+
+    def _rebuild_mini(self) -> None:
+        """Display size / theme / language changed: the mini player is built again (same place)."""
+        old = self.mini
+        visible = old.isVisible()
+        if visible:
+            self._mini_pos = [old.x(), old.y()]
+        old.hide()
+        old.deleteLater()
+        self.mini = self._make_mini()
+        self._update_now_playing()
+        self._update_transport()
+        self._update_position()
+        if visible:
+            self._place_mini()
+            self.mini.show()
+
+    def prime_artwork(self, timeout: float = 1.0) -> None:
+        """Start-up (splash "Loading artwork"): lay the first screen out and wait - at most `timeout`
+        seconds - for the covers it shows."""
+        root = self.centralWidget()
+        root.resize(self.size())
+        root.layout().activate()
+        root.grab()                                   # paints once: the visible rows ask for their covers
+        artwork_cache().wait_idle(timeout)
+
+    # ---- session (Resume where I left off) ---------------------------------------------------------------------
+    def restore_session(self) -> bool:
+        """Put back the song, position and Up next saved at the last quit (player.db, U2), without
+        starting playback: Play continues from there."""
+        import json
+
+        db = self.pdb
+        cur = db.session("current") or ""
+        try:
+            pos = float(db.session("position") or 0)
+        except ValueError:
+            pos = 0.0
+        try:
+            up = json.loads(db.session("up_next") or "[]")
+        except ValueError:
+            up = []
+        up = [p for p in up if isinstance(p, str) and p] if isinstance(up, list) else []
+        need = {path_key(p) for p in [cur, *up] if p}
+        if not need:
+            return False
+        by_key: dict[str, lm.Track] = {}
+        for t in self.cache.tracks:
+            k = self._key(t)
+            if k in need:
+                by_key[k] = t
+        t = by_key.get(path_key(cur)) if cur else None
+        if t is not None:
+            tracks = self.current_tracks() if self.page.page() == "songs" else self.cache.sorted_all(
+                self.sort_key, self.sort_desc)
+            row = next((i for i, x in enumerate(tracks) if x.id == t.id), None)
+            if row is None:
+                tracks, row = [t], 0
+            self.engine.set_queue([queue_item(x) for x in tracks], row, play=False)
+            item = self.engine.queue.current
+            dur = item.duration if item is not None else 0
+            self._resume = (item, max(0.0, min(pos, dur - 1 if dur > 1 else pos))) if item is not None else None
+        ups = [by_key[path_key(p)] for p in up if path_key(p) in by_key]
+        if ups:
+            self._explicit = []
+            self._set_up_next([queue_item(x) for x in ups])
+        self._update_now_playing()
+        self._update_position()
+        return t is not None or bool(ups)
+
+    def _start_resumed(self) -> None:
+        item, pos = self._resume
+        self._resume = None
+        idx = next((i for i, it in enumerate(self.engine.queue.items) if it is item), None)
+        if idx is None:
+            return
+        self.engine.play_index(idx)
+        if pos > 0 and self.engine.state != STOPPED:
+            self.engine.seek(pos)
+        self._after_transport_change()
 
     def _save_session(self) -> None:
         """player.db: where playback was (song, position, Up next) - read back by "Resume where
@@ -1652,6 +2097,9 @@ class MainWindow(QMainWindow):
 
         cur = self.engine.queue.current
         pos = self.engine.position() if self.engine.state != STOPPED else 0.0
+        if self._resume is not None and self.engine.state == STOPPED:   # restored but never started
+            cur, pos = self._resume
+            self.pdb.save_resume(cur.path, round(pos, 2))
         if cur is not None and self.engine.state != STOPPED:
             self.pdb.save_resume(cur.path, round(pos, 2))
         self.pdb.set_session({"current": cur.path if cur is not None else "", "position": f"{pos:.2f}",
@@ -1659,6 +2107,15 @@ class MainWindow(QMainWindow):
 
     # ==== shutdown =====================================================================================================
     def closeEvent(self, e) -> None:
+        if self.mini is not None:
+            self._save_mini_pos()
+            self.mini.close()
+            self.mini.deleteLater()
+            self.mini = None
+        ov = self.overlay
+        if ov is not None and getattr(ov.panel, "busy", lambda: False)():
+            ov.panel.cancel()
+            ov.panel.wait(5)
         self.timer.stop()
         app = QApplication.instance()
         if app is not None:

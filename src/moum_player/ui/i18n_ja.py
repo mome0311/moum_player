@@ -92,4 +92,95 @@ JA = {
         "{n} 曲をライブラリから外しました。ファイルと moum deck は変更していません。",
     # short messages (kept in _SHORT_MESSAGES)
     "No tracks": "曲がありません",
+    # U3: Settings, Export library (shell), ffmpeg install, notices
+    "Language, look and startup": "言語・表示・起動",
+    "Music folders and file types": "音楽フォルダとファイル形式",
+    "Read-only link to the deck library": "deck ライブラリとの読み取り専用の連携",
+    "Output and playback behaviour": "出力と再生の動作",
+    "Defaults for Export library": "ライブラリ書き出しの既定値",
+    "Keyboard": "キーボード",
+    "Descriptions and messages. Labels stay in English.": "説明文とメッセージの言語。ラベルは英語のままです。",
+    "Also Ctrl + / Ctrl − / Ctrl 0.": "Ctrl + / Ctrl − / Ctrl 0 でも変更できます。",
+    "Start moum player when you sign in to Windows.": "Windows へのサインイン時に起動します。",
+    "While the library and the moum deck database load.": "ライブラリと moum deck のデータベースを読み込む間に表示します。",
+    "Keep playing in the tray, or quit moum player.": "トレイで再生を続けるか、終了するかを選びます。",
+    "moum player reads the songs moum deck knows for now. Folders of your library:":
+        "現在の moum player は moum deck が把握している曲を読み込みます。ライブラリのフォルダ:",
+    "Add new files automatically when they appear.": "新しいファイルを自動で追加します。",
+    "Last read from moum deck {when} · {n} files.": "moum deck からの最終読み込み {when} · {n} ファイル。",
+    "From moum deck analysis. Editing happens in moum deck.": "moum deck の解析値を表示します。編集は moum deck で行います。",
+    "Listed under PLAYLISTS · FROM DECK. Read-only.": "サイドバーの PLAYLISTS · FROM DECK に表示します（読み取り専用）。",
+    "Pick up new analysis and playlists automatically.": "新しい解析値とプレイリストを自動で取り込みます。",
+    "moum player never writes to the moum deck database.": "moum player が moum deck のデータベースに書き込むことはありません。",
+    "Bypass the Windows mixer for bit-perfect output. Other apps are muted.":
+        "Windows のミキサーを通さず出力します。他のアプリの音は出なくなります。",
+    "No silence between tracks on the same album.": "同じアルバムの曲間を無音なしでつなぎます。",
+    "Between songs that are not on the same album.": "別のアルバムの曲どうしで重ねます。",
+    "Uses ReplayGain tags, or moum deck auto gain when present.": "ReplayGain タグ、または moum deck の Auto gain を使います。",
+    "Reopen with the same song, position and queue.": "前回の曲・位置・キューから再開します。",
+    "USB and external drives only.": "USB と外付けドライブのみ。",
+    "Coming soon. Opens a preview of the export screens.": "近日対応。書き出し画面のプレビューを開きます。",
+    "Once a day.": "1 日 1 回確認します。",
+    "You are using version {v}.": "バージョン {v} を使っています。",
+    "moum player is free software under the GNU GPL, version 3 or later.":
+        "moum player は GNU GPL バージョン 3 以降のフリーソフトウェアです。",
+    "Not available yet: the tray icon comes in a later stage of moum player.":
+        "まだ使えません。トレイ常駐は moum player の今後の段階で対応します。",
+    "Coming soon: Export library is still being designed. These settings are a preview.":
+        "近日対応: ライブラリの書き出しは設計中です。この画面はプレビューです。",
+    "moum player does not go online yet. Checking for updates comes in a later version.":
+        "moum player はまだインターネットに接続しません。更新の確認は今後の版で対応します。",
+    "moum player plays these types. Choosing types comes in a later stage.":
+        "moum player はこれらの形式を再生します。形式の選択は今後の段階で対応します。",
+    "Turned off in Settings › moum deck › Show BPM and key.": "Settings › moum deck › Show BPM and key でオフになっています。",
+    "Not found. Needed to play M4A and ALAC files.": "見つかりません。M4A と ALAC の再生に必要です。",
+    "Installed for moum player. M4A and ALAC files can be played.": "moum player 用にインストール済みです。M4A と ALAC を再生できます。",
+    "Using the copy moum deck installed. M4A and ALAC files can be played.":
+        "moum deck がインストールしたものを使っています。M4A と ALAC を再生できます。",
+    "Found at {path}. M4A and ALAC files can be played.": "{path} にあります。M4A と ALAC を再生できます。",
+    "Automatic installation is only available on Windows. Install ffmpeg from ffmpeg.org, then choose Locate….":
+        "自動インストールは Windows でのみ使えます。ffmpeg.org から ffmpeg を入れ、Locate… で選んでください。",
+    "Automatic installation is only available on Windows. Install ffmpeg from ffmpeg.org, then choose Locate… in "
+    "Settings › Library.":
+        "自動インストールは Windows でのみ使えます。ffmpeg.org から ffmpeg を入れ、Settings › Library の Locate… で選んでください。",
+    "moum player needs ffmpeg to play M4A and ALAC files. It is downloaded once and kept for moum player.":
+        "M4A と ALAC の再生には ffmpeg が必要です。一度だけダウンロードし、moum player 用に保存します。",
+    "About {mb} MB to download. Only ffmpeg.exe is kept.": "ダウンロードは約 {mb} MB です。残すのは ffmpeg.exe だけです。",
+    "ffmpeg is free software under the GNU GPL. You download it from its publisher; moum player does not include it.":
+        "ffmpeg は GNU GPL のフリーソフトウェアです。配布元からあなたがダウンロードします（moum player には同梱していません）。",
+    "The download is checked against the checksum its publisher posts, and tried once, before it is used.":
+        "ダウンロードしたファイルは、配布元が公開しているチェックサムと照合し、試しに起動してから使います。",
+    "You can keep listening while ffmpeg downloads.": "ダウンロード中も再生を続けられます。",
+    "Saved to {path}.": "{path} に保存しました。",
+    "The download was cancelled. Nothing was installed.": "ダウンロードを取り消しました。何もインストールしていません。",
+    "ffmpeg could not be installed: {why}": "ffmpeg をインストールできませんでした: {why}",
+    "Nothing was installed. You can try again, or install ffmpeg yourself and choose Locate… in Settings › Library.":
+        "何もインストールしていません。もう一度試すか、ffmpeg を自分で入れて Settings › Library の Locate… で選んでください。",
+    "refusing a non-HTTPS download": "HTTPS 以外のダウンロードは行いません",
+    "the download is larger than expected": "ダウンロードが想定より大きいため中止しました",
+    "the published checksum could not be read": "公開されているチェックサムを読み取れませんでした",
+    "the download does not match its published checksum": "ダウンロードしたファイルが公開チェックサムと一致しません",
+    "ffmpeg.exe was not found in the download": "ダウンロードしたファイルに ffmpeg.exe がありません",
+    "ffmpeg.exe in the download is larger than expected": "ダウンロード内の ffmpeg.exe が想定より大きいため中止しました",
+    "the download is not a valid archive": "ダウンロードしたファイルが正しい zip ではありません",
+    "automatic installation is not available on this system": "このシステムでは自動インストールを使えません",
+    "USB, HDD or folder · for DJ use, backup or another PC": "USB・HDD・フォルダへ · DJ 用、バックアップ、別の PC 用",
+    "Only new and changed files are copied. Export again any time to bring the drive up to date.":
+        "新しいファイルと変更されたファイルだけをコピーします。いつでも書き出し直して最新にできます。",
+    "You can keep listening while the export runs. Don't unplug the drive.":
+        "書き出し中も再生を続けられます。ドライブを抜かないでください。",
+    "Any folder or network drive": "任意のフォルダ、ネットワークドライブ",
+    "Songs removed from the library are also removed from {where}.": "ライブラリから外した曲は {where} からも削除します。",
+    "Nothing is deleted. Files already on the drive that are not in the library are left alone.":
+        "何も削除しません。ライブラリにないファイルが書き出し先にあっても、そのまま残します。",
+    "exFAT works with moum deck on Windows and Mac.": "exFAT は Windows と Mac の moum deck で使えます。",
+    "{name} was ejected. You can unplug it.": "{name} を取り出しました。抜いてかまいません。",
+    "Not enough space on {name}. Free {need} or choose fewer songs.":
+        "{name} の空き容量が足りません。{need} 空けるか、曲を減らしてください。",
+    "Music, artwork, playlists and analysis, laid out the way moum deck reads a USB.":
+        "音楽・ジャケット・プレイリスト・解析値を、moum deck が USB を読む並びで書き出します。",
+    "Everything, including the library database and settings, as an exact copy.":
+        "ライブラリのデータベースと設定を含め、すべてをそのままコピーします。",
+    "The library with relative paths, so moum player on another PC opens it as-is.":
+        "相対パスで書き出し、別の PC の moum player でそのまま開けるようにします。",
 }
