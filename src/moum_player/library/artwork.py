@@ -80,8 +80,14 @@ def folder_image(path: Path) -> Path | None:
 
 
 def find_artwork(path: str | Path) -> bytes | None:
-    """Embedded cover first, then a folder image. Never raises."""
+    """Embedded cover first, then a folder image. Never raises. An image file itself (a
+    replacement cover from the player's library) is read as it is."""
     p = Path(path)
+    if p.suffix.lower() in FOLDER_EXTS:
+        try:
+            return p.read_bytes()
+        except OSError:
+            return None
     data = embedded_artwork(p)
     if data:
         return data

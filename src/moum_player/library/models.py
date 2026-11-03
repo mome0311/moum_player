@@ -20,6 +20,11 @@ class Track:
     file_format: str = ""
     track_number: int | None = None
     disc_number: int | None = None
+    # moum player's own library (player.db, library/overrides.py); never from / to the deck DB
+    album_artist: str = ""    # "" = not set (the artist stands in)
+    source: str = ""          # purchase source key: bandcamp / beatport / itunes / cd / other
+    art_file: str = ""        # replacement cover (an image file in the player's app data)
+    deck: tuple | None = field(default=None, repr=False)   # deck's own values while overridden
     # derived in LibraryCache (search haystack and sort keys)
     hay: str = field(default="", repr=False)
     sk: tuple = field(default=(), repr=False)

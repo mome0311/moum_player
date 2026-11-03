@@ -269,6 +269,14 @@ class GridView(QListView):
         if index.isValid() and index.row() < len(self.cmodel.cards):
             self.activated_card.emit(self.cmodel.cards[index.row()])
 
+    def event(self, e):
+        # arrows move between the cards here (elsewhere ← → seek, see MainWindow)
+        if e.type() == e.Type.ShortcutOverride and e.modifiers() == Qt.KeyboardModifier.NoModifier and e.key() in (
+                Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_Up, Qt.Key.Key_Down):
+            e.accept()
+            return True
+        return super().event(e)
+
     def keyPressEvent(self, e):
         if e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.currentIndex().isValid():
             self._clicked(self.currentIndex())

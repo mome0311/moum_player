@@ -15,9 +15,10 @@ VARIOUS = "Various Artists"
 _NUM = re.compile(r"(\d+)")
 
 # sortable columns -> index into Track.sk
-SORT_KEYS = ("title", "artist", "album", "duration", "added", "year", "bpm", "album_order", "key", "number")
+SORT_KEYS = ("title", "artist", "album", "duration", "added", "year", "bpm", "album_order", "key", "number", "source")
 _SK_INDEX = {k: i for i, k in enumerate(SORT_KEYS)}
 _BIG = 10 ** 6
+_SOURCE_ORDER = {k: i for i, k in enumerate(("bandcamp", "beatport", "itunes", "cd", "other"))}
 
 
 def _natural(s: str) -> tuple:
@@ -42,6 +43,7 @@ def _prep(t: Track) -> None:
         (album, *in_album, title),
         (t.key == "", _natural(t.key), title),      # tracks without a key last
         (t.track_number or _BIG, album, title),
+        (t.source == "", _SOURCE_ORDER.get(t.source, 9), artist, album, *in_album, title),   # unset last
     )
 
 
@@ -64,15 +66,32 @@ class LibraryCache:
 
     def load(self, data: LibraryData) -> None:
         self.status, self.message = data.status, data.message
-        art: dict[str, str] = {}
         for t in data.tracks:
             _prep(t)
-            k = album_key(t)
-            if k and k not in art:
-                art[k] = t.path
-        self.tracks = data.tracks
-        self.by_id = {t.id: t for t in self.tracks}
         self.playlists = data.playlists
+        self._set_tracks(data.tracks)
+
+    def update(self, tracks: list[Track], changed=()) -> None:
+        """A new visible list after an edit / removal in the player's own library: only `changed`
+        tracks get new search / sort keys; groupings and sorted lists are rebuilt lazily."""
+        for t in changed:
+            _prep(t)
+        self._set_tracks(tracks)
+
+    def _set_tracks(self, tracks: list[Track]) -> None:
+        art: dict[str, str] = {}
+        replaced: set[str] = set()
+        for t in tracks:
+            k = album_key(t)
+            if not k:
+                continue
+            if t.art_file and k not in replaced:          # a replacement cover wins for the album
+                art[k] = t.art_file
+                replaced.add(k)
+            elif k not in art:
+                art[k] = t.path
+        self.tracks = tracks
+        self.by_id = {t.id: t for t in self.tracks}
         self._last_query, self._last_result = "", self.tracks
         self._albums = self._artists = None
         self._album_by_key = {}
@@ -83,6 +102,8 @@ class LibraryCache:
     def art_path(self, t: Track) -> str:
         """The file whose cover stands for `t`'s album (one per album, so a 20,000-track list
         reads a few hundred covers, not 20,000). Tracks without an album use their own file."""
+        if t.art_file:
+            return t.art_file
         return self._art_path.get(album_key(t)) or t.path
 
     # ---- search ---------------------------------------------------------------------
@@ -125,7 +146,7 @@ class LibraryCache:
                 name = Counter(t.album for t in ts if t.album).most_common(1)
                 name = name[0][0] if name else ""
                 ts.sort(key=lambda t: t.sk[_SK_INDEX["album_order"]])
-                artists = Counter(t.artist for t in ts if t.artist)
+                artists = Counter(t.album_artist or t.artist for t in ts if t.album_artist or t.artist)
                 artist = "" if not artists else (next(iter(artists)) if len(artists) == 1 else VARIOUS)
                 years = [t.year for t in ts if t.year]
                 a = AlbumInfo(name, artist, min(years) if years else None, ts, sum(t.duration for t in ts))

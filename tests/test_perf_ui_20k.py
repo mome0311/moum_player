@@ -86,6 +86,24 @@ def test_ui_20k_scroll_switch_search_sort(big_window):
           f"search5={t_search*1000:.0f}ms sort={t_sort*1000:.0f}ms album={t_album*1000:.0f}ms "
           f"zoom-rebuild={t_zoom*1000:.0f}ms")
     assert win._t_build < 8.0
+    # the player's own library on top (U2): an edit, a removal, the SOURCES filter, a reload with
+    # 20,000 player.db rows applied
+    win.set_view("songs")
+    t0 = win.songs_pane.tmodel.tracks[0]
+    win.edit_track(t0)
+    win.overlay.panel.chips["cd"].click()
+    t_edit = timed(lambda: (win.overlay.panel.save_btn.click(), win.repaint()))
+    t_remove = timed(lambda: (win.remove_from_library([win.songs_pane.tmodel.tracks[1]]), win.repaint()))
+    t_source = timed(lambda: (win.open_source("cd"), win.repaint()))
+    from moum_player.library.player_db import Override
+    rows = [Override(path=t.path, source="bandcamp") for t in win._deck_tracks]
+    win.pdb.save_overrides(rows)
+    win._ov = win.pdb.load_overrides()
+    t_reload = timed(lambda: (win.load_library(force=True), win.repaint()))
+    print(f"[UI 20k player.db] edit={t_edit*1000:.0f}ms remove={t_remove*1000:.0f}ms source={t_source*1000:.0f}ms "
+          f"reload-with-20k-rows={t_reload*1000:.0f}ms")
+    assert win.sidebar.src_rows["bandcamp"].count == f"{N:,}"      # (these rows also un-remove the one)
+    assert t_edit < 1.5 and t_remove < 1.5 and t_source < 1.0 and t_reload < 4.0
     assert t_scroll < 2.5                       # 50 full repaints of a 15-row viewport
     assert max(t_views.values()) < 1.5
     assert t_grid_scroll < 3.0

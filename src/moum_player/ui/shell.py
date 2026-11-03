@@ -29,6 +29,7 @@ class ArtView(QWidget):
         self.s, self.radius, self.font_px, self.corner, self.pad, self.circle = size, radius, font_px, corner, pad, circle
         self.name: str | None = None
         self.path: str | None = None
+        self.image = None                     # a QImage shown instead (a cover picked in Edit album)
         self.setFixedSize(px(size), px(size))
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         artwork_cache().ready.connect(self._ready)
@@ -38,6 +39,10 @@ class ArtView(QWidget):
             self.name, self.path = name, path
             self.update()
 
+    def set_image(self, img) -> None:
+        self.image = img
+        self.update()
+
     def _ready(self, path: str) -> None:
         if path == self.path:
             self.update()
@@ -46,6 +51,18 @@ class ArtView(QWidget):
         p = painter(self)
         r = QRectF(self.rect())
         rad = pxf(self.radius)
+        if self.image is not None and not self.image.isNull():
+            from PySide6.QtGui import QPainterPath
+
+            path = QPainterPath()
+            path.addRoundedRect(r, rad, rad)
+            p.setClipPath(path)
+            img = self.image.scaled(int(r.width() * self.devicePixelRatioF()), int(r.height() * self.devicePixelRatioF()),
+                                    Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                                    Qt.TransformationMode.SmoothTransformation)
+            sw, sh = r.width() * self.devicePixelRatioF(), r.height() * self.devicePixelRatioF()
+            p.drawImage(r, img, QRectF((img.width() - sw) / 2, (img.height() - sh) / 2, sw, sh))
+            return
         if self.name is None:                                   # nothing playing: grey square
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(qc("WELL"))
@@ -205,6 +222,14 @@ class MenuBar(QWidget):
         menu = self.menus[name]
         menu.popup_at(t.mapToGlobal(QPoint(0, t.height() + px(4))))
 
+    def _open_by_key(self, name: str) -> None:
+        """← / → while a menu is open: the neighbour opens with its first item active."""
+        self.open_menu(name)
+        m = self.menus[name]
+        first = next((a for a in m.actions() if not a.isSeparator() and a.isEnabled()), None)
+        if first is not None:
+            m.setActiveAction(first)
+
     def _hidden(self, name: str) -> None:
         self._closed_at = (name, time.monotonic())
         t = self.title(name)
@@ -214,6 +239,13 @@ class MenuBar(QWidget):
             self._open = None
 
     def eventFilter(self, obj, e):
+        if (e.type() == QEvent.Type.KeyPress and self._open and obj is self.menus.get(self._open)
+                and e.key() in (Qt.Key.Key_Left, Qt.Key.Key_Right)):
+            names = [t.text() for t in self.titles]
+            i = names.index(self._open) + (1 if e.key() == Qt.Key.Key_Right else -1)
+            nxt = names[i % len(names)]
+            QTimer.singleShot(0, lambda n=nxt: self._open_by_key(n))
+            return True
         if e.type() == QEvent.Type.MouseMove and self._open and obj is self.menus.get(self._open):
             gp = e.globalPosition().toPoint()
             for t in self.titles:
@@ -311,13 +343,15 @@ def _paint_section(w: Text, top: float) -> None:
 
 class Sidebar(Tile):
     """Logo, LIBRARY (Songs / Albums / Artists / Playlists + counts), PLAYLISTS · FROM DECK,
-    SOURCES (player library: U2) and the deck DB pill at the foot. Overflow is hidden (README)."""
+    SOURCES (purchase sources from the player's own library, player.db) and the deck DB pill at
+    the foot. Overflow is hidden (README); the pill stays outside the scrolled part."""
 
     view_clicked = Signal(str)
     playlist_clicked = Signal(int)
     source_clicked = Signal(str)
 
-    SOURCES = ("Bandcamp", "Beatport", "iTunes Store", "CD", "Other")
+    SOURCES = (("bandcamp", "Bandcamp"), ("beatport", "Beatport"), ("itunes", "iTunes Store"), ("cd", "CD"),
+               ("other", "Other"))
 
     def __init__(self, parent=None):
         super().__init__("TILE", 24, parent)
@@ -365,11 +399,12 @@ class Sidebar(Tile):
         self.playlist_rows: dict[int, NavRow] = {}
         self.body.addWidget(_section("SOURCES", 16))
         self.src_rows: dict[str, NavRow] = {}
-        for s in self.SOURCES:
-            row = NavRow(s, "", 7, enabled=False)
-            row.setToolTip(tr("Purchase sources come with the moum player library (next stage)."))
+        for key, name in self.SOURCES:
+            row = NavRow(name, "0", 7)
+            row.setToolTip(tr("Songs bought from {source}. Set the source in Edit properties.", source=name))
+            row.clicked.connect(lambda _c=False, k=key: self.source_clicked.emit(k))
             self.body.addWidget(row)
-            self.src_rows[s] = row
+            self.src_rows[key] = row
         self.body.addStretch(1)
         self.db = DbPill()
         outer.addSpacing(px(8))
@@ -395,11 +430,17 @@ class Sidebar(Tile):
         for r in self.src_rows.values():
             r.setVisible(on)
 
-    def select(self, view: str | None, playlist: int | None = None) -> None:
+    def set_source_counts(self, counts: dict[str, int]) -> None:
+        for k, row in self.src_rows.items():
+            row.set_count(f"{counts.get(k, 0):,}")
+
+    def select(self, view: str | None, playlist: int | None = None, source: str | None = None) -> None:
         for k, row in self.nav.items():
-            row.set_selected(k == view and playlist is None)
+            row.set_selected(k == view and playlist is None and source is None)
         for pid, row in self.playlist_rows.items():
             row.set_selected(pid == playlist)
+        for k, row in self.src_rows.items():
+            row.set_selected(k == source)
 
 
 # ---- play bar ------------------------------------------------------------------------------------------------
@@ -594,7 +635,8 @@ class QueueDelegate(QStyledItemDelegate):
         p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
         rect = QRectF(option.rect).adjusted(0, 0, 0, -pxf(2))
         hover = bool(option.state & QStyle.StateFlag.State_MouseOver)
-        if hover:
+        sel = bool(option.state & QStyle.StateFlag.State_HasFocus) and self.view.hasFocus()
+        if hover or index.row() == self.view.drag_row or sel:
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(qc("RAISED"))
             p.drawRoundedRect(rect, pxf(12), pxf(12))
@@ -639,8 +681,13 @@ class QueueDelegate(QStyledItemDelegate):
 
 
 class QueueList(QListView):
+    """Up next rows. Drag a row (anywhere but the x) onto another to move it there - the
+    mock-up's splice(from) + insert(at the drop row); a 2 px --acc line shows where it lands.
+    Keyboard: Enter plays, Delete removes, Alt + Up / Down moves the current row."""
+
     play_row = Signal(int)
     remove_row = Signal(int)
+    move_row = Signal(int, int)          # from, to (index in the resulting list)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -657,9 +704,13 @@ class QueueList(QListView):
         self.setMouseTracking(True)
         self.viewport().setAttribute(Qt.WidgetAttribute.WA_Hover)
         self.hover_x = -1
+        self.drag_row = -1                   # row being dragged (painted --raised)
+        self.drop_row = -1                   # where it would land
+        self._press: tuple[int, QPoint] | None = None
         self.doubleClicked.connect(lambda i: self.play_row.emit(i.row()))
         artwork_cache().ready.connect(lambda _p: self.viewport().update())
         self.setAccessibleName("Up next")
+        self.setAccessibleDescription("Drag to reorder. Alt Up / Alt Down moves, Delete removes, Enter plays.")
 
     def _x_hit(self, pos) -> int:
         idx = self.indexAt(pos)
@@ -667,26 +718,93 @@ class QueueList(QListView):
             return idx.row()
         return -1
 
+    def _row_at_y(self, y: int) -> int:
+        n = self.qmodel.rowCount()
+        if n == 0:
+            return -1
+        idx = self.indexAt(QPoint(max(1, self.viewport().width() // 2), y))
+        if idx.isValid():
+            return idx.row()
+        return 0 if y < self.visualRect(self.qmodel.index(0)).top() else n - 1
+
     def mouseMoveEvent(self, e):
-        r = self._x_hit(e.position().toPoint())
+        pos = e.position().toPoint()
+        if self._press is not None and self.drag_row < 0:
+            row, start = self._press
+            from PySide6.QtWidgets import QApplication
+
+            if (pos - start).manhattanLength() >= QApplication.startDragDistance():
+                self.drag_row = row
+                self.setCursor(Qt.CursorShape.ClosedHandCursor)
+        if self.drag_row >= 0:
+            drop = self._row_at_y(pos.y())
+            if drop != self.drop_row:
+                self.drop_row = drop
+                self.viewport().update()
+            # auto-scroll near the edges
+            m = px(24)
+            sb = self.verticalScrollBar()
+            if pos.y() < m:
+                sb.setValue(sb.value() - px(12))
+            elif pos.y() > self.viewport().height() - m:
+                sb.setValue(sb.value() + px(12))
+            return
+        r = self._x_hit(pos)
         if r != self.hover_x:
             self.hover_x = r
             self.viewport().update()
         super().mouseMoveEvent(e)
 
     def mousePressEvent(self, e):
-        r = self._x_hit(e.position().toPoint())
+        pos = e.position().toPoint()
+        r = self._x_hit(pos)
         if r >= 0 and e.button() == Qt.MouseButton.LeftButton:
             self.remove_row.emit(r)
             return
+        idx = self.indexAt(pos)
+        if e.button() == Qt.MouseButton.LeftButton and idx.isValid():
+            self._press = (idx.row(), pos)
         super().mousePressEvent(e)
 
-    def keyPressEvent(self, e):
-        if e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.currentIndex().isValid():
-            self.play_row.emit(self.currentIndex().row())
+    def mouseReleaseEvent(self, e):
+        drag, drop = self.drag_row, self.drop_row
+        self._press = None
+        if drag >= 0:
+            self.drag_row = self.drop_row = -1
+            self.unsetCursor()
+            self.viewport().update()
+            if drop >= 0 and drop != drag:
+                self.move_row.emit(drag, drop)
             return
-        if e.key() == Qt.Key.Key_Delete and self.currentIndex().isValid():
-            self.remove_row.emit(self.currentIndex().row())
+        super().mouseReleaseEvent(e)
+
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        if self.drag_row >= 0 and self.drop_row >= 0 and self.drop_row != self.drag_row:
+            r = self.visualRect(self.qmodel.index(self.drop_row))
+            y = r.top() - pxf(1) if self.drop_row < self.drag_row else r.bottom() - pxf(1)
+            p = QPainter(self.viewport())
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(qc("ACC"))
+            h = pxf(2)
+            p.drawRoundedRect(QRectF(pxf(4), y - h / 2 + pxf(1), r.width() - pxf(8), h), h / 2, h / 2)
+            p.end()
+
+    def keyPressEvent(self, e):
+        cur = self.currentIndex()
+        if e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and cur.isValid():
+            self.play_row.emit(cur.row())
+            return
+        if e.key() == Qt.Key.Key_Delete and cur.isValid():
+            self.remove_row.emit(cur.row())
+            return
+        if (e.modifiers() & Qt.KeyboardModifier.AltModifier and e.key() in (Qt.Key.Key_Up, Qt.Key.Key_Down)
+                and cur.isValid()):
+            to = cur.row() + (-1 if e.key() == Qt.Key.Key_Up else 1)
+            if 0 <= to < self.qmodel.rowCount():
+                self.move_row.emit(cur.row(), to)
+                self.setCurrentIndex(self.qmodel.index(to))
             return
         super().keyPressEvent(e)
 
@@ -732,7 +850,10 @@ class QueuePanel(Tile):
         self.clear_btn.clicked.connect(self.clear_clicked)
 
     def set_rows(self, rows: list[dict], total_sec: float) -> None:
+        cur = self.list.currentIndex().row()
         self.list.qmodel.set_rows(rows)
+        if 0 <= cur < len(rows):
+            self.list.setCurrentIndex(self.list.qmodel.index(cur))
         n = len(rows)
         self.heading.set_lines("Up next", f"{n} song{'s' if n != 1 else ''} · {fmt_time(total_sec)}")
         self.clear_btn.setVisible(n > 0)

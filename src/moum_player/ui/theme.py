@@ -219,6 +219,11 @@ QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; width: 0; border: none;
 QScrollBar::add-page, QScrollBar::sub-page {{ background: none; }}
 QLineEdit#bare {{ background: transparent; border: none; padding: 0; color: {t['INK']};
     selection-background-color: {t['ACC']}; selection-color: {t['ACC_INK']}; }}
+QLineEdit#field {{ background: {t['RAISED']}; color: {t['INK']}; border: {px(2)}px solid transparent;
+    border-radius: {px(12)}px; padding: 0 {px(12)}px; selection-background-color: {t['ACC']};
+    selection-color: {t['ACC_INK']}; }}
+QLineEdit#field:focus {{ border: {px(2)}px solid {t['ACC']}; }}
+QLineEdit#field[invalid="true"] {{ border: {px(2)}px solid {t['WARN']}; }}
 QAbstractScrollArea#bare {{ background: transparent; border: none; }}
 QListView#bare {{ background: transparent; border: none; outline: 0; }}
 """

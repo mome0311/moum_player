@@ -179,6 +179,14 @@ class _Button(QAbstractButton):
     def hovered(self) -> bool:
         return self.isEnabled() and self.underMouse()
 
+    def keyPressEvent(self, e):
+        # arrows are not for moving between buttons here: they go up to the window (↑ ↓ select a
+        # song, README "Keyboard")
+        if e.key() in (Qt.Key.Key_Up, Qt.Key.Key_Down, Qt.Key.Key_Left, Qt.Key.Key_Right):
+            e.ignore()
+            return
+        super().keyPressEvent(e)
+
     def _focus_ring(self, p: QPainter, path: QPainterPath) -> None:
         if self.hasFocus() and self._kbd_focus:
             p.setBrush(Qt.BrushStyle.NoBrush)
@@ -714,59 +722,112 @@ class Banner(Tile):
 
 
 class Toast(QWidget):
-    """Bottom-centre --ink pill: --warn dot + message (+ buttons). Lives on the window's overlay
-    layer; hides itself after `timeout_ms`."""
+    """Bottom-centre --ink pill (bottom 136, max 860): dot + message 14/500 + optional buttons
+    (primary = --paper pill "How to install" / "Undo", secondary = 1.5 px --soft outline "Skip").
+    Lives on the window's overlay layer; hides itself after `timeout_ms` (0 = stays until a
+    button or a click). `kind` lets the window tell its toasts apart (e.g. "unplayable")."""
+
+    M = 32                                            # transparent margin for the shadow
 
     def __init__(self, parent: QWidget):
         super().__init__(parent)
         self.message = ""
+        self.kind = ""
+        self.dot_token = "WARN"
+        self.buttons: list[PillButton] = []
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
         self.timer.timeout.connect(self.hide)
+        m = px(self.M)
+        self.lay = QHBoxLayout(self)
+        self.lay.setSpacing(px(14))
+        self.dot = Dot(10, "WARN")
+        self.label = QLabel("")
+        self.label.setWordWrap(True)                  # long messages wrap (max 860 wide, like the CSS)
+        self.label.setFont(theme.font(14, 500))
+        self.label.setStyleSheet(f"color: {theme.PAPER}; background: transparent;")
+        self.label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.lay.addWidget(self.dot, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.lay.addWidget(self.label, 1)
+        self._m = m
+        self.setAccessibleName("Notification")
+        parent.installEventFilter(self)
         self.hide()
 
-    def show_message(self, text: str, timeout_ms: int = 7000) -> None:
-        self.message = text
+    def eventFilter(self, obj, e):
+        if obj is self.parentWidget() and e.type() == QEvent.Type.Resize and self.isVisible():
+            self._place()
+        return False
+
+    def show_message(self, text: str, timeout_ms: int = 7000, actions=(), dot: str = "WARN", kind: str = "") -> None:
+        """actions: [(label, callback, primary: bool)]; a button press hides the toast first."""
+        self.message, self.kind, self.dot_token = text, kind, dot
+        self.dot.token = dot
+        self.label.setText(text)
         self.setToolTip(text)
         self.setAccessibleName(text)
+        self.setAccessibleDescription(", ".join(a[0] for a in actions))
+        for b in self.buttons:
+            self.lay.removeWidget(b)
+            b.deleteLater()
+        self.buttons = []
+        for label, cb, primary in actions:
+            if primary:
+                b = PillButton(label, 32, (14, 14), "PAPER", "INK", hover=None, size=13, weight=700)
+            else:
+                b = PillButton(label, 32, (14, 14), "", "PAPER", hover=None, size=13, weight=700, border="SOFT")
+            b.clicked.connect(lambda _c=False, cb=cb: (self.hide(), cb()))
+            self.lay.addWidget(b)
+            self.buttons.append(b)
+        m = self._m
+        self.lay.setContentsMargins(m + px(18), m + px(10), m + (px(10) if actions else px(18)), m + px(10))
+        self.dot.update()
         self._place()
         self.show()
         self.raise_()
         self.update()
+        self.timer.stop()
         if timeout_ms:
             self.timer.start(timeout_ms)
 
+    def button(self, label: str) -> "PillButton | None":
+        return next((b for b in self.buttons if b.text() == label), None)
+
     def _place(self) -> None:
         par = self.parentWidget()
+        m = self._m
         f = theme.font(14, 500)
-        m = pxf(32)                                   # room for the shadow
-        tw = min(text_width(self.message, f), pxf(860) - pxf(46))
-        w = tw + pxf(18) + pxf(10) + pxf(14) + pxf(18)
-        h = pxf(52)
-        bottom = pxf(136)
-        self.setGeometry(int((par.width() - w) / 2 - m), int(par.height() - bottom - h - m),
-                         int(w + 2 * m), int(h + 2 * m))
+        lm = self.lay.contentsMargins()
+        sp = self.lay.spacing()
+        fixed = lm.left() - m + lm.right() - m + self.dot.width() + sp
+        fixed += sum(b.sizeHint().width() + sp for b in self.buttons)
+        max_w = min(px(860), par.width() - px(32))
+        text_w = int(text_width(self.message, f)) + 2
+        lw = max(px(80), min(text_w, max_w - fixed))
+        self.label.setFixedWidth(lw)
+        lh = self.label.heightForWidth(lw)
+        inner_h = max(lh + px(20), px(52) if self.buttons else px(40))
+        w = fixed + lw + 2 * m
+        h = inner_h + 2 * m
+        bottom = px(136)
+        self.setGeometry(int((par.width() - w) / 2), int(par.height() - bottom - inner_h - m), int(w), int(h))
 
     def paintEvent(self, e):
         p = painter(self)
-        m = pxf(32)
+        m = self._m
         r = QRectF(self.rect()).adjusted(m, m, -m, -m)
         paint_shadow(p, r, r.height() / 2, theme.SHADOW_TOAST)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(qc("INK"))
-        p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
-        d = pxf(10)
-        p.setBrush(qc("WARN"))
-        p.drawEllipse(QRectF(r.x() + pxf(18), r.center().y() - d / 2, d, d))
-        f = theme.font(14, 500)
-        p.setFont(f)
-        p.setPen(qc("PAPER"))
-        x = r.x() + pxf(18) + d + pxf(14)
-        p.drawText(QRectF(x, r.y(), r.right() - x - pxf(18), r.height()), int(Qt.AlignmentFlag.AlignVCenter),
-                   elide(self.message, f, r.right() - x - pxf(18)))
+        rad = r.height() / 2                         # radius 999: a stadium, also on two lines
+        p.drawRoundedRect(r, rad, rad)
 
     def mousePressEvent(self, e):
-        self.hide()
+        m = self._m
+        if QRectF(self.rect()).adjusted(m, m, -m, -m).contains(e.position()):
+            self.hide()
+        else:
+            e.ignore()
 
 
 # ---- popup menus ------------------------------------------------------------------------------------------------
@@ -1008,3 +1069,148 @@ def add_action(menu: QMenu, text: str, slot=None, shortcut: str = "", key_text: 
     menu.addAction(a)
     return a
 
+
+
+# ---- form controls (Edit properties) -------------------------------------------------------------------------
+class CheckBox(_Button):
+    """18 px box (radius 5, 2 px --groove border; on = --acc fill with an --accInk ✓) + 14/600 label."""
+
+    def __init__(self, text: str, parent=None):
+        super().__init__(parent)
+        self.setText(text)
+        self.setCheckable(True)
+        self.setFixedHeight(px(26))
+        self.setAccessibleName(text)
+
+    def sizeHint(self):
+        return QSize(int(pxf(18) + pxf(10) + text_width(self.text(), theme.font(14, 600))) + 2, px(26))
+
+    def paintEvent(self, e):
+        p = painter(self)
+        s, bw = pxf(18), pxf(2)
+        box = QRectF(0, (self.height() - s) / 2, s, s)
+        on = self.isChecked()
+        p.setPen(QPen(qc("ACC" if on else "GROOVE"), bw))
+        p.setBrush(qc("ACC") if on else Qt.BrushStyle.NoBrush)
+        p.drawRoundedRect(box.adjusted(bw / 2, bw / 2, -bw / 2, -bw / 2), pxf(5) - bw / 2, pxf(5) - bw / 2)
+        if on:
+            p.setFont(theme.font(11, 800))
+            p.setPen(qc("ACC_INK"))
+            p.drawText(box, int(Qt.AlignmentFlag.AlignCenter), "✓")
+        p.setFont(theme.font(14, 600))
+        p.setPen(qc("INK"))
+        p.drawText(QRectF(s + pxf(10), 0, self.width() - s - pxf(10), self.height()),
+                   int(Qt.AlignmentFlag.AlignVCenter), self.text())
+        if self.hasFocus() and self._kbd_focus:
+            path = QPainterPath()
+            path.addRoundedRect(box.adjusted(-pxf(2), -pxf(2), pxf(2), pxf(2)), pxf(6), pxf(6))
+            self._focus_ring(p, path)
+
+
+class ChoiceChip(PillButton):
+    """Source chip (32 px, 13/700): selected = --ink with --paper text, else --raised."""
+
+    def __init__(self, text: str, parent=None):
+        super().__init__(text, 32, (14, 14), "RAISED", "INK", hover=None, size=13, weight=700, parent=parent)
+        self.setCheckable(True)
+        self.toggled.connect(self._sync)
+
+    def _sync(self, on: bool) -> None:
+        self.bg, self.fg = ("INK", "PAPER") if on else ("RAISED", "INK")
+        self.update()
+
+
+def field(text: str = "") -> QLineEdit:
+    """Edit properties input: height 40, --raised, radius 12, 14/600, 2 px --acc ring on focus
+    (QSS `QLineEdit#field`, see theme.build_stylesheet)."""
+    e = QLineEdit(text)
+    e.setObjectName("field")
+    e.setFont(theme.font(14, 600))
+    e.setFixedHeight(px(40))
+    e.setMinimumWidth(0)
+    e.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+    return e
+
+
+class Overlay(QWidget):
+    """Window-modal layer (docs/UI_U0_PLAN.md D3): covers the whole window with the mock-up's
+    veil rgba(20,19,18,0.38), centres a --paper panel (radius 28, shadow 0 30 80 rgba(20,15,10,.35))
+    and keeps Tab inside it. Esc or a click on the veil = `cancelled`."""
+
+    cancelled = Signal()
+
+    def __init__(self, parent: QWidget, panel: QWidget, name: str, radius: float = 28):
+        super().__init__(parent)
+        self.panel = panel
+        self.radius = radius
+        panel.setParent(self)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoMousePropagation)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setAccessibleName(name)
+        self.setGeometry(parent.rect())
+        parent.installEventFilter(self)
+        panel.show()
+        self._place()
+
+    def eventFilter(self, obj, e):
+        if obj is self.parentWidget() and e.type() == QEvent.Type.Resize:
+            self.setGeometry(obj.rect())
+        return False
+
+    def set_panel(self, panel: QWidget) -> None:
+        """Swap the panel (e.g. the edit form -> its confirmation)."""
+        if self.panel is not None and self.panel is not panel:
+            self.panel.hide()
+        self.panel = panel
+        panel.setParent(self)
+        panel.show()
+        self._place()
+        self.update()
+
+    def _place(self) -> None:
+        p = self.panel
+        p.adjustSize()
+        h = min(p.sizeHint().height(), self.height() - px(32))
+        p.setGeometry(int((self.width() - p.width()) / 2), int((self.height() - h) / 2), p.width(), h)
+
+    def resizeEvent(self, e):
+        self._place()
+
+    def paintEvent(self, e):
+        p = painter(self)
+        p.fillRect(self.rect(), QColor(20, 19, 18, int(0.38 * 255)))
+        r = QRectF(self.panel.geometry())
+        paint_shadow(p, r, pxf(self.radius), (pxf(30), pxf(80), (20, 15, 10, 0.35)))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(qc("PAPER"))
+        p.drawRoundedRect(r, pxf(self.radius), pxf(self.radius))
+
+    def mousePressEvent(self, e):
+        if not self.panel.geometry().contains(e.position().toPoint()):
+            self.cancelled.emit()
+
+    def keyPressEvent(self, e):
+        if e.key() == Qt.Key.Key_Escape:
+            self.cancelled.emit()
+            return
+        super().keyPressEvent(e)
+
+    def focus_chain(self) -> list[QWidget]:
+        out = []
+        for w in self.panel.findChildren(QWidget):
+            if (w.isVisibleTo(self.panel) and w.isEnabled()
+                    and w.focusPolicy() & Qt.FocusPolicy.TabFocus == Qt.FocusPolicy.TabFocus):
+                out.append(w)
+        return out
+
+    def focusNextPrevChild(self, nxt: bool) -> bool:
+        chain = self.focus_chain()
+        if not chain:
+            return True
+        from PySide6.QtWidgets import QApplication
+
+        cur = QApplication.focusWidget()
+        i = chain.index(cur) if cur in chain else -1
+        target = chain[(i + (1 if nxt else -1)) % len(chain)]
+        target.setFocus(Qt.FocusReason.TabFocusReason if nxt else Qt.FocusReason.BacktabFocusReason)
+        return True

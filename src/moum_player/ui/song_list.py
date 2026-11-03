@@ -11,11 +11,12 @@ from PySide6.QtWidgets import QAbstractItemView, QListView, QSizePolicy, QStyle,
 
 from ..audio.sources import can_play
 from ..library.models import Track
+from ..library.player_db import SOURCE_NAMES
 from . import theme
 from .artwork_cache import artwork_cache
 from .i18n import tr
 from .theme import px, pxf, qc
-from .widgets import PopupMenu, add_action, elide, painter, text_width
+from .widgets import elide, painter, text_width
 
 # key, header, width (int = fixed px, float = fr), right-aligned, sort key (None = not sortable)
 COLUMNS = (
@@ -26,7 +27,7 @@ COLUMNS = (
     ("time", "TIME", 52, True, "duration"),
     ("bpm", "BPM", 48, True, "bpm"),
     ("key", "KEY", 40, False, "key"),
-    ("src", "SOURCE", 96, False, None),
+    ("src", "SOURCE", 96, False, "source"),
 )
 OPTIONAL = ("album", "bpm", "key", "src")          # the Columns popover
 DEFAULT_COLS = {"album": True, "bpm": True, "key": True, "src": False}
@@ -191,7 +192,8 @@ class SongDelegate(QStyledItemDelegate):
                 v = t.key if (t.key and not model.dim) else DASH
                 self._text(p, cell, v, theme.font(14, 500), "INK" if v != DASH else "SOFT", False)
             elif key == "src":
-                self._text(p, cell, DASH, theme.font(13, 500), "SOFT", False)
+                name = SOURCE_NAMES.get(t.source, "")
+                self._text(p, cell, name or DASH, theme.font(13, 500), "MUTE" if name else "SOFT", False)
         p.restore()
 
     @staticmethod
@@ -229,6 +231,8 @@ class SongListView(QListView):
 
     activated_row = Signal(int)
     enqueue_requested = Signal(list, bool)
+    menu_requested = Signal(list, int, QPoint)
+    remove_requested = Signal(list)
     layout_changed = Signal()
 
     def __init__(self, cols: dict | None = None, album_mode: bool = False, parent=None):
@@ -293,6 +297,11 @@ class SongListView(QListView):
         if e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.currentIndex().isValid():
             self.activated_row.emit(self.currentIndex().row())
             return
+        if e.key() == Qt.Key.Key_Delete and e.modifiers() == Qt.KeyboardModifier.NoModifier:
+            tracks = self.selected_tracks()
+            if tracks:
+                self.remove_requested.emit(tracks)
+            return
         super().keyPressEvent(e)
 
     def selected_tracks(self) -> list[Track]:
@@ -307,8 +316,8 @@ class SongListView(QListView):
             self.scrollTo(idx, QAbstractItemView.ScrollHint.EnsureVisible)
 
     def _menu(self, pos: QPoint) -> None:
-        """Provisional context menu (U1): Play / Play next / Add to queue. The full menu of the
-        mock-up (Go to album / artist, Edit properties…, Show in folder) comes with U2."""
+        """Right click: select the row under the pointer (unless it is part of the selection) and
+        ask the window for the context menu (`menu_requested(tracks, row, global pos)`)."""
         idx = self.indexAt(pos)
         tracks = self.selected_tracks()
         if idx.isValid() and (not tracks or self.tmodel.tracks[idx.row()] not in tracks):
@@ -316,21 +325,16 @@ class SongListView(QListView):
             tracks = [self.tmodel.tracks[idx.row()]]
         if not tracks:
             return
-        menu = PopupMenu("context", self, width=210, bold_first=True)
-        a_play = add_action(menu, "Play", key_text="Enter")
-        a_next = add_action(menu, "Play next")
-        a_add = add_action(menu, "Add to queue")
-        menu.popup_at(self.viewport().mapToGlobal(pos))
-        menu.triggered.connect(lambda a: self._menu_chosen(a, a_play, a_next, a_add, idx, tracks))
-        self._open_menu = menu
+        row = idx.row() if idx.isValid() else self.tmodel.tracks.index(tracks[0])
+        self.menu_requested.emit(tracks, row, self.viewport().mapToGlobal(pos))
 
-    def _menu_chosen(self, a, a_play, a_next, a_add, idx, tracks) -> None:
-        if a is a_play:
-            self.activated_row.emit(idx.row() if idx.isValid() else self.tmodel.tracks.index(tracks[0]))
-        elif a is a_next:
-            self.enqueue_requested.emit(tracks, True)
-        elif a is a_add:
-            self.enqueue_requested.emit(tracks, False)
+    def contextMenuEvent(self, e):
+        # the keyboard's menu key / Shift F10: open at the current row
+        if e.reason() == e.Reason.Keyboard and self.currentIndex().isValid():
+            r = self.visualRect(self.currentIndex())
+            self._menu(QPoint(r.x() + px(120), r.center().y()))
+            return
+        super().contextMenuEvent(e)
 
 
 class SongHeader(QWidget):
