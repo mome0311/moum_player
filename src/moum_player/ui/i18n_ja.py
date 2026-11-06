@@ -95,7 +95,7 @@ JA = {
     # U3: Settings, Export library (shell), ffmpeg install, notices
     "Language, look and startup": "言語・表示・起動",
     "Music folders and file types": "音楽フォルダとファイル形式",
-    "Read-only link to the deck library": "deck ライブラリとの読み取り専用の連携",
+    "Link to the deck library": "deck ライブラリとの連携",
     "Output and playback behaviour": "出力と再生の動作",
     "Defaults for Export library": "ライブラリ書き出しの既定値",
     "Keyboard": "キーボード",
@@ -111,7 +111,6 @@ JA = {
     "From moum deck analysis. Editing happens in moum deck.": "moum deck の解析値を表示します。編集は moum deck で行います。",
     "Listed under PLAYLISTS · FROM DECK. Read-only.": "サイドバーの PLAYLISTS · FROM DECK に表示します（読み取り専用）。",
     "Pick up new analysis and playlists automatically.": "新しい解析値とプレイリストを自動で取り込みます。",
-    "moum player never writes to the moum deck database.": "moum player が moum deck のデータベースに書き込むことはありません。",
     "Bypass the Windows mixer for bit-perfect output. Other apps are muted.":
         "Windows のミキサーを通さず出力します。他のアプリの音は出なくなります。",
     "No silence between tracks on the same album.": "同じアルバムの曲間を無音なしでつなぎます。",
@@ -183,4 +182,124 @@ JA = {
         "ライブラリのデータベースと設定を含め、すべてをそのままコピーします。",
     "The library with relative paths, so moum player on another PC opens it as-is.":
         "相対パスで書き出し、別の PC の moum player でそのまま開けるようにします。",
+    # P2: import, multi-select editing, garbled tags, rescan, moum deck folder registration
+    "Some tags look garbled (Japanese text read with the wrong encoding). Suggested: “{fixed}”.":
+        "文字化けしているタグがあります（日本語が違う文字コードで読まれています）。修正候補:「{fixed}」",
+    "The selected songs differ here. Leave it empty to keep each song's own value.":
+        "選んだ曲ごとに値が異なります。空のままにすると、各曲の値をそのまま残します。",
+    "These tags look like Japanese (or accented) text read with the wrong encoding. The suggestion is the same "
+    "bytes read the right way. Untick what should stay as it is.":
+        "これらのタグは、日本語（またはアクセント付きの文字）が違う文字コードで読まれているようです。"
+        "修正候補は同じバイト列を正しい文字コードで読み直したものです。そのままにする項目はチェックを外してください。",
+    "Saved to the moum player library. The files and moum deck are not changed.":
+        "moum player のライブラリに保存します。ファイルと moum deck は変更しません。",
+    "Duplicates: {list}.": "重複: {list}。",
+    "Could not be added: {detail}": "追加できませんでした: {detail}",
+    "You can keep listening while moum player looks at the files.": "ファイルを調べている間も再生を続けられます。",
+    "You can keep listening while moum player imports. The original files are not changed.":
+        "取り込み中も再生を続けられます。元のファイルは変更しません。",
+    "Copied into the music folder below and named by their tags. The original files are not changed.":
+        "下の音楽フォルダにコピーし、タグに沿った名前を付けます。元のファイルは変更しません。",
+    "The songs stay where they are. Nothing is copied or moved.":
+        "曲は今の場所のまま登録します。コピーも移動もしません。",
+    "Nothing to add.": "追加するものはありません。",
+    "Not added (turned off).": "追加していません（オフになっています）。",
+    "moum player will add the folder when you open it next time.": "次に moum player を開いたときにフォルダを追加します。",
+    "Added {path}. moum deck picks the songs up when it scans the folder.":
+        "{path} を追加しました。moum deck がフォルダをスキャンすると曲が現れます。",
+    "The folder is already in moum deck's library.": "このフォルダはすでに moum deck のライブラリにあります。",
+    "moum deck's database is busy. moum player will try again.":
+        "moum deck のデータベースが使用中です。moum player があとでもう一度試します。",
+    "moum deck's database was not found, so nothing was added.":
+        "moum deck のデータベースが見つからないため、何も追加していません。",
+    "This moum deck cannot take folders from moum player (it is too old). Add the folder in moum deck.":
+        "この moum deck は moum player からフォルダを受け取れません（版が古いため）。moum deck でフォルダを追加してください。",
+    "moum deck's database was not found, so nothing is added there.":
+        "moum deck のデータベースが見つからないため、moum deck には何も追加しません。",
+    "Adds the folder to moum deck's library sources, so moum deck finds these songs too. Nothing else in moum deck "
+    "is changed.":
+        "フォルダを moum deck のライブラリのソースに追加し、moum deck でもこれらの曲が見つかるようにします。"
+        "moum deck のほかの部分は変更しません。",
+    "{n} already in the library": "{n} 曲はすでにライブラリにあります",
+    "{n} identical to a file in the library or in this import": "{n} 曲はライブラリまたは今回の取り込みのファイルと同じ内容です",
+    "{n} with the same title, artist, album and length": "{n} 曲は曲名・アーティスト・アルバム・長さが同じです",
+    "M4A files, because ffmpeg is not installed: {n}": "M4A ファイル（ffmpeg が入っていないため）: {n}",
+    "{list} (file type not imported)": "{list}（取り込まない形式）",
+    "Files that could not be read: {n}": "読み取れなかったファイル: {n}",
+    "Songs of the iTunes library whose file is missing: {n}": "iTunes ライブラリのうちファイルが見つからない曲: {n}",
+    "moum player imports FLAC, MP3, WAV and AIFF files, and M4A when ffmpeg is installed. File types can be "
+    "chosen in Settings › Library.":
+        "moum player が取り込むのは FLAC・MP3・WAV・AIFF と、ffmpeg があるときの M4A です。"
+        "取り込む形式は Settings › Library で選べます。",
+    "The import could not run: {why}": "取り込みを実行できませんでした: {why}",
+    "{n} song has tags that look garbled (Japanese text read with the wrong encoding), e.g. “{shown}” → "
+    "“{fixed}”. The repair is saved in moum player; the files are not changed.":
+        "{n} 曲のタグが文字化けしているようです（日本語が違う文字コードで読まれています）。例:「{shown}」→「{fixed}」。"
+        "修正は moum player に保存し、ファイルは変更しません。",
+    "{n} songs have tags that look garbled (Japanese text read with the wrong encoding), e.g. “{shown}” → "
+    "“{fixed}”. The repair is saved in moum player; the files are not changed.":
+        "{n} 曲のタグが文字化けしているようです（日本語が違う文字コードで読まれています）。例:「{shown}」→「{fixed}」。"
+        "修正は moum player に保存し、ファイルは変更しません。",
+    "Songs are named like this: {path}": "名前の例: {path}",
+    "{n} songs, kept where they are": "{n} 曲（今の場所のまま）",
+    "{n} songs copied to {path}": "{n} 曲を {path} にコピーしました",
+    "({n} of them were already there)": "（うち {n} 曲はすでにありました）",
+    "{count} duplicate was not imported": "重複 {count} 曲は取り込んでいません",
+    "{count} duplicates were not imported": "重複 {count} 曲は取り込んでいません",
+    "{n} songs repaired in moum player": "{n} 曲のタグを moum player で修正しました",
+    "{n} files could not be imported, e.g. {name} ({why})": "{n} 個のファイルを取り込めませんでした。例: {name}（{why}）",
+    "The library could not be saved: {detail}": "ライブラリを保存できませんでした: {detail}",
+    "Reading tags · {done} of {total}": "タグを読み込み中 · {done} / {total}",
+    "The music folder cannot be used: {detail}": "音楽フォルダを使えません: {detail}",
+    "Adding the folder to moum deck…": "moum deck にフォルダを追加しています…",
+    "Choose a folder of music, or drop folders and files on the window.":
+        "音楽のフォルダを選ぶか、フォルダやファイルをウィンドウにドロップしてください。",
+    "Not available yet: importing from moum deck comes in a later stage of moum player.":
+        "まだ使えません。moum deck からの取り込みは moum player の今後の段階で対応します。",
+    "Checks the songs added to moum player for missing and changed files. Last rescan {when} · {n} files.":
+        "moum player に追加した曲について、見つからないファイルと変更されたファイルを確認します。前回 {when} · {n} ファイル。",
+    "Repaired the tags of {n} song in moum player. The file is not changed.":
+        "{n} 曲のタグを moum player で修正しました。ファイルは変更していません。",
+    "Repaired the tags of {n} songs in moum player. The files are not changed.":
+        "{n} 曲のタグを moum player で修正しました。ファイルは変更していません。",
+    "Removed {n} song of this folder from the library. The files and moum deck are not changed.":
+        "このフォルダの {n} 曲をライブラリから外しました。ファイルと moum deck は変更していません。",
+    "Removed {n} songs of this folder from the library. The files and moum deck are not changed.":
+        "このフォルダの {n} 曲をライブラリから外しました。ファイルと moum deck は変更していません。",
+    "No garbled tags were found.": "文字化けしているタグは見つかりませんでした。",
+    "The moum player library cannot be changed right now, so nothing can be imported.":
+        "moum player のライブラリを今は変更できないため、取り込めません。",
+    "Rescanned {n} files: {u} changed, {m} missing.": "{n} ファイルを再スキャンしました: 変更 {u}、見つからない {m}。",
+    "The rescan could not finish: {detail}": "再スキャンを完了できませんでした: {detail}",
+    "Adds the folders of imported songs to moum deck's library sources, so moum deck scans them and shows the "
+    "songs too.":
+        "取り込んだ曲のフォルダを moum deck のライブラリのソースに追加し、moum deck でもスキャンして曲を表示できるようにします。",
+    "Take this folder's songs out of the moum player library. The files are not deleted.":
+        "このフォルダの曲を moum player のライブラリから外します。ファイルは削除しません。",
+    "From moum deck. Manage it in moum deck.": "moum deck のフォルダです。moum deck で管理してください。",
+    "Import the songs of an iTunes or Music library export (Library.xml). The XML file is only read.":
+        "iTunes またはミュージックから書き出したライブラリ（Library.xml）の曲を取り込みます。XML は読み取るだけです。",
+    "Where Copy and organise puts songs: {path}": "Copy and organise でのコピー先: {path}",
+    "How copied songs are named, e.g. Artist / Album / 01 Title.flac.":
+        "コピーした曲の名前の付け方。例: アーティスト / アルバム / 01 曲名.flac",
+    "Look through the library for tags read with the wrong encoding.": "違う文字コードで読まれたタグをライブラリから探します。",
+    "What Add folder imports. M4A needs ffmpeg.": "Add folder で取り込む形式。M4A には ffmpeg が必要です。",
+    "moum player writes nothing to the moum deck database except the folders of imported songs, and only while "
+    "Add imported folders to moum deck is on.":
+        "moum player が moum deck のデータベースに書き込むのは、取り込んだ曲のフォルダだけです"
+        "（Add imported folders to moum deck がオンのときのみ）。",
+    "{n} folder waits to be added (moum deck was busy or not found).":
+        "{n} 個のフォルダが追加待ちです（moum deck が使用中か、見つかりませんでした）。",
+    "{n} folders wait to be added (moum deck was busy or not found).":
+        "{n} 個のフォルダが追加待ちです（moum deck が使用中か、見つかりませんでした）。",
+    "Songs copied by Copy and organise.": "Copy and organise でコピーした曲です。",
+    "Folders you added to moum player. Removing one takes its songs out of the moum player library; the files "
+    "stay where they are.":
+        "moum player に追加したフォルダです。外すとその曲を moum player のライブラリから外します（ファイルはそのまま）。",
+    "Add a folder, or drop music files on the window. Folders of your library:":
+        "フォルダを追加するか、音楽ファイルをウィンドウにドロップしてください。ライブラリのフォルダ:",
+    "OGG files cannot be played by moum player yet.": "OGG ファイルはまだ moum player で再生できません。",
+    "Needs ffmpeg (below).": "ffmpeg が必要です（下の項目）。",
+    "Click to import {kind} files or not.": "{kind} ファイルを取り込むかどうかを切り替えます。",
+    "Folders, music files or an iTunes library XML.": "フォルダ、音楽ファイル、iTunes ライブラリの XML。",
 }

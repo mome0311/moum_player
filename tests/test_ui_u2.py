@@ -306,13 +306,13 @@ def test_context_menu_items_and_actions(qtbot, lib, monkeypatch):
     win.close_overlay()
     act["Play"].trigger()
     assert win.engine.queue.current.title == "Song 6"
-    # several songs selected: Edit properties is off (D16)
+    # several songs selected: Edit properties edits them together (P2; was off in U2, D16)
     v = win.songs_pane
     v.selectAll()
     rect = v.visualRect(v.tmodel.index(0))
     v._menu(QPoint(rect.x() + 300, rect.center().y()))
     edit = next(a for a in v._open_menu.actions() if a.text().startswith("Edit properties"))
-    assert not edit.isEnabled() and edit.toolTip()
+    assert edit.isEnabled()
     v._open_menu.close()
 
 

@@ -35,6 +35,8 @@ def _isolate(tmp_path, monkeypatch):
     deck_dir.mkdir()
     monkeypatch.setenv("MOUM_PLAYER_APP_DATA_DIR", str(player_dir))
     monkeypatch.setenv("MOUM_DECK_APP_DATA_DIR", str(deck_dir))
+    # "Copy and organise" (P2 import) never writes into the real ~/Music
+    monkeypatch.setenv("MOUM_PLAYER_MUSIC_DIR", str(tmp_path / "music_library"))
 
     def guarded_connect(database, *a, **kw):
         if _looks_real(database):

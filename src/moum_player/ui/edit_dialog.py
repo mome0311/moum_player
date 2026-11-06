@@ -25,6 +25,10 @@ from .widgets import CheckBox, ChoiceChip, Heading, PillButton, Text, Tile, fiel
 TRACK_FIELDS = (("title", "Title", 2), ("artist", "Artist", 1), ("album_artist", "Album artist", 1),
                 ("album", "Album", 1), ("genre", "Genre", 1), ("track_no", "Track #", 1), ("year", "Year", 1))
 ALBUM_FIELDS = (("album", "Album", 2), ("album_artist", "Album artist", 2), ("year", "Year", 1), ("genre", "Genre", 1))
+# several songs at once (P2): only what is usually shared; a field left as it is stays as it is on every song
+MULTI_FIELDS = (("artist", "Artist", 1), ("album_artist", "Album artist", 1), ("album", "Album", 2),
+                ("genre", "Genre", 1), ("year", "Year", 1))
+MIXED = "Mixed"
 INT_LIMITS = {"track_no": 999, "year": 9999}
 
 
@@ -55,7 +59,10 @@ class _Panel(QWidget):
 
 
 class EditPanel(_Panel):
-    """kind "track" | "album". values: the fields' current (shown) values + "source"."""
+    """kind "track" | "album" | "multi" (several selected songs). values: the fields' current (shown)
+    values + "source"; for "multi" a field whose songs differ is None and listed in `mixed` (shown
+    empty with the placeholder "Mixed"; left empty it is not changed). `garbled`: {field: suggested
+    repair} for text that looks garbled (library/mojibake.py) - offered with "Use suggestions"."""
 
     save_requested = Signal(dict, bool)
     cancel_requested = Signal()
@@ -64,11 +71,13 @@ class EditPanel(_Panel):
 
     def __init__(self, kind: str, sub: str, values: dict, file_text: str, deck_text: str = "",
                  art_name: str = "", art_path: str | None = None, can_remove_art: bool = False,
-                 read_only_reason: str = "", parent=None):
+                 read_only_reason: str = "", mixed=(), garbled: dict | None = None, parent=None):
         super().__init__(640, parent)
         self.kind = kind
         self.initial = dict(values)
-        self.setAccessibleName("Edit properties" if kind == "track" else "Edit album")
+        self.mixed = set(mixed)
+        self.garbled = dict(garbled or {})
+        self.setAccessibleName("Edit album" if kind == "album" else "Edit properties")
         lay = QVBoxLayout(self)
         lay.setContentsMargins(px(28), px(28), px(28), px(28))
         lay.setSpacing(px(20))
@@ -81,10 +90,10 @@ class EditPanel(_Panel):
         hcol = QVBoxLayout()
         hcol.setSpacing(px(10))
         hcol.addStretch(1)
-        self.heading = Heading("Edit properties" if kind == "track" else "Edit album", sub, 26, 1.05, -0.02)
+        self.heading = Heading("Edit album" if kind == "album" else "Edit properties", sub, 26, 1.05, -0.02)
         hcol.addWidget(self.heading)
         self.art_btn = self.art_remove = None
-        if kind == "album":
+        if kind in ("album", "multi"):
             row = QHBoxLayout()
             row.setSpacing(px(6))
             self.art_btn = PillButton("Change artwork…", 30, (14, 14), "RAISED", "INK", hover="WELL", size=12)
@@ -108,13 +117,17 @@ class EditPanel(_Panel):
         grid.setColumnStretch(1, 1)
         self.fields = {}
         r = c = 0
-        for key, label, span in (TRACK_FIELDS if kind == "track" else ALBUM_FIELDS):
+        spec = {"track": TRACK_FIELDS, "album": ALBUM_FIELDS, "multi": MULTI_FIELDS}[kind]
+        for key, label, span in spec:
             box = QVBoxLayout()
             box.setSpacing(px(6))
             box.addWidget(_label(label))
             v = values.get(key)
             e = field("" if v is None else str(v))
             e.setAccessibleName(label)
+            if key in self.mixed:
+                e.setPlaceholderText(MIXED)
+                e.setToolTip(tr("The selected songs differ here. Leave it empty to keep each song's own value."))
             if key in INT_LIMITS:
                 e.setMaxLength(4 if key == "year" else 3)
                 e.textChanged.connect(lambda _t, e=e: self._mark(e, False))
@@ -142,6 +155,24 @@ class EditPanel(_Panel):
         src.addLayout(chips)
         grid.addLayout(src, r + (1 if c else 0), 0, 1, 2)
         lay.addLayout(grid)
+        self.garbled_box = self.use_fix_btn = None
+        shown = {k: v for k, v in self.garbled.items() if k in self.fields}
+        if shown:
+            gb = Tile("ACC_SOFT", 16)
+            gl = QHBoxLayout(gb)
+            gl.setContentsMargins(px(16), px(10), px(10), px(10))
+            gl.setSpacing(px(12))
+            k0, v0 = next(iter(shown.items()))
+            msg = _note(tr("Some tags look garbled (Japanese text read with the wrong encoding). Suggested: "
+                           "“{fixed}”.", fixed=v0), 13)
+            msg.setStyleSheet(f"color: {theme.INK}; background: transparent;")
+            gl.addWidget(msg, 1)
+            self.use_fix_btn = PillButton("Use suggestions", 32, (14, 14), "INK", "PAPER", hover="bright", size=12)
+            self.use_fix_btn.setAccessibleName("Use suggestions")
+            self.use_fix_btn.clicked.connect(self.use_suggestions)
+            gl.addWidget(self.use_fix_btn, 0, Qt.AlignmentFlag.AlignVCenter)
+            lay.addWidget(gb)
+            self.garbled_box = gb
 
         info = Tile("GROUND", 16)
         il = QGridLayout(info)
@@ -189,6 +220,15 @@ class EditPanel(_Panel):
             e.returnPressed.connect(self.request_save)
 
     # ---- values -----------------------------------------------------------------------------------------
+    def use_suggestions(self) -> None:
+        """Put the suggested repairs of garbled tags into the fields (saved with Save, like any edit)."""
+        for k, v in self.garbled.items():
+            e = self.fields.get(k)
+            if e is not None:
+                e.setText(v)
+        if self.use_fix_btn is not None:
+            self.use_fix_btn.setEnabled(False)
+
     def _pick_source(self, key: str) -> None:
         on = self.chips[key].isChecked()
         for k, ch in self.chips.items():

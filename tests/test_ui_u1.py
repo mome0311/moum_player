@@ -227,7 +227,8 @@ def test_no_results_and_empty_library_pages(qtbot, lib, deck_db_path):
     make_deck_db(deck_db_path, [])
     win2 = build(qtbot)
     assert win2.page.page() == "empty" and win2.banner.isHidden()
-    assert not win2.page.empty.add_btn.isEnabled()                   # Add folder…: later stage
+    assert win2.page.empty.add_btn.isEnabled()                       # P2: Add folder… works
+    assert not win2.page.empty.import_btn.isEnabled() and win2.page.empty.import_btn.toolTip()
     assert win2.transport.now_title() == "Nothing playing"
 
 
@@ -236,7 +237,8 @@ def test_menu_bar_items_and_states(qtbot, lib):
     win = build(qtbot)
     names = {n: [a.text().split("\t")[0] for a in m.actions() if not a.isSeparator()]
              for n, m in win.menubar.menus.items()}
-    assert names["File"] == ["Add folder…", "Import from moum deck…", "Export library…", "Export again to MOUM_USB",
+    assert names["File"] == ["Add folder…", "Add files…", "Import iTunes library…", "Import from moum deck…",
+                             "Export library…", "Export again to MOUM_USB",
                              "Show in folder", "Settings…", "Exit"]
     assert names["Edit"] == ["Edit properties…", "Find", "Select all", "Copy", "Remove from library"]
     assert names["View"][:4] == ["Songs", "Albums", "Artists", "Playlists"] and names["View"][-1] == "Mini player"

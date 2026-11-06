@@ -117,10 +117,13 @@ class EmptyState(QWidget):
         row = QHBoxLayout()
         row.setSpacing(px(8))
         self.add_btn = PillButton("Add folder…", 44, (22, 22), "ACC", "ACC_INK", hover="bright", size=14)
+        self.add_btn.setAccessibleName("Add folder…")
+        self.add_btn.setToolTip(tr("Choose a folder of music, or drop folders and files on the window."))
         self.import_btn = PillButton("Import from moum deck", 44, (22, 22), "TILE", "INK", hover="RAISED", size=14)
+        self.import_btn.setEnabled(False)
+        self.import_btn.setToolTip(tr("Not available yet: importing from moum deck comes in a later stage of "
+                                      "moum player."))
         for b in (self.add_btn, self.import_btn):
-            b.setEnabled(False)
-            b.setToolTip(tr("Not available yet: moum player reads its library from moum deck for now."))
             row.addWidget(b)
         row.addStretch(1)
         lay.addLayout(row)

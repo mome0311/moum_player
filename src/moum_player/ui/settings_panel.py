@@ -15,11 +15,12 @@ from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QScrollArea, QVB
 
 from .. import __version__
 from . import theme
-from .i18n import tr, tr_heading
+from .i18n import tr, tr_heading, trn
+from .import_panel import LAYOUT_LABELS
 from .shell import NavRow
 from .theme import px, pxf, qc
-from .widgets import (Dot, Heading, PillButton, Segmented, Slider, Text, Tile, Toggle, _Button, _Glyph, elide,
-                      painter, text_width)
+from .widgets import (Dot, Heading, PillButton, Segmented, Slider, Text, Tile, Toggle, _Button, _Glyph, breakable,
+                      elide, painter, text_width)
 
 SECTIONS = (("general", "General"), ("library", "Library"), ("deck", "moum deck"), ("playback", "Playback"),
             ("export", "Export"), ("keys", "Shortcuts"), ("about", "About"))
@@ -53,6 +54,32 @@ def pill(text: str, primary: bool = False, h: float = 38, pad: float = 18, size:
     b = PillButton(text, h, (pad, pad), "INK" if primary else "RAISED", "PAPER" if primary else "INK",
                    hover="bright" if primary else "WELL", size=size, weight=700)
     b.setAccessibleName(text)
+    return b
+
+
+def choice_pill(name: str, options: list[tuple[str, str]], current: str, on_change, owner=None) -> PillButton:
+    """A --raised pill showing the current choice; a click opens the bar-style menu with the options
+    (✓ on the current one) - like the output device pill. For choices too long for a segmented control."""
+    from PySide6.QtCore import QPoint
+
+    from .widgets import PopupMenu, add_action
+
+    label = dict(options).get(current, options[0][1] if options else "")
+    b = pill(label)
+    b.glyph, b.glyph_size, b.gap = "", 0, 0
+    b.setAccessibleName(name)
+    b.setAccessibleDescription(f"Selected: {label}")
+    b.choice = current
+
+    def open_menu():
+        m = PopupMenu("bar", owner or b.window(), min_width=220)
+        for k, lbl in options:
+            add_action(m, lbl, lambda _c=False, k=k: on_change(k), checkable=True, checked=k == b.choice)
+        m.adjustSize()
+        m.popup_at(b.mapToGlobal(QPoint(0, b.height() + px(8))))
+        b._menu = m
+
+    b.clicked.connect(open_menu)
     return b
 
 
@@ -354,13 +381,28 @@ class SettingsPanel(QWidget):
 
     def _library(self):
         w = self.win
+        from ..library.deck_link import is_under
+
         folders = QWidget()
         fl = QVBoxLayout(folders)
         fl.setContentsMargins(0, px(4), 0, 0)
         fl.setSpacing(px(6))
+        own = w.music_folders()
+        self.folder_rows: list[_FolderRow] = []
+        for f, kind in own:
+            r = _FolderRow(f, w.pdb.writable, tr("Take this folder's songs out of the moum player library. "
+                                                 "The files are not deleted."))
+            if kind == "copy":
+                r.setToolTip(tr("Songs copied by Copy and organise."))
+            r.x.clicked.connect(lambda _c=False, f=f: w.remove_music_folder(f))
+            fl.addWidget(r)
+            self.folder_rows.append(r)
         for f in w.library_folders():
-            fl.addWidget(_FolderRow(f, False, tr(LATER_FOLDERS)))
-        n = len(w.cache.tracks)
+            if any(is_under(f, o) or is_under(o, f) or o.casefold() == f.casefold() for o, _k in own):
+                continue
+            r = _FolderRow(f, False, tr("From moum deck. Manage it in moum deck."))
+            fl.addWidget(r)
+            self.folder_rows.append(r)
         st = w.ffmpeg_status()
         ff_btns = []
         if st["where"] is None:
@@ -369,41 +411,95 @@ class SettingsPanel(QWidget):
                                      tr("Automatic installation is only available on Windows. "
                                         "Install ffmpeg from ffmpeg.org, then choose Locate….")))
         ff_btns.append(self._btn("Locate ffmpeg", "Locate…", w.locate_ffmpeg))
+        from ..library.importer import LAYOUTS
+
+        writable = w.pdb.writable
+        ro = "" if writable else tr("The moum player library was saved by a newer moum player. Changes cannot be "
+                                    "saved.")
+        def set_layout(v):
+            w.set_setting("import_layout", v)
+            self.show_section("library")
+
+        layout = choice_pill("Folder layout", [(k, LAYOUT_LABELS[k]) for k in LAYOUTS], w.settings.get("import_layout"),
+                             set_layout)
+        self.controls["Folder layout"] = layout
+        rescanning = w._rescan_job is not None
         rows = [
-            Row("Music folders", tr("moum player reads the songs moum deck knows for now. Folders of your library:"),
-                [self._btn("Add folder", "Add folder…", primary=True, reason=tr(LATER_FOLDERS))], extra=folders,
-                top=True),
+            Row("Music folders", tr("Folders you added to moum player. Removing one takes its songs out of the "
+                                    "moum player library; the files stay where they are.")
+                if own else tr("Add a folder, or drop music files on the window. Folders of your library:"),
+                [self._btn("Add folder", "Add folder…", lambda: w.add_folder(), primary=True, reason=ro)],
+                extra=folders, top=True),
+            Row("iTunes / Music library", tr("Import the songs of an iTunes or Music library export (Library.xml). "
+                                             "The XML file is only read."),
+                [self._btn("Import iTunes", "Import…", lambda: w.import_itunes(), reason=ro)]),
+            Row("Copy to", tr("Where Copy and organise puts songs: {path}", path=breakable(w.import_dest())),
+                [self._btn("Change copy folder", "Change…", w.choose_import_dest)]),
+            Row("Folder layout", tr("How copied songs are named, e.g. Artist / Album / 01 Title.flac."), [layout]),
             Row("Watch folders", tr("Add new files automatically when they appear."),
-                [self._tog("Watch folders", False, reason=tr(LATER_FOLDERS))], tip=tr(LATER_FOLDERS)),
-            Row("Rescan library", tr("Last read from moum deck {when} · {n} files.", when=w.last_read_text(),
-                                     n=f"{n:,}"),
-                [self._btn("Rescan now", "Rescan now", reason=tr(LATER_FOLDERS))]),
-            Row("File types", "", [self._file_types()]),
+                [self._tog("Watch folders", False, reason=tr(LATER))], tip=tr(LATER)),
+            Row("Rescan library", w.rescan_text(),
+                [self._btn("Rescan now", "Rescan now", lambda: w.rescan_library(),
+                           reason=tr("Rescanning…") if rescanning else ro)]),
+            Row("Garbled tags", tr("Look through the library for tags read with the wrong encoding."),
+                [self._btn("Find garbled", "Find…", lambda: w.open_fix_garbled())]),
+            Row("File types", tr("What Add folder imports. M4A needs ffmpeg."), [self._file_types()], top=True),
             Row("ffmpeg", st["text"], ff_btns, dot="ACC" if st["where"] else "WARN", tip=st.get("path") or ""),
         ]
+        self.rescan_row = rows[5]
         return "Library", tr_heading("Music folders and file types"), rows
 
+    def set_rescan_progress(self, text: str) -> None:
+        r = getattr(self, "rescan_row", None)
+        if r is not None and r.hint is not None:
+            try:
+                r.hint.setText(tr("Rescanning… {progress}", progress=text))
+            except RuntimeError:
+                pass
+
     def _file_types(self) -> QWidget:
+        """Settings › Library › File types: which types Add folder imports (OGG is not supported)."""
         box = QWidget()
         lay = QHBoxLayout(box)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(px(6))
         ff = self.win.ffmpeg_status()["where"] is not None
-        reason = tr("moum player plays these types. Choosing types comes in a later stage.")
-        for name, on in (("FLAC", True), ("MP3", True), ("M4A", ff), ("WAV", True), ("AIFF", True), ("OGG", False)):
-            c = _Chip(name, on)               # shown as they are (not faded), but not a control yet
-            c.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-            c.setCursor(Qt.CursorShape.ArrowCursor)
-            c.setToolTip(reason)
+        on_types = set(self.win.settings.get("import_types"))
+        self.type_chips: dict[str, _Chip] = {}
+        for name in ("FLAC", "MP3", "M4A", "WAV", "AIFF", "OGG"):
+            key = name.lower()
+            if key == "ogg":
+                c = _Chip(name, False)
+                c.setEnabled(False)
+                c.setToolTip(tr("OGG files cannot be played by moum player yet."))
+            else:
+                on = key in on_types and (key != "m4a" or ff)
+                c = _Chip(name, on)
+                if key == "m4a" and not ff:
+                    c.setEnabled(False)
+                    c.setToolTip(tr("Needs ffmpeg (below)."))
+                else:
+                    c.setToolTip(tr("Click to import {kind} files or not.", kind=name))
+                    c.clicked.connect(lambda _c=False, k=key: self._toggle_type(k))
+            self.controls["type:" + key] = c
+            self.type_chips[key] = c
             lay.addWidget(c)
-        box.setToolTip(reason)
         return box
+
+    def _toggle_type(self, key: str) -> None:
+        cur = list(self.win.settings.get("import_types"))
+        if key in cur:
+            cur.remove(key)
+        else:
+            cur.append(key)
+        self.win.set_import_types(cur)
+        self.show_section("library")
 
     def _deck(self):
         w, s = self.win, self.win.settings
         label, dot, path = w.deck_status()
         rows = [
-            Row(label, path, [self._btn("Locate deck DB", "Locate…", w.choose_library_file),
+            Row(label, breakable(path), [self._btn("Locate deck DB", "Locate…", w.choose_library_file),
                               self._btn("Refresh now", "Refresh now", lambda: w.load_library(force=True))], dot=dot),
             Row("Show BPM and key", tr("From moum deck analysis. Editing happens in moum deck."),
                 [self._tog("Show BPM and key", bool(s.get("show_bpm_key")),
@@ -414,9 +510,25 @@ class SettingsPanel(QWidget):
             Row("Refresh when moum deck closes", tr("Pick up new analysis and playlists automatically."),
                 [self._tog("Refresh when moum deck closes", bool(s.get("deck_auto_refresh")),
                            lambda on: w.set_setting("deck_auto_refresh", bool(on)))]),
-            Row(tr("moum player never writes to the moum deck database."), info=True),
+            self._deck_register_row(),
+            Row(tr("moum player writes nothing to the moum deck database except the folders of imported songs, "
+                   "and only while Add imported folders to moum deck is on."), info=True),
         ]
-        return "moum deck", tr_heading("Read-only link to the deck library"), rows
+        return "moum deck", tr_heading("Link to the deck library"), rows
+
+    def _deck_register_row(self) -> Row:
+        w, s = self.win, self.win.settings
+        pending = w.deck_pending()
+        hint = tr("Adds the folders of imported songs to moum deck's library sources, so moum deck scans them and "
+                  "shows the songs too.")
+        controls = []
+        if pending and s.get("deck_register"):
+            hint += " " + trn("{n} folder waits to be added (moum deck was busy or not found).",
+                              "{n} folders wait to be added (moum deck was busy or not found).", len(pending))
+            controls.append(self._btn("Retry now", "Retry now", lambda: w.retry_deck_pending(force=True)))
+        controls.append(self._tog("Add imported folders to moum deck", bool(s.get("deck_register")),
+                                  lambda on: w.set_setting("deck_register", bool(on))))
+        return Row("Add imported folders to moum deck", hint, controls)
 
     def _playback(self):
         w, s = self.win, self.win.settings

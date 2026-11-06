@@ -25,6 +25,10 @@ class Track:
     source: str = ""          # purchase source key: bandcamp / beatport / itunes / cd / other
     art_file: str = ""        # replacement cover (an image file in the player's app data)
     deck: tuple | None = field(default=None, repr=False)   # deck's own values while overridden
+    # the player's own songs (P2 import, player.db `library`): not in moum deck's database
+    own: bool = False
+    tag_album_artist: str = ""   # the file's album artist tag (own songs; deck has no such column)
+    missing: bool = False        # own song whose file the last Rescan did not find
     # derived in LibraryCache (search haystack and sort keys)
     hay: str = field(default="", repr=False)
     sk: tuple = field(default=(), repr=False)

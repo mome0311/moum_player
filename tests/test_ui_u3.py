@@ -111,8 +111,9 @@ def test_items_moum_player_cannot_do_yet_are_disabled_with_a_reason(qtbot, lib):
     assert not p.controls["Crossfade"].isEnabled()
     assert set(p.controls["Volume levelling"].disabled) == {"track", "album"}
     p.show_section("library")
-    for name in ("Add folder", "Watch folders", "Rescan now"):
-        assert not p.controls[name].isEnabled() and p.controls[name].toolTip(), name
+    assert not p.controls["Watch folders"].isEnabled() and p.controls["Watch folders"].toolTip()
+    for name in ("Add folder", "Rescan now", "Import iTunes"):               # P2: these work now
+        assert p.controls[name].isEnabled(), name
     p.show_section("about")
     for name in ("Check for updates", "Check now"):
         assert not p.controls[name].isEnabled() and "online" in p.controls[name].toolTip()

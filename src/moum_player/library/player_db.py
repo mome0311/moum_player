@@ -6,7 +6,11 @@ What it holds (none of it is in moum deck's database, and nothing here ever touc
     source, tag overrides from Edit properties (title / artist / album artist / album / genre /
     track # / year), a replacement cover, and "removed from the library";
   * replacement covers: the image files live in <app data>/artwork/<sha256>.<ext>;
-  * play state (play count, last played, resume position) and the session (key / value).
+  * play state (play count, last played, resume position) and the session (key / value);
+  * (version 2, P2 import) the player's OWN songs - imported with Add folder / files / iTunes, kept
+    where they are or copied into the music folder - with the tags read from the files (`library`),
+    the music folders added to moum player (`folders`), and the folders still to be registered as
+    moum deck library sources because deck's database was busy (`deck_pending`).
 
 Display rule: the player's value wins where it is set (not NULL); otherwise deck's value shows.
 A text override of '' means "empty on purpose"; for the numbers that is 0.
@@ -33,7 +37,7 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 SOURCES = ("bandcamp", "beatport", "itunes", "cd", "other")
 SOURCE_NAMES = {"bandcamp": "Bandcamp", "beatport": "Beatport", "itunes": "iTunes Store", "cd": "CD", "other": "Other"}
 TEXT_FIELDS = ("title", "artist", "album_artist", "album", "genre")
@@ -81,6 +85,45 @@ CREATE TABLE IF NOT EXISTS session (
     value TEXT
 );
 """,
+    # P2 import: the player's own songs, the music folders added to it, deck registrations to retry
+    2: """
+CREATE TABLE IF NOT EXISTS library (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    path_key      TEXT UNIQUE NOT NULL,
+    path          TEXT NOT NULL,
+    title         TEXT NOT NULL DEFAULT '',
+    artist        TEXT NOT NULL DEFAULT '',
+    album         TEXT NOT NULL DEFAULT '',
+    album_artist  TEXT NOT NULL DEFAULT '',
+    genre         TEXT NOT NULL DEFAULT '',
+    year          INTEGER,
+    track_number  INTEGER,
+    disc_number   INTEGER,
+    duration      REAL NOT NULL DEFAULT 0,
+    file_format   TEXT NOT NULL DEFAULT '',
+    size          INTEGER,
+    mtime         REAL,
+    origin        TEXT,
+    mode          TEXT NOT NULL DEFAULT 'link',
+    missing       INTEGER NOT NULL DEFAULT 0,
+    added_at      TEXT NOT NULL,
+    scanned_at    TEXT
+);
+CREATE TABLE IF NOT EXISTS folders (
+    path_key  TEXT PRIMARY KEY,
+    path      TEXT NOT NULL,
+    kind      TEXT NOT NULL DEFAULT 'link',
+    added_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS deck_pending (
+    path_key    TEXT PRIMARY KEY,
+    path        TEXT NOT NULL,
+    reason      TEXT NOT NULL DEFAULT '',
+    attempts    INTEGER NOT NULL DEFAULT 0,
+    last_try    TEXT,
+    created_at  TEXT NOT NULL
+);
+""",
 }
 
 
@@ -121,6 +164,38 @@ class Override:
 
     def copy(self) -> "Override":
         return Override(**{f.name: getattr(self, f.name) for f in fields(self)})
+
+
+@dataclass
+class LibRow:
+    """One song of the player's own library (table `library`): the file's own tags, as read."""
+    path: str
+    title: str = ""
+    artist: str = ""
+    album: str = ""
+    album_artist: str = ""
+    genre: str = ""
+    year: int | None = None
+    track_number: int | None = None
+    disc_number: int | None = None
+    duration: float = 0.0
+    file_format: str = ""
+    size: int | None = None
+    mtime: float | None = None
+    origin: str | None = None        # copied: the file it was copied from
+    mode: str = "link"               # link (kept where it is) | copy | itunes
+    missing: bool = False            # the last Rescan did not find the file
+    added_at: str = ""
+    scanned_at: str | None = None
+    id: int | None = None
+
+    @property
+    def key(self) -> str:
+        return path_key(self.path)
+
+
+_LIB_COLS = ("path", "title", "artist", "album", "album_artist", "genre", "year", "track_number", "disc_number",
+             "duration", "file_format", "size", "mtime", "origin", "mode", "missing", "added_at", "scanned_at")
 
 
 class PlayerDB:
@@ -231,9 +306,10 @@ class PlayerDB:
         self._close_conn()
         self.unavailable = why or "unavailable"
         self.conn = self._connect(":memory:")
-        for stmt in _MIGRATIONS[SCHEMA_VERSION].split(";"):
-            if stmt.strip():
-                self.conn.execute(stmt)
+        for v in range(1, SCHEMA_VERSION + 1):
+            for stmt in _MIGRATIONS[v].split(";"):
+                if stmt.strip():
+                    self.conn.execute(stmt)
 
     def _close_conn(self) -> None:
         if self.conn is not None:
@@ -409,6 +485,143 @@ class PlayerDB:
             return None
         row = self.conn.execute("SELECT value FROM session WHERE key=?", (key,)).fetchone()
         return row[0] if row else None
+
+    # ---- the player's own songs (version 2) ----------------------------------------------------------------
+    def _has(self, table: str) -> bool:
+        return self.conn is not None and bool(self._columns(table))
+
+    def library_rows(self) -> list[LibRow]:
+        if not self._has("library"):
+            return []
+        cols = self._columns("library")
+        want = [c for c in _LIB_COLS if c in cols]
+        out = []
+        for r in self.conn.execute(f"SELECT id, {', '.join(want)} FROM library ORDER BY id"):
+            d = dict(zip(want, r[1:]))
+            if not isinstance(d.get("path"), str) or not d["path"]:
+                continue
+            for k in ("title", "artist", "album", "album_artist", "genre", "file_format"):
+                d[k] = d.get(k) if isinstance(d.get(k), str) else ""
+            d["missing"] = bool(d.get("missing") or 0)
+            d["duration"] = float(d.get("duration") or 0.0)
+            out.append(LibRow(id=int(r[0]), **d))
+        return out
+
+    def add_library(self, rows: list[LibRow]) -> None:
+        """Insert or update (same file = same path key) the given songs in ONE transaction; their
+        `id` is filled in. Existing songs keep their id and their first added_at."""
+        self._check_writable()
+        c = self.conn
+        now = _now()
+        try:
+            c.execute("BEGIN IMMEDIATE")
+            for r in rows:
+                vals = [getattr(r, k) for k in _LIB_COLS]
+                vals[_LIB_COLS.index("missing")] = 1 if r.missing else 0
+                if not r.added_at:
+                    vals[_LIB_COLS.index("added_at")] = now
+                rid, added = c.execute(
+                    f"INSERT INTO library (path_key, {', '.join(_LIB_COLS)}) VALUES ({', '.join('?' * (len(_LIB_COLS) + 1))}) "
+                    "ON CONFLICT(path_key) DO UPDATE SET " +
+                    ", ".join(f"{k}=excluded.{k}" for k in _LIB_COLS if k not in ("added_at",)) +
+                    " RETURNING id, added_at", (r.key, *vals)).fetchone()
+                r.id, r.added_at = int(rid), added
+            c.execute("COMMIT")
+        except Exception as exc:
+            try:
+                c.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+            raise PlayerDBError(str(exc)) from exc
+
+    def remove_library(self, keys) -> list[LibRow]:
+        """Take songs (by path key) out of the player's library; returns the rows removed (Undo).
+        The files are not touched."""
+        self._check_writable()
+        keys = set(keys)
+        gone = [r for r in self.library_rows() if r.key in keys]
+        try:
+            self.conn.execute("BEGIN IMMEDIATE")
+            for r in gone:
+                self.conn.execute("DELETE FROM library WHERE id=?", (r.id,))
+            self.conn.execute("COMMIT")
+        except sqlite3.Error as exc:
+            try:
+                self.conn.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+            raise PlayerDBError(str(exc)) from exc
+        return gone
+
+    # ---- music folders ---------------------------------------------------------------------------------------
+    def folders(self) -> list[tuple[str, str]]:
+        """(path, kind) of the music folders added to moum player, oldest first. kind: link | copy."""
+        if not self._has("folders"):
+            return []
+        return [(str(p), str(k)) for p, k in self.conn.execute("SELECT path, kind FROM folders ORDER BY added_at, path")]
+
+    def add_folders(self, items: list[tuple[str, str]]) -> None:
+        self._check_writable()
+        now = _now()
+        try:
+            self.conn.execute("BEGIN IMMEDIATE")
+            for p, kind in items:
+                self.conn.execute("INSERT OR IGNORE INTO folders (path_key, path, kind, added_at) VALUES (?,?,?,?)",
+                                  (path_key(p), str(p), kind, now))
+            self.conn.execute("COMMIT")
+        except sqlite3.Error as exc:
+            try:
+                self.conn.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+            raise PlayerDBError(str(exc)) from exc
+
+    def remove_folder(self, path: str) -> None:
+        self._check_writable()
+        try:
+            self.conn.execute("DELETE FROM folders WHERE path_key=?", (path_key(path),))
+        except sqlite3.Error as exc:
+            raise PlayerDBError(str(exc)) from exc
+
+    # ---- moum deck registrations still to do (deck's database was busy) ------------------------------------
+    def deck_pending(self) -> list[str]:
+        if not self._has("deck_pending"):
+            return []
+        return [str(r[0]) for r in self.conn.execute("SELECT path FROM deck_pending ORDER BY created_at, path")]
+
+    def add_deck_pending(self, paths, reason: str) -> None:
+        if not self.writable:
+            return
+        now = _now()
+        try:
+            self.conn.execute("BEGIN IMMEDIATE")
+            for p in paths:
+                self.conn.execute(
+                    "INSERT INTO deck_pending (path_key, path, reason, attempts, last_try, created_at) "
+                    "VALUES (?,?,?,1,?,?) ON CONFLICT(path_key) DO UPDATE SET reason=excluded.reason, "
+                    "attempts=attempts+1, last_try=excluded.last_try", (path_key(p), str(p), reason, now, now))
+            self.conn.execute("COMMIT")
+        except sqlite3.Error:
+            try:
+                self.conn.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+            logger.debug("add_deck_pending failed", exc_info=True)
+
+    def clear_deck_pending(self, paths) -> None:
+        if not self.writable:
+            return
+        try:
+            self.conn.execute("BEGIN IMMEDIATE")
+            for p in paths:
+                self.conn.execute("DELETE FROM deck_pending WHERE path_key=?", (path_key(p),))
+            self.conn.execute("COMMIT")
+        except sqlite3.Error:
+            try:
+                self.conn.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+            logger.debug("clear_deck_pending failed", exc_info=True)
 
 
 class _Damaged(Exception):

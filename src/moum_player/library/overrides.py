@@ -29,7 +29,8 @@ def restore(t: Track) -> None:
         for a, v in zip(_DECK_ATTRS, t.deck):
             setattr(t, a, v)
         t.deck = None
-    t.album_artist = t.source = t.art_file = ""
+    t.source = t.art_file = ""
+    t.album_artist = t.tag_album_artist
 
 
 def apply_one(t: Track, o: Override | None, art_files: dict[int, str] | None = None) -> None:
@@ -46,7 +47,7 @@ def apply_one(t: Track, o: Override | None, art_files: dict[int, str] | None = N
             if a in ("track_number", "year"):
                 v = v or None                      # 0 = emptied on purpose
             setattr(t, a, v)
-    t.album_artist = o.album_artist or ""
+    t.album_artist = o.album_artist or t.tag_album_artist
     t.source = o.source or ""
     if o.artwork_id is not None and art_files:
         t.art_file = art_files.get(o.artwork_id, "")
@@ -58,7 +59,7 @@ def apply(tracks: list[Track], overrides: dict[str, Override],
     something to look up (a library without player data costs nothing)."""
     if not overrides:
         for t in tracks:
-            if t.deck is not None or t.source or t.album_artist or t.art_file:
+            if t.deck is not None or t.source or t.album_artist != t.tag_album_artist or t.art_file:
                 restore(t)
         return list(tracks), []
     visible, removed = [], []
@@ -80,7 +81,8 @@ def override_for(t: Track, current: Override | None, form: dict) -> Override:
         if f == "source":
             o.source = v or None
         elif f == "album_artist":
-            o.album_artist = v if v else None      # empty = "same as the artist" (not set)
+            # empty = "same as the artist" (not set); the file's own album artist is not an override either
+            o.album_artist = v if v and v != t.tag_album_artist else None
         elif f in ("track_no", "year"):
             d = deck["track_number" if f == "track_no" else "year"]
             v = v or None

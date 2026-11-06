@@ -38,6 +38,16 @@ DEFAULTS: dict = {
     "mini_pos": None,          # [x, y] of the mini player
     "mini_pin": True,          # mini player: keep on top
     "settings_section": "general",
+    # P2: import
+    "import_mode": "link",     # link = keep files where they are | copy = copy and organise into import_dest
+    "import_dest": "",         # "" = ~/Music/moum player (paths.default_music_dir)
+    "import_layout": "artist_album_track",   # library/importer.py LAYOUTS
+    "import_duplicates": "skip",  # skip | import
+    "import_fix_garbled": True,   # store the suggested repair of garbled tags (player.db only)
+    "import_types": ["flac", "mp3", "m4a", "wav", "aiff"],   # Settings › Library › File types
+    "deck_register": True,     # moum deck › Add imported folders to moum deck (DECK_CHANGES_PROPOSAL D6)
+    "last_rescan": "",         # ISO time of the last Rescan library
+    "last_import_dir": "",     # where Add folder… / Add files… opened last time
 }
 
 
@@ -48,7 +58,8 @@ class Settings:
         self.load()
 
     def load(self) -> None:
-        self.data = {k: (dict(v) if isinstance(v, dict) else v) for k, v in DEFAULTS.items()}
+        self.data = {k: (dict(v) if isinstance(v, dict) else list(v) if isinstance(v, list) else v)
+                     for k, v in DEFAULTS.items()}
         try:
             raw = json.loads(self.path.read_text(encoding="utf-8"))
         except FileNotFoundError:
@@ -79,6 +90,15 @@ class Settings:
         mp = self.data["mini_pos"]
         if mp is not None and not (isinstance(mp, list) and len(mp) == 2 and all(isinstance(v, int) for v in mp)):
             self.data["mini_pos"] = None
+        if self.data["import_mode"] not in ("link", "copy"):
+            self.data["import_mode"] = "link"
+        if self.data["import_duplicates"] not in ("skip", "import"):
+            self.data["import_duplicates"] = "skip"
+        from .library.importer import LAYOUTS, TYPES
+
+        if self.data["import_layout"] not in LAYOUTS:
+            self.data["import_layout"] = DEFAULTS["import_layout"]
+        self.data["import_types"] = [t for t in TYPES if t in (self.data["import_types"] or [])]
         dev = self.data["output_device"]
         if dev is not None and not (isinstance(dev, dict) and isinstance(dev.get("name"), str)):
             self.data["output_device"] = None

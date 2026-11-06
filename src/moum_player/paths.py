@@ -40,3 +40,11 @@ def default_deck_db_path() -> Path:
 
 def settings_path() -> Path:
     return app_data_dir() / "settings.json"
+
+
+def default_music_dir() -> Path:
+    """Where "Copy and organise" puts imported songs unless Settings › Library says otherwise:
+    ~/Music/moum player. `MOUM_PLAYER_MUSIC_DIR` overrides it (tests always set it). Not created
+    here - only when something is copied into it."""
+    override = os.environ.get("MOUM_PLAYER_MUSIC_DIR")
+    return Path(override) if override else Path.home() / "Music" / "moum player"

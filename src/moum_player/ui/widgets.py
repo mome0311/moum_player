@@ -22,6 +22,12 @@ def painter(w: QWidget) -> QPainter:
     return p
 
 
+def breakable(path: str) -> str:
+    """A path for a word-wrapped label: a zero-width space after each separator, so a long path wraps
+    (instead of making the label - and its row - as wide as the whole path)."""
+    return str(path).replace("\\", "\\​").replace("/", "/​")
+
+
 def elide(text: str, font, width: float) -> str:
     return QFontMetricsF(font).elidedText(text, Qt.TextElideMode.ElideRight, max(0.0, width))
 
@@ -1273,6 +1279,46 @@ def field(text: str = "") -> QLineEdit:
     e.setMinimumWidth(0)
     e.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
     return e
+
+
+class DropHint(QWidget):
+    """Shown while music is dragged over the window (P2 import): the overlay's veil, a 2 px --acc
+    frame inset 16 (radius 24, like the tiles) and a --paper pill "Drop to import" in the middle.
+    Transparent for the mouse, so the window keeps receiving the drag."""
+
+    def __init__(self, parent: QWidget):
+        super().__init__(parent)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.setAccessibleName("Drop to import")
+
+    def paintEvent(self, e):
+        from .i18n import tr
+
+        p = painter(self)
+        p.fillRect(self.rect(), QColor(20, 19, 18, int(0.22 * 255)))
+        w = pxf(2)
+        r = QRectF(self.rect()).adjusted(pxf(16) + w / 2, pxf(16) + w / 2, -pxf(16) - w / 2, -pxf(16) - w / 2)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(qc("ACC"), w))
+        p.drawRoundedRect(r, pxf(24), pxf(24))
+        f1, f2 = theme.font(18, 800), theme.font(13, 500)
+        t1 = "Drop to import"
+        t2 = tr("Folders, music files or an iTunes library XML.")
+        wdt = max(text_width(t1, f1), text_width(t2, f2)) + pxf(56)
+        h = QFontMetricsF(f1).height() + QFontMetricsF(f2).height() + pxf(36)
+        box = QRectF((self.width() - wdt) / 2, (self.height() - h) / 2, wdt, h)
+        paint_shadow(p, box, pxf(28), (pxf(12), pxf(32), (30, 20, 10, 0.25)))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(qc("PAPER"))
+        p.drawRoundedRect(box, pxf(28), pxf(28))
+        p.setFont(f1)
+        p.setPen(qc("INK"))
+        y = box.y() + pxf(18)
+        h1 = QFontMetricsF(f1).height()
+        p.drawText(QRectF(box.x(), y, box.width(), h1), int(Qt.AlignmentFlag.AlignCenter), t1)
+        p.setFont(f2)
+        p.setPen(qc("MUTE"))
+        p.drawText(QRectF(box.x(), y + h1, box.width(), QFontMetricsF(f2).height()), int(Qt.AlignmentFlag.AlignCenter), t2)
 
 
 class Overlay(QWidget):
