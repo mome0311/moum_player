@@ -590,6 +590,7 @@ JA = {
     "Writing file {i} of {n}…": "{i} / {n}ファイル目を書き込み中…",
     "{i} of {n}": "{i} / {n}", "Stopping…": "中止しています…", "Undo": "元に戻す",
     "Find duplicates": "重複を探す", "Looking for the same songs…": "同じ曲を探しています…",
+    "Looking at the files…": "ファイルを確認しています…",
     "Checking the files…": "ファイルを確認しています…",
     "The duplicates could not be removed: {detail}": "重複を外せませんでした: {detail}",
     "Stopped. Nothing was hidden or moved.": "中止しました。何も隠したり移動したりしていません。",
@@ -1668,7 +1669,6 @@ JA.update({
 })
 
 JA.update({
-    "Checking whether moum deck is open…": "moum deck が開いているか確かめています…",
     "{n} moum deck song is not moved while moum deck is open. Close moum deck, then run this again.":
         "moum deck の{n}曲は、moum deck が開いているため移動しません。moum deck を閉じてから実行してください。",
     "Move the single remixes already in the library folder into the Artist/Remix folders. You see the list first; "

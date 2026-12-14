@@ -116,7 +116,7 @@ def make_world(qtbot, tmp_path, deck_db_path, outside=False, deck4=True) -> Worl
 
 
 def organise(qtbot, w):
-    p = w.win.open_organise()
+    p = _preview(w.win)
     if p is None:                                                                # the look at moum deck ran off the UI thread
         qtbot.waitUntil(lambda: w.win.overlay is not None, timeout=15000)
         p = w.win.overlay.panel
@@ -144,7 +144,7 @@ def notation(p) -> str:
 # ---- the preview ------------------------------------------------------------------------------------------------------
 def test_organise_now_includes_deck_songs_inside_the_library_folder_only(qtbot, tmp_path, deck_db_path):
     w = make_world(qtbot, tmp_path, deck_db_path, outside=True)
-    p = w.win.open_organise()
+    p = _preview(w.win)
     moves = {Path(m.src).name: m for m in p.plan.moves}
     assert set(moves) == {"a.flac", "b.flac"}                                  # c is outside the folder: left alone
     assert moves["a.flac"].deck is True and moves["b.flac"].deck is False
@@ -160,7 +160,7 @@ def test_organise_now_includes_deck_songs_inside_the_library_folder_only(qtbot, 
 def test_the_preview_in_japanese(qtbot, tmp_path, deck_db_path):
     w = make_world(qtbot, tmp_path, deck_db_path)
     w.win.set_language("ja")
-    p = w.win.open_organise()
+    p = _preview(w.win)
     assert "うち1曲は moum deck の曲です。移動後に、moum deck も自動で更新します。" in p.deck_note.text()
     from test_japanese_ui import latin_words, shown_texts
 
@@ -561,7 +561,7 @@ def test_a_move_or_undo_during_the_write_keeps_its_record(qtbot, tmp_path):
 def test_toggle_off_preview_says_so(qtbot, tmp_path, deck_db_path):
     w = make_world(qtbot, tmp_path, deck_db_path)
     w.win.set_setting("deck_auto_relink", False)
-    p = w.win.open_organise()
+    p = _preview(w.win)
     assert "Automatic updating of moum deck is off" in p.deck_note.text()
     w.win.close()
 
@@ -629,7 +629,7 @@ def test_organise_holds_deck_songs_back_while_deck_is_open(qtbot, tmp_path, deck
     before = sha(deck_db_path)
     q = _hold(deck_db_path)
     try:
-        p = w.win.open_organise()
+        p = _preview(w.win)
         assert [Path(m.src).name for m in p.plan.moves] == ["b.flac"]                # the player's own song still moves
         assert [Path(x).name for x in p.plan.skipped["deck"]] == ["a.flac"]
         assert "moum deck song is not moved while moum deck is open. Close moum deck, then run this again." in p.deck_note.text()
@@ -647,7 +647,7 @@ def test_the_held_back_preview_in_japanese(qtbot, tmp_path, deck_db_path):
     w.win.set_language("ja")
     q = _hold(deck_db_path)
     try:
-        p = w.win.open_organise()
+        p = _preview(w.win)
         assert "moum deck を閉じてから実行してください。" in p.deck_note.text()
         assert not i18n.missing(), i18n.missing()
     finally:
@@ -661,7 +661,7 @@ def test_only_deck_songs_and_deck_open_says_close_deck_first(qtbot, tmp_path, de
     w.win._own_changed()
     q = _hold(deck_db_path)
     try:
-        assert w.win.open_organise() is None
+        assert _preview(w.win) is None
         assert w.win.toast.message == "Close moum deck, then run this again."
     finally:
         q.unlock()
@@ -689,7 +689,7 @@ def test_tidy_holds_deck_songs_back_while_deck_is_open(qtbot, tmp_path, deck_db_
 
 def test_a_deck_that_opens_after_the_preview_holds_the_move_back(qtbot, tmp_path, deck_db_path):
     w = make_world(qtbot, tmp_path, deck_db_path)
-    p = w.win.open_organise()
+    p = _preview(w.win)
     assert p.plan.deck_moves == 1                                                   # closed at preview time
     q = _hold(deck_db_path)                                                         # ... deck opens, then Move
     try:
@@ -725,15 +725,11 @@ def test_unknown_deck_state_holds_deck_songs_back_unless_proven_closed(qtbot, tm
     w = make_world(qtbot, tmp_path, deck_db_path, deck4=False)                     # no lock file, no R3 columns: unknown
     assert R.quick_state(deck_db_path) is None
     monkeypatch.setattr(deck_sync, "_process_state", lambda: True)               # the process look sees moum deck
-    assert w.win.open_organise() is None                                           # the look runs off the UI thread
-    qtbot.waitUntil(lambda: w.win.overlay is not None, timeout=15000)
-    p = w.win.overlay.panel
+    p = _preview(w.win)                                                         # the look runs off the UI thread
     assert [Path(m.src).name for m in p.plan.moves] == ["b.flac"] and len(p.plan.skipped["deck"]) == 1
     w.win.close_overlay()
     monkeypatch.setattr(deck_sync, "_process_state", lambda: False)              # proven closed: deck songs move
-    assert w.win.open_organise() is None
-    qtbot.waitUntil(lambda: w.win.overlay is not None, timeout=15000)
-    assert w.win.overlay.panel.plan.deck_moves == 1
+    assert _preview(w.win).plan.deck_moves == 1
     w.win.close()
 
 
@@ -830,8 +826,8 @@ def test_a_failed_process_look_is_not_proof_of_closed(qtbot, tmp_path, deck_db_p
     monkeypatch.setattr(deck_sync, "_process_state", lambda: None)                  # no PowerShell, a timeout ...
     assert deck_sync.deck_running_strict(deck_db_path.parent) is None
     assert deck_sync.deck_running(deck_db_path.parent) is False                     # the older, lenient look is unchanged
-    assert w.win.open_organise() is None
-    qtbot.waitUntil(lambda: w.win.overlay is not None, timeout=15000)
+    p = _preview(w.win)
+    assert len(p.plan.skipped["deck"]) == 1 and p.plan.deck_moves == 0
     assert len(w.win.overlay.panel.plan.skipped["deck"]) == 1 and w.win.overlay.panel.plan.deck_moves == 0
     w.win.close()
 
@@ -850,7 +846,7 @@ def test_only_deck_songs_and_deck_opens_before_move_says_close_deck_first(qtbot,
     w = make_world(qtbot, tmp_path, deck_db_path)
     w.win.pdb.remove_library([path_key(str(w.b))])
     w.win._own_changed()
-    p = w.win.open_organise()
+    p = _preview(w.win)
     assert p.plan.deck_moves == 1
     q = _hold(deck_db_path)
     try:
@@ -864,9 +860,10 @@ def test_only_deck_songs_and_deck_opens_before_move_says_close_deck_first(qtbot,
 
 def test_the_organise_look_is_not_started_twice(qtbot, tmp_path, deck_db_path):
     w = make_world(qtbot, tmp_path, deck_db_path, deck4=False)
-    assert w.win.open_organise() is None
-    assert w.win.open_organise() is None                                            # a second click while it looks
-    qtbot.waitUntil(lambda: w.win.overlay is not None, timeout=15000)
+    assert w.win.open_organise() is not None
+    assert w.win.open_organise() is None                                       # a second click while it looks
+    w.win.wait_jobs()
+    assert hasattr(w.win.overlay.panel, "move_btn")
     settle(qtbot, w.win)
     w.win.close()
 
@@ -875,8 +872,16 @@ def test_the_held_note_has_a_singular_form(qtbot, tmp_path, deck_db_path):
     w = make_world(qtbot, tmp_path, deck_db_path)
     q = _hold(deck_db_path)
     try:
-        p = w.win.open_organise()
+        p = _preview(w.win)
         assert p.deck_note.text().startswith("1 moum deck song is not moved")
     finally:
         q.unlock()
     w.win.close()
+
+
+def _preview(win):
+    """Edit › Organise files…: the plan is made on a worker thread; the preview panel (None when nothing opened)."""
+    win.open_organise()
+    win.wait_jobs()
+    ov = win.overlay
+    return ov.panel if ov is not None and hasattr(ov.panel, "move_btn") else None

@@ -233,15 +233,6 @@ def _nothing_to_move(win, p: organise.Plan, text: str) -> None:
         win.show_toast(text, 5000, dot="ACC")
 
 
-def _plan(win, hold_deck: bool = False) -> organise.Plan:
-    songs, deck_paths = _songs(win)
-    cur = win.engine.queue.current
-    playing = cur.path if cur is not None else ""
-    layout = win.settings.get("import_layout")
-    return organise.plan(songs, win.import_dest(), layout, deck_paths, playing, remix_dir=single_remix.remix_dir(win.settings),
-                         hold_deck=hold_deck)
-
-
 def open_tidy_remixes(win):
     """Settings › Library › Tidy single remixes…: the plan is made on a worker thread (Cancel); the preview
     (from -> to, counts, what is left alone and why) opens when it is done. Nothing moves until Move."""
@@ -302,30 +293,38 @@ def _plan_from(snap: dict, root: str, cancel, hold_deck: bool = False) -> organi
 
 
 def open_organise(win):
-    from .bg_job import refuse_if_busy
+    """Edit › Organise files…: the plan (a look at every file, slow on a NAS) and the look whether moum deck is
+    open run on a worker thread behind a progress panel with Cancel (review A9); the preview opens when they
+    are done. Nothing moves until Move. Returns the job (None when another task is running)."""
+    from .bg_job import refuse_if_busy, run_in_overlay
 
     if refuse_if_busy(win):
         return None
-    p = _plan(win)
-    if p.deck_moves:                                  # moum deck's songs only move while moum deck is closed
-        db = win.deck_db_path()
-        st = R.quick_state(db)
-        if st is None:                                # cannot be told quickly: the (slow) look runs off the UI thread
-            if getattr(win, "_organise_look", False):
-                return None                           # a look is already running: no second one
-            win._organise_look = True
-            win.show_toast(tr("Checking whether moum deck is open…"), 4000, dot="ACC")
+    songs, deck = _songs(win)
+    cur = win.engine.queue.current
+    playing = cur.path if cur is not None else ""
+    root, layout = win.import_dest(), win.settings.get("import_layout")
+    rd = single_remix.remix_dir(win.settings)
+    db = win.deck_db_path()
 
-            def done(r):
-                win._organise_look = False
-                if getattr(win, "_closing", False) or win.overlay is not None:
-                    return                            # the window moved on meanwhile: do not replace what is open
-                _show_organise(win, _plan(win, hold_deck=True if isinstance(r, Exception) else bool(r)))
-            win.run_job(lambda _progress, _cancelled: _deck_blocked(db), done)
-            return None
-        if st:
-            p = _plan(win, hold_deck=True)
-    return _show_organise(win, p)
+    def work(step, cancelled):
+        step(0, 1)
+        p = organise.plan(songs, root, layout, deck, playing, remix_dir=rd, cancel=cancelled)
+        if p.deck_moves and not cancelled() and _deck_blocked(db):   # moum deck's songs only move while it is closed
+            p = organise.plan(songs, root, layout, deck, playing, remix_dir=rd, cancel=cancelled, hold_deck=True)
+        step(1, 1)
+        return None if cancelled() else p
+
+    def done(p, cancelled):
+        if isinstance(p, Exception):
+            win.show_toast(tr("The songs could not be checked: {detail}", detail=str(p)))
+            return
+        if cancelled or p is None:
+            win.show_toast(tr("Stopped."), 3000, dot="ACC")
+            return
+        _show_organise(win, p)
+
+    return run_in_overlay(win, tr("Organise files"), tr("Looking at the files…"), work, done)
 
 
 def _show_organise(win, p: organise.Plan):
