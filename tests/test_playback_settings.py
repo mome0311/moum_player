@@ -6,6 +6,7 @@ from PySide6.QtWidgets import QApplication
 from moum_player.audio import levelling as lv
 from moum_player.audio.devices import DeviceInfo
 from moum_player.settings import Settings
+from moum_player.audio import devices
 from moum_player.ui import i18n, main_window
 from test_ui_u3 import build, lib, panel  # noqa: F401 - the fixtures and helpers of the Settings tests
 
@@ -18,7 +19,7 @@ def open_playback(win):
 
 @pytest.fixture
 def windows(monkeypatch):
-    monkeypatch.setattr(main_window, "exclusive_available", lambda: True)
+    monkeypatch.setattr(devices, "exclusive_available", lambda: True)
 
 
 def test_exclusive_toggle_saves_and_reopens_the_engine(qtbot, lib, windows):
@@ -72,7 +73,7 @@ def test_exclusive_fallback_toast_is_japanese(qtbot, lib, windows):
 
 
 def test_exclusive_is_disabled_with_a_reason_off_windows(qtbot, lib, monkeypatch):
-    monkeypatch.setattr(main_window, "exclusive_available", lambda: False)
+    monkeypatch.setattr(devices, "exclusive_available", lambda: False)
     win = build(qtbot)
     p = open_playback(win)
     t = p.controls["Exclusive mode"]

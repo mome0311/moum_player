@@ -239,10 +239,10 @@ def test_periodic_refresh_reads_deck_on_a_worker_thread(qtbot, deck, monkeypatch
     when it is done. A forced reload meanwhile wins over it."""
     import threading
 
-    from moum_player.ui import main_window
+    from moum_player.ui.mainwin import library_load
 
     threads = []
-    real = main_window.read_library
+    real = library_load.read_library
 
     def spy(*a, **k):
         threads.append(threading.current_thread())
@@ -251,7 +251,7 @@ def test_periodic_refresh_reads_deck_on_a_worker_thread(qtbot, deck, monkeypatch
     win = build(qtbot)
     win.settings.set("deck_auto_refresh", True)
     n = win.songs_pane.tmodel.rowCount()
-    monkeypatch.setattr(main_window, "read_library", spy)
+    monkeypatch.setattr(library_load, "read_library", spy)
     c = sqlite3.connect(deck)
     c.execute("INSERT INTO tracks (rel_path, title, artist, album, added_at) VALUES ('C:/n.wav','Brand New','Z','Z','2026-02-01')")
     c.commit()
@@ -272,15 +272,15 @@ def test_periodic_refresh_reads_deck_on_a_worker_thread(qtbot, deck, monkeypatch
 
 
 def _count_reads(monkeypatch):
-    from moum_player.ui import main_window
+    from moum_player.ui.mainwin import library_load
     calls = []
-    real = main_window.read_library
+    real = library_load.read_library
 
     def spy(p):
         calls.append(p)
         return real(p)
 
-    monkeypatch.setattr(main_window, "read_library", spy)
+    monkeypatch.setattr(library_load, "read_library", spy)
     return calls
 
 
@@ -329,19 +329,19 @@ def test_reload_poll_does_not_wait_on_locked_db(qtbot, deck, monkeypatch):
 
 def test_failed_reload_after_change_is_retried(qtbot, deck, monkeypatch):
     from moum_player.library.models import LOCKED, LibraryData
-    from moum_player.ui import main_window
+    from moum_player.ui.mainwin import library_load
     win = build(qtbot)
     n = win.songs_pane.tmodel.rowCount()
     c = sqlite3.connect(deck)
     c.execute("INSERT INTO tracks (rel_path, title, added_at) VALUES ('C:/r.wav','R','2026-02-01')")
     c.commit()
     c.close()
-    real = main_window.read_library
-    monkeypatch.setattr(main_window, "read_library", lambda p: LibraryData(db_path=str(p), status=LOCKED))
+    real = library_load.read_library
+    monkeypatch.setattr(library_load, "read_library", lambda p: LibraryData(db_path=str(p), status=LOCKED))
     win.load_library()                                       # change seen, but the read fails
     assert win.songs_pane.tmodel.rowCount() == n and "using its database" in win.banner.text()
     assert not win._deck_watch.armed                         # the file is not held while unreadable
-    monkeypatch.setattr(main_window, "read_library", real)
+    monkeypatch.setattr(library_load, "read_library", real)
     win.load_library()                                       # retried although nothing new was committed
     assert win.songs_pane.tmodel.rowCount() == n + 1 and win.banner.isHidden()
 

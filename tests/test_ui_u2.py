@@ -7,7 +7,7 @@ import shutil
 
 import pytest
 from PySide6.QtCore import QPoint, Qt
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QFileDialog
 
 from conftest import register_cjk_fonts
 from moum_player.audio.engine import PLAYING, STOPPED, PlayerEngine
@@ -634,7 +634,7 @@ def test_banner_buttons_locate_and_retry(qtbot, deck_db_path, monkeypatch, tmp_p
     win = build(qtbot)
     assert win.banner.button.text() == "Locate…" and "not found" in win.sidebar.db.label
     make_deck_db(tmp_path / "elsewhere.db", random_tracks(5))
-    monkeypatch.setattr(main_window.QFileDialog, "getOpenFileName",
+    monkeypatch.setattr(QFileDialog, "getOpenFileName",
                         staticmethod(lambda *a, **k: (str(tmp_path / "elsewhere.db"), "")))
     win.banner.button.click()
     assert win.banner.isHidden() and len(win.cache.tracks) == 5 and win.sidebar.db.label == "deck DB · connected"

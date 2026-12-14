@@ -43,6 +43,9 @@ def test_menu_and_context_entries(qtbot, lib):
 
 def test_run_with_backup_converts_records_deck_moves_and_keeps_deck_db(qtbot, lib, tmp_path):
     win = build(qtbot)
+    # Convert itself leaves moum deck's database alone; the automatic re-pointing that follows it (tested in
+    # test_deck_auto_relink) would race the byte comparison below, so it is off here.
+    win.settings.set("deck_auto_relink", False)
     ts = _songs(win, 3)
     olds = [t.path for t in ts]
     w = win.open_convert(ts)
