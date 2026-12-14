@@ -255,3 +255,17 @@ def test_find_missing_files_skips_the_recycle_bin(tmp_path):
     (tmp_path / "Music" / "song.flac").write_bytes(b"x" * 10)
     found = list(relink._audio_files(str(tmp_path)))
     assert [p.replace("\\", "/").split("/")[-1] for p in found] == ["song.flac"]
+
+
+# ---- A19: the export panel stays busy until the worker's result has been handled --------------------------------
+
+def test_export_panel_is_busy_until_its_result_arrives(qtbot):
+    from moum_player.ui.export_panel import ExportPanel
+    p = ExportPanel.__new__(ExportPanel)
+    t = threading.Thread(target=lambda: None)
+    t.start()
+    t.join()
+    p._thread = t                                       # ended, result still queued
+    assert ExportPanel.busy(p) and ExportPanel.wait(p, 0.1)
+    p._thread = None                                    # _on_finished has run
+    assert not ExportPanel.busy(p)

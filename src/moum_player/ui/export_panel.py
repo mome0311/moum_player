@@ -1539,7 +1539,9 @@ class ExportPanel(QWidget):
 
     # ---- running the export -----------------------------------------------------------------------------------
     def busy(self) -> bool:
-        return self._thread is not None and self._thread.is_alive()
+        """Running - and also when the worker has ended but its result has not reached _on_finished yet: closing
+        then would skip deck's reload, forgetting the settled moves and remembering the run (review A19)."""
+        return self._thread is not None
 
     def cancel(self) -> None:
         """Esc / clicking outside while running: stop (the drive's library is still written for what was
@@ -1557,7 +1559,7 @@ class ExportPanel(QWidget):
         t = self._thread
         if t is not None:
             t.join(timeout)
-        return not self.busy()
+        return t is None or not t.is_alive()
 
     def start(self) -> None:
         ok, _why = self.can_export()
