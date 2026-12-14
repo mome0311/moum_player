@@ -20,6 +20,7 @@ from pathlib import Path
 
 from . import transcode as T
 from .player_db import PlayerDBError, path_key
+from .fs_util import free_name, is_inside
 
 logger = logging.getLogger(__name__)
 
@@ -108,11 +109,6 @@ def _norm(p: str) -> str:
     return os.path.normcase(os.path.normpath(os.path.abspath(p)))
 
 
-def _inside(path: str, root: str) -> bool:
-    p, r = _norm(path), _norm(root)
-    return p == r or p.startswith(r.rstrip("\\/") + os.sep)
-
-
 def library_roots(*groups) -> list[str]:
     """The library folders (the import folder, folders added to the player, folders moum deck scans), without
     duplicates and empties."""
@@ -134,9 +130,9 @@ def backup_problem(backup_dir: str, roots: list[str]) -> str:
     if not os.path.isabs(backup_dir):
         return "The backup folder must be a full path."
     for r in roots:
-        if _inside(backup_dir, r):
+        if is_inside(backup_dir, r, include_root=True):
             return "The backup folder is inside the library. Choose a folder outside it."
-        if _inside(r, backup_dir):
+        if is_inside(r, backup_dir, include_root=True):
             return "The backup folder contains the library. Choose a folder outside it."
     return ""
 
@@ -146,7 +142,7 @@ def backup_target(src: str, backup_dir: str, roots: list[str]) -> str:
     keeps its whole path (without the drive) so that two such songs never meet."""
     best = ""
     for r in roots:
-        if _inside(src, r) and len(_norm(r)) > len(_norm(best) if best else ""):
+        if is_inside(src, r, include_root=True) and len(_norm(r)) > len(_norm(best) if best else ""):
             best = r
     if best:
         rel = os.path.relpath(_norm_keep_case(src), _norm_keep_case(best))
@@ -158,16 +154,6 @@ def backup_target(src: str, backup_dir: str, roots: list[str]) -> str:
 
 def _norm_keep_case(p: str) -> str:
     return os.path.normpath(os.path.abspath(p))
-
-
-def _unique(path: str) -> str:
-    if not os.path.exists(path):
-        return path
-    stem, ext = os.path.splitext(path)
-    n = 2
-    while os.path.exists(f"{stem} ({n}){ext}"):
-        n += 1
-    return f"{stem} ({n}){ext}"
 
 
 # ---- running (worker thread) ---------------------------------------------------------------------------------
@@ -244,7 +230,7 @@ def run(items: list[Item], fmt: str, quality: dict | None, backup_dir: str | Non
 def _put_original_away(res: Result, backup_dir, roots, recycle_fn) -> str:
     src = res.item.src
     if backup_dir is not None:
-        target = _unique(backup_target(src, backup_dir, roots))
+        target = free_name(backup_target(src, backup_dir, roots))
         try:
             os.makedirs(os.path.dirname(target), exist_ok=True)
             shutil.move(src, target)

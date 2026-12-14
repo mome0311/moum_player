@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from moum_player import paths
-from moum_player.library import deck_reader
+from moum_player.library import db_ro, deck_reader
 from moum_player.library.models import ERROR, LOCKED, MISSING, OK
 from synth import make_deck_db, random_tracks
 
@@ -133,7 +133,7 @@ def test_connection_is_read_only_and_only_selects(deck_db_path, monkeypatch):
 
 def test_ro_connection_rejects_writes(deck_db_path):
     make_deck_db(deck_db_path, random_tracks(2))
-    c = sqlite3.connect(deck_reader._ro_uri(deck_db_path), uri=True)
+    c = sqlite3.connect(db_ro.ro_uri(deck_db_path), uri=True)
     with pytest.raises(sqlite3.OperationalError):
         c.execute("DELETE FROM tracks")
     c.close()

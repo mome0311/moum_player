@@ -13,6 +13,8 @@ from __future__ import annotations
 import logging
 import math
 import sqlite3
+
+from .db_ro import connect_ro
 from pathlib import Path
 from typing import Callable
 
@@ -60,8 +62,7 @@ def read_deck_gain_db(db_path: str | Path, rel_path: str) -> float | None:
         return None
     conn = None
     try:
-        conn = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=1.0)
-        conn.execute("PRAGMA query_only=ON")
+        conn = connect_ro(path, timeout=1.0)
         cols = {r[1] for r in conn.execute("PRAGMA table_info(tracks)")}
         if "auto_gain_db" in cols:
             row = _row(conn, "auto_gain_db", rel_path, path)

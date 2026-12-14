@@ -25,6 +25,7 @@ from .online_lookup import OfflineError
 from .player_db import LibRow, path_key
 from .tag_writer import is_various
 from .tags import FileTags, read_file_tags
+from .fs_util import free_name
 
 log = logging.getLogger(__name__)
 
@@ -154,16 +155,6 @@ def _file_tags(tags: dict, seconds: float, ext: str) -> FileTags:
                     album_artist=tags.get("album_artist", ""), genre=tags.get("genre", ""), year=tags.get("year"),
                     track_number=tags.get("track_no"), disc_number=tags.get("disc_no"), label=tags.get("label", ""),
                     catalog_no=tags.get("catalog_no", ""), duration=seconds, file_format=ext.lstrip("."))
-
-
-def free_name(target: str, taken: set[str]) -> str:
-    """`target`, or "name (2).ext", "name (3).ext" ... - the first name that is neither a file nor already used."""
-    base, ext = os.path.splitext(target)
-    cand, n = target, 1
-    while os.path.exists(cand) or path_key(cand) in taken:
-        n += 1
-        cand = f"{base} ({n}){ext}"
-    return cand
 
 
 def _cleanup(dst: str, root: str) -> None:

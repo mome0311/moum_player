@@ -41,6 +41,7 @@ from pathlib import Path
 from typing import Callable
 
 from .export_common import ExportTrack, info_line
+from .db_ro import connect_ro
 
 WRITABLE = ("title", "artist", "album", "genre", "year", "track_number", "added_at")
 R3_COLUMNS = ("album_artist", "label", "catalog_no")      # moum deck 4+: written when the columns exist
@@ -137,7 +138,7 @@ def plan(db_path: str | Path, tracks: list[ExportTrack], with_comment: bool = Fa
     deck_tracks = [t for t in tracks if t.deck_id is not None]
     out.not_in_deck = len(tracks) - len(deck_tracks)
     try:
-        conn = sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True, timeout=2.0)
+        conn = connect_ro(db, timeout=2.0)
     except sqlite3.Error as exc:
         out.error = str(exc)
         return out
@@ -282,17 +283,7 @@ def deck_running(app_data: str | Path | None = None) -> bool:
     """moum deck is running. moum deck 4+: `<app data>/moum_deck.lock` (see `deck_data_dir`; `app_data`
     names that folder, tests). With no lock file (an older deck): a moum deck process is looked for (best
     effort: the packaged app's exe, or Python running moum_deck). False when it cannot be told."""
-    lock = (Path(app_data) if app_data is not None else deck_data_dir()) / LOCK_NAME
-    if lock.is_file():
-        st = _lock_state(lock)
-        if st is not None:
-            return st
-    return _process_running()
-
-
-def _process_running() -> bool:
-    """A moum deck process is running (False when that cannot be told - see `_process_state` for the difference)."""
-    return _process_state() is True
+    return deck_running_strict(app_data) is True
 
 
 def deck_running_strict(app_data: str | Path | None = None) -> bool | None:

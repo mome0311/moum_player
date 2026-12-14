@@ -28,7 +28,7 @@ def _hold(path: Path):
 
 
 def test_lock_held_by_another_lockfile_means_running(tmp_path, monkeypatch):
-    monkeypatch.setattr(deck_sync, "_process_running", lambda: pytest.fail("the lock file decides"))
+    monkeypatch.setattr(deck_sync, "_process_state", lambda: pytest.fail("the lock file decides"))
     q = _hold(tmp_path / deck_sync.LOCK_NAME)
     try:
         assert deck_sync.deck_running(tmp_path) is True
@@ -39,7 +39,7 @@ def test_lock_held_by_another_lockfile_means_running(tmp_path, monkeypatch):
 
 
 def test_released_or_stale_lock_is_not_running(tmp_path, monkeypatch):
-    monkeypatch.setattr(deck_sync, "_process_running", lambda: pytest.fail("the lock file decides"))
+    monkeypatch.setattr(deck_sync, "_process_state", lambda: pytest.fail("the lock file decides"))
     import subprocess
 
     lock = tmp_path / deck_sync.LOCK_NAME
@@ -59,10 +59,13 @@ def test_released_or_stale_lock_is_not_running(tmp_path, monkeypatch):
 
 
 def test_no_lock_file_falls_back_to_the_process_look(tmp_path, monkeypatch):
-    monkeypatch.setattr(deck_sync, "_process_running", lambda: True)
+    monkeypatch.setattr(deck_sync, "_process_state", lambda: True)
     assert deck_sync.deck_running(tmp_path) is True
-    monkeypatch.setattr(deck_sync, "_process_running", lambda: False)
+    monkeypatch.setattr(deck_sync, "_process_state", lambda: False)
     assert deck_sync.deck_running(tmp_path) is False
+    monkeypatch.setattr(deck_sync, "_process_state", lambda: None)       # the look failed: not "running" here
+    assert deck_sync.deck_running(tmp_path) is False
+    assert deck_sync.deck_running_strict(tmp_path) is None
 
 
 def test_lock_dir_rule_env_then_db_folder(tmp_path, monkeypatch):

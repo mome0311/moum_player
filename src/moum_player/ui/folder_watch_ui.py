@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from PySide6.QtCore import QTimer
 
 from ..library import deck_link, folder_watch, importer, single_remix
+from ..library.fs_util import is_inside
 from ..library.player_db import LibRow, PlayerDBError, path_key
 from .i18n import tr, trn
 
@@ -102,8 +103,8 @@ class WatchController:
         out.waiting = poll.waiting
         if poll.ready:
             scan_res = importer.scan(poll.ready, types, ffmpeg, importer.LibraryIndex(entries), cancel=cancelled)
-            inside = [it for it in scan_res.items if importer._inside(it.path, dest)]
-            outside = [it for it in scan_res.items if not importer._inside(it.path, dest)]
+            inside = [it for it in scan_res.items if is_inside(it.path, dest)]
+            outside = [it for it in scan_res.items if not is_inside(it.path, dest)]
             for items, mode in ((inside, "copy"), (outside, "link")):
                 if not items or cancelled():
                     continue

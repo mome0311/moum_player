@@ -13,6 +13,7 @@ from dataclasses import dataclass
 
 from . import skip_folders
 from .player_db import LibRow
+from .fs_util import file_size
 
 AUDIO_EXT = {".flac", ".mp3", ".m4a", ".wav", ".aiff", ".aif", ".ogg", ".opus", ".alac", ".aac", ".wma"}
 
@@ -39,13 +40,6 @@ def _audio_files(folder: str, cancelled=None):
             yield p
 
 
-def _size(p: str) -> int | None:
-    try:
-        return os.path.getsize(p)
-    except OSError:
-        return None
-
-
 def propose(missing: list[LibRow], folder: str, taken: set[str] | None = None,
             duration_of=None, cancelled=None) -> list[Proposal]:
     """One Proposal per missing row (new_path None where nothing fits). `taken`: path keys already
@@ -59,7 +53,7 @@ def propose(missing: list[LibRow], folder: str, taken: set[str] | None = None,
         if path_key(p) in taken:
             continue
         by_name.setdefault(os.path.basename(p).casefold(), []).append(p)
-        s = _size(p)
+        s = file_size(p)
         if s is not None:
             by_size.setdefault((s, os.path.splitext(p)[1].lower()), []).append(p)
     out, used = [], set()
@@ -70,7 +64,7 @@ def propose(missing: list[LibRow], folder: str, taken: set[str] | None = None,
         if len(cands) == 1:
             pick, how = cands[0], "name"
         elif cands:
-            same = [p for p in cands if r.size and _size(p) == r.size]
+            same = [p for p in cands if r.size and file_size(p) == r.size]
             if len(same) >= 1:
                 pick, how = same[0], "name+size"
             elif duration_of is not None and r.duration:

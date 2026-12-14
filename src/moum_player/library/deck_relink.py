@@ -29,6 +29,7 @@ from pathlib import Path
 
 from . import deck_sync
 from .deck_sync import DUP_REASON, DeckBusy, Relink
+from .db_ro import connect_ro
 
 logger = logging.getLogger(__name__)
 
@@ -89,7 +90,7 @@ def quick_state(db: str | Path) -> bool | None:
 def _is_deck4(db: str | Path) -> bool:
     """The library has the R3 columns (moum deck 4+, DECK_ANSWER_02): that deck keeps moum_deck.lock while it runs."""
     try:
-        conn = sqlite3.connect(Path(db).resolve().as_uri() + "?mode=ro", uri=True, timeout=0.5)
+        conn = connect_ro(Path(db), timeout=0.5)
     except sqlite3.Error:
         return False
     try:
@@ -105,11 +106,10 @@ def check_database(db: str | Path) -> str:
     """'' when moum deck's library has the shape the relink needs, else why not. Read-only."""
     path = Path(db)
     try:
-        conn = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=2.0)
+        conn = connect_ro(path, timeout=2.0)
     except sqlite3.Error as exc:
         return str(exc)
     try:
-        conn.execute("PRAGMA query_only=ON")
         cols = {r[1] for r in conn.execute("PRAGMA table_info(tracks)")}
         if not {"id", "rel_path"} <= cols:
             return D_SHAPE
@@ -126,7 +126,7 @@ def check_database(db: str | Path) -> str:
 
 def _user_version(db: Path) -> int | None:
     try:
-        conn = sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True, timeout=2.0)
+        conn = connect_ro(db, timeout=2.0)
     except sqlite3.Error:
         return None
     try:
