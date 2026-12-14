@@ -345,7 +345,7 @@ def test_language_switch_translates_descriptions(qtbot):
     win.set_language("ja")
     assert "データベースが見つかりません" in win.banner.text()
     assert win.search.placeholderText() == "曲・アーティスト・アルバム・キーで検索"
-    assert win.sidebar.nav["songs"].text() == "Songs"         # labels stay English
+    assert win.sidebar.nav["songs"].text() == "曲"            # labels are Japanese too (decision Y)
     assert Settings().get("language") == "ja"
     win.set_language("en")
     assert "database not found" in win.banner.text()

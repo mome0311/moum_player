@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- moum player logo in every place it appears, at real logical size (1 unit = 1 px at 100 % display size).
+     Left column = dark theme, right column = light theme. The app draws these from code today; a delivered
+     logo replaces the mark (disc) and, if wanted, the wordmark. Font: Inter Tight 800. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="440" viewBox="0 0 760 440"
+     font-family="Inter Tight, Inter, Segoe UI, sans-serif">
+  <!-- backgrounds -->
+  <rect x="0" y="0" width="380" height="440" fill="#161514"/>
+  <rect x="380" y="0" width="380" height="440" fill="#d4ccc3"/>
+
+  <!-- 1. Splash: mark 76 (dot 26), gap 22, wordmark 52 / 800, line 2 SOFT -->
+  <g transform="translate(24 24)">
+    <circle cx="38" cy="51" r="38" fill="#3cc4b8"/><circle cx="38" cy="51" r="13" fill="#161514"/>
+    <text x="98" y="44" font-weight="800" font-size="52" letter-spacing="-1.82" fill="#f1ede8">moum</text>
+    <text x="98" y="95" font-weight="800" font-size="52" letter-spacing="-1.82" fill="#7f786f">player</text>
+  </g>
+  <g transform="translate(404 24)">
+    <circle cx="38" cy="51" r="38" fill="#0b7f78"/><circle cx="38" cy="51" r="13" fill="#d4ccc3"/>
+    <text x="98" y="44" font-weight="800" font-size="52" letter-spacing="-1.82" fill="#141312">moum</text>
+    <text x="98" y="95" font-weight="800" font-size="52" letter-spacing="-1.82" fill="#857c72">player</text>
+  </g>
+
+  <!-- 2. Sidebar (on TILE): mark 30 (dot 10), gap 10, wordmark 20 / 800 -->
+  <g transform="translate(24 170)">
+    <rect x="-12" y="-12" width="232" height="64" rx="12" fill="#22201e"/>
+    <circle cx="15" cy="20" r="15" fill="#3cc4b8"/><circle cx="15" cy="20" r="5" fill="#22201e"/>
+    <text x="40" y="17" font-weight="800" font-size="20" letter-spacing="-0.4" fill="#f1ede8">moum</text>
+    <text x="40" y="37" font-weight="800" font-size="20" letter-spacing="-0.4" fill="#7f786f">player</text>
+  </g>
+  <g transform="translate(404 170)">
+    <rect x="-12" y="-12" width="232" height="64" rx="12" fill="#c9c0b6"/>
+    <circle cx="15" cy="20" r="15" fill="#0b7f78"/><circle cx="15" cy="20" r="5" fill="#c9c0b6"/>
+    <text x="40" y="17" font-weight="800" font-size="20" letter-spacing="-0.4" fill="#141312">moum</text>
+    <text x="40" y="37" font-weight="800" font-size="20" letter-spacing="-0.4" fill="#857c72">player</text>
+  </g>
+
+  <!-- 3. Title bar: mark 16 (dot 6) -->
+  <g transform="translate(24 270)">
+    <circle cx="8" cy="8" r="8" fill="#3cc4b8"/><circle cx="8" cy="8" r="3" fill="#161514"/>
+  </g>
+  <g transform="translate(404 270)">
+    <circle cx="8" cy="8" r="8" fill="#0b7f78"/><circle cx="8" cy="8" r="3" fill="#d4ccc3"/>
+  </g>
+
+  <!-- 4. Mini player title row: mark 14 -->
+  <g transform="translate(64 271)">
+    <circle cx="7" cy="7" r="7" fill="#3cc4b8"/><circle cx="7" cy="7" r="2.6" fill="#161514"/>
+  </g>
+  <g transform="translate(444 271)">
+    <circle cx="7" cy="7" r="7" fill="#0b7f78"/><circle cx="7" cy="7" r="2.6" fill="#d4ccc3"/>
+  </g>
+
+  <!-- 5. App icon at Windows sizes 16 / 24 / 32 / 48 (taskbar, Alt+Tab, Explorer) -->
+  <g transform="translate(24 330)">
+    <circle cx="8" cy="8" r="8" fill="#0b7f78"/><circle cx="8" cy="8" r="2.67" fill="#d4ccc3"/>
+    <circle cx="44" cy="12" r="12" fill="#0b7f78"/><circle cx="44" cy="12" r="4" fill="#d4ccc3"/>
+    <circle cx="88" cy="16" r="16" fill="#0b7f78"/><circle cx="88" cy="16" r="5.33" fill="#d4ccc3"/>
+    <circle cx="152" cy="24" r="24" fill="#0b7f78"/><circle cx="152" cy="24" r="8" fill="#d4ccc3"/>
+  </g>
+  <g transform="translate(404 330)">
+    <circle cx="8" cy="8" r="8" fill="#0b7f78"/><circle cx="8" cy="8" r="2.67" fill="#d4ccc3"/>
+    <circle cx="44" cy="12" r="12" fill="#0b7f78"/><circle cx="44" cy="12" r="4" fill="#d4ccc3"/>
+    <circle cx="88" cy="16" r="16" fill="#0b7f78"/><circle cx="88" cy="16" r="5.33" fill="#d4ccc3"/>
+    <circle cx="152" cy="24" r="24" fill="#0b7f78"/><circle cx="152" cy="24" r="8" fill="#d4ccc3"/>
+  </g>
+</svg>

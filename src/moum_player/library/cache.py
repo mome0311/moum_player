@@ -9,29 +9,78 @@ from __future__ import annotations
 import re
 from collections import Counter, defaultdict
 
+from . import artist_credit
+from .artist_credit import ArtistRules, clean_name, name_key
 from .models import AlbumInfo, ArtistInfo, LibraryData, Playlist, Track
+from .purchase_sources import source_rank, source_search_text
 
 VARIOUS = "Various Artists"
+ARTIST_MODES = ("main", "album_artist", "tag")      # Settings > Library > Group artists by
 _NUM = re.compile(r"(\d+)")
 
 # sortable columns -> index into Track.sk
-SORT_KEYS = ("title", "artist", "album", "duration", "added", "year", "bpm", "album_order", "key", "number", "source")
+SORT_KEYS = ("title", "artist", "album", "duration", "added", "year", "bpm", "album_order", "key", "number", "source",
+             "label", "catalog", "purchased", "price")
 _SK_INDEX = {k: i for i, k in enumerate(SORT_KEYS)}
 _BIG = 10 ** 6
-_SOURCE_ORDER = {k: i for i, k in enumerate(("bandcamp", "beatport", "itunes", "cd", "other"))}
+
+
+_NAT: dict[str, tuple] = {}         # text -> natural sort key (artists / albums repeat; reloads reuse all)
+_NAT_MAX = 300_000
 
 
 def _natural(s: str) -> tuple:
     """Casefolded with digit runs compared numerically ("Track 2" < "Track 10")."""
-    return tuple((0, int(p)) if p.isdecimal() else (1, p) for p in _NUM.split(s.casefold()) if p != "")
+    k = _NAT.get(s)
+    if k is None:
+        k = tuple((0, int(p)) if p.isdecimal() else (1, p) for p in _NUM.split(s.casefold()) if p != "")
+        if len(_NAT) >= _NAT_MAX:
+            _NAT.clear()
+        _NAT[s] = k
+    return k
 
 
 def album_key(t: Track) -> str:
     return t.album.casefold().strip()
 
 
+# the one parser (library/artist_credit.py) serves this page's "main artist" and the Artists page
+main_artist = artist_credit.main_artist
+
+
+def _majority(names: list[str], total: int) -> str:
+    """The (casefold-equal) name held by more than half of `total` tracks, in its commonest spelling."""
+    groups: dict[str, Counter] = {}
+    for n in names:
+        groups.setdefault(n.casefold(), Counter())[n] += 1
+    for c in groups.values():
+        if sum(c.values()) * 2 > total:
+            return c.most_common(1)[0][0]
+    return ""
+
+
+def album_display_artist(ts: list[Track]) -> str:
+    """The artist shown for an album (display only, never written anywhere):
+    album artist if any; else the credit that covers most tracks, else the main artist
+    (before feat. / & / , ...) covering most tracks, else Various Artists."""
+    aa = Counter(t.album_artist.strip() for t in ts if t.album_artist.strip())
+    if aa:
+        return aa.most_common(1)[0][0]
+    names = [t.artist.strip() for t in ts if t.artist.strip()]
+    if not names:
+        return ""
+    total = len(names)
+    full = _majority(names, total)
+    if full:
+        return full
+    main = (_majority([main_artist(n, True) for n in names], total)
+            or _majority([main_artist(n) for n in names], total))
+    return main or VARIOUS
+
+
 def _prep(t: Track) -> None:
-    t.hay = f"{t.display_title}\x00{t.artist}\x00{t.album}\x00{t.key}".casefold()
+    src = f"\x00{source_search_text(t.source)}" if t.source else ""      # purchase source: key -> name
+    t.hay = f"{t.display_title}\x00{t.artist}\x00{t.album}\x00{t.album_artist}\x00{t.key}\x00{t.label}\x00{t.catalog_no}{src}".casefold()
     title, artist, album = _natural(t.display_title), _natural(t.artist), _natural(t.album)
     in_album = (t.disc_number or 1, t.track_number or _BIG)
     t.sk = (
@@ -43,7 +92,11 @@ def _prep(t: Track) -> None:
         (album, *in_album, title),
         (t.key == "", _natural(t.key), title),      # tracks without a key last
         (t.track_number or _BIG, album, title),
-        (t.source == "", _SOURCE_ORDER.get(t.source, 9), artist, album, *in_album, title),   # unset last
+        (t.source == "", source_rank(t.source), artist, album, *in_album, title),   # unset last
+        (t.label == "", t.label.casefold(), album, *in_album, title),           # label / cat# / date: unset last
+        (t.catalog_no == "", _natural(t.catalog_no), *in_album, title),
+        (t.purchase_date == "", t.purchase_date, album, *in_album, title),
+        (t.price is None, t.currency or "JPY", t.price or 0.0, album, *in_album, title),
     )
 
 
@@ -59,6 +112,10 @@ class LibraryCache:
         self._albums: list[AlbumInfo] | None = None
         self._album_by_key: dict[str, AlbumInfo] = {}
         self._artists: list[ArtistInfo] | None = None
+        self._artist_by_key: dict[str, ArtistInfo] = {}
+        self.artist_mode = "main"
+        self.rules = ArtistRules()
+        self._evidence = False            # rules.set_library() done for the current tracks
         self._sorted: dict[tuple, list[Track]] = {}
         self._art_path: dict[str, str] = {}
         if data is not None:
@@ -95,6 +152,8 @@ class LibraryCache:
         self._last_query, self._last_result = "", self.tracks
         self._albums = self._artists = None
         self._album_by_key = {}
+        self._artist_by_key = {}
+        self._evidence = False
         self._sorted = {}
         self._art_path = art
 
@@ -135,7 +194,15 @@ class LibraryCache:
         return self._sorted[ck]
 
     # ---- groupings --------------------------------------------------------------------
+    def _prepare_rules(self) -> None:
+        """One library-wide pass per rebuild: which names stand alone (see ArtistRules.resolve)."""
+        if not self._evidence:
+            self.rules.set_library({t.artist for t in self.tracks})
+            artist_credit.set_active_rules(self.rules)
+            self._evidence = True
+
     def albums(self) -> list[AlbumInfo]:
+        self._prepare_rules()
         if self._albums is None:
             groups: dict[str, list[Track]] = defaultdict(list)
             for t in self.tracks:
@@ -146,8 +213,7 @@ class LibraryCache:
                 name = Counter(t.album for t in ts if t.album).most_common(1)
                 name = name[0][0] if name else ""
                 ts.sort(key=lambda t: t.sk[_SK_INDEX["album_order"]])
-                artists = Counter(t.album_artist or t.artist for t in ts if t.album_artist or t.artist)
-                artist = "" if not artists else (next(iter(artists)) if len(artists) == 1 else VARIOUS)
+                artist = album_display_artist(ts)
                 years = [t.year for t in ts if t.year]
                 a = AlbumInfo(name, artist, min(years) if years else None, ts, sum(t.duration for t in ts))
                 out.append(a)
@@ -156,6 +222,76 @@ class LibraryCache:
             self._albums = out
             self._album_by_key = by_key
         return self._albums
+
+    def album_count(self) -> int:
+        """len(albums()) without building the groupings (the sidebar count at start-up)."""
+        if self._albums is not None:
+            return len(self._albums)
+        return len({album_key(t) for t in self.tracks})
+
+    # ---- artists: grouped by Settings > Library > Group artists by -------------------------------------------------
+    def set_artist_grouping(self, mode: str, dont_split=(), also_split=()) -> bool:
+        """Group artists by "main" (main artist + featured), "album_artist" or "tag". The exceptions also steer the
+        album page's main-artist rule. True when something changed (the groupings are rebuilt on the next use)."""
+        mode = mode if mode in ARTIST_MODES else "main"
+        rules = ArtistRules(dont_split, also_split)
+        if mode == self.artist_mode and rules.dont_split == self.rules.dont_split \
+                and rules.also_split == self.rules.also_split:
+            return False
+        self.artist_mode, self.rules = mode, rules
+        artist_credit.set_active_rules(rules)
+        self._albums, self._album_by_key = None, {}
+        self._artists, self._artist_by_key = None, {}
+        self._evidence = False
+        return True
+
+    def _credit(self, artist: str, album_artist: str = "") -> tuple[str, str, list[tuple[str, str]]]:
+        """(key, name, [(key, name) of the other credited artists]) of one song under the current mode. The song is
+        the own song of every one of them (a "feat." guest or a "&" collaborator is credited like the lead)."""
+        if self.artist_mode == "tag":
+            n = clean_name(artist)
+            return n.casefold(), n, []
+        if self.artist_mode == "album_artist":
+            aa = clean_name(album_artist)
+            if aa:
+                return aa.casefold(), aa, []
+        self._prepare_rules()
+        c = self.rules.resolve(artist)
+        feats = [] if self.artist_mode == "album_artist" else [(name_key(f), f) for f in c.featured]
+        return name_key(c.main), c.main, feats
+
+    def artist_count(self) -> int:
+        if self._artists is not None:
+            return len(self._artists)
+        if self.artist_mode == "tag":
+            return len({name_key(t.artist) for t in self.tracks})
+        keys: set[str] = set()
+        for pair in {(t.artist, t.album_artist if self.artist_mode == "album_artist" else "") for t in self.tracks}:
+            k, _n, feats = self._credit(*pair)
+            keys.add(k)
+            keys.update(fk for fk, _ in feats)
+        return len(keys)
+
+    def group_artists(self, tracks: list[Track]) -> list[ArtistInfo]:
+        """The artist entries of `tracks` under the current mode (the whole library: artists())."""
+        own: dict[str, list[Track]] = defaultdict(list)
+        names: dict[str, Counter] = defaultdict(Counter)
+        credit = self._credit
+        for t in tracks:
+            k, n, feats = credit(t.artist, t.album_artist)
+            own[k].append(t)
+            names[k][n] += 1
+            for fk, fn in feats:                   # a guest / collaborator: the song is theirs too
+                own[fk].append(t)
+                names[fk][fn] += 1
+        oi = _SK_INDEX["album_order"]
+        out = []
+        for k in names:
+            ts = own[k]
+            ts.sort(key=lambda t: t.sk[oi])
+            out.append(ArtistInfo(names[k].most_common(1)[0][0], ts, len({a for a in map(album_key, ts) if a})))
+        out.sort(key=lambda a: (a.name == "", _natural(a.name)))
+        return out
 
     def album_of(self, t: Track) -> AlbumInfo | None:
         self.albums()
@@ -167,22 +303,24 @@ class LibraryCache:
 
     def artists(self) -> list[ArtistInfo]:
         if self._artists is None:
-            groups: dict[str, list[Track]] = defaultdict(list)
-            for t in self.tracks:
-                groups[t.artist.casefold().strip()].append(t)
-            out = []
-            for ts in groups.values():
-                name = Counter(t.artist for t in ts if t.artist).most_common(1)
-                name = name[0][0] if name else ""
-                ts.sort(key=lambda t: t.sk[_SK_INDEX["album_order"]])
-                out.append(ArtistInfo(name, ts, len({t.album.casefold() for t in ts if t.album})))
-            out.sort(key=lambda a: (a.name == "", _natural(a.name)))
-            self._artists = out
+            self._artists = self.group_artists(self.tracks)
+            self._artist_by_key = {name_key(a.name): a for a in self._artists}
         return self._artists
 
+    def artist_entry(self, name: str) -> ArtistInfo | None:
+        self.artists()
+        return self._artist_by_key.get(name_key(name))
+
     def artist_tracks(self, name: str) -> list[Track]:
-        key = name.casefold().strip()
-        return [t for t in self.tracks if t.artist.casefold().strip() == key]
+        """The artist's own songs."""
+        a = self.artist_entry(name)
+        return a.tracks if a else []
+
+    def artist_name_of(self, t: Track) -> str:
+        """The name of the artist entry the song belongs to (for "Go to artist")."""
+        k, n, _f = self._credit(t.artist, t.album_artist)
+        a = self.artist_entry(n)
+        return a.name if a else n
 
     def playlist_tracks(self, playlist: Playlist) -> list[Track]:
         return [self.by_id[i] for i in playlist.track_ids if i in self.by_id]

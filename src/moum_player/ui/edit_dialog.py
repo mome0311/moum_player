@@ -15,25 +15,31 @@ from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QFontMetricsF
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
-from ..library.player_db import SOURCE_NAMES, SOURCES
+from ..library import purchase_sources as psrc
+from ..library.player_db import PlayerDBError
 from . import theme
-from .i18n import tr
+from .i18n import tr, trn
 from .shell import ArtView
 from .theme import px
-from .widgets import CheckBox, ChoiceChip, Heading, PillButton, Text, Tile, field
+from .widgets import CheckBox, ChoiceChip, FitScroll, Heading, PillButton, Text, Tile, field
 
 TRACK_FIELDS = (("title", "Title", 2), ("artist", "Artist", 1), ("album_artist", "Album artist", 1),
-                ("album", "Album", 1), ("genre", "Genre", 1), ("track_no", "Track #", 1), ("year", "Year", 1))
+                ("album", "Album", 1), ("genre", "Genre", 1), ("track_no", "Track #", 1), ("disc_no", "Disc", 1),
+                ("year", "Year", 1))
 ALBUM_FIELDS = (("album", "Album", 2), ("album_artist", "Album artist", 2), ("year", "Year", 1), ("genre", "Genre", 1))
 # several songs at once (P2): only what is usually shared; a field left as it is stays as it is on every song
 MULTI_FIELDS = (("artist", "Artist", 1), ("album_artist", "Album artist", 1), ("album", "Album", 2),
-                ("genre", "Genre", 1), ("year", "Year", 1))
+                ("genre", "Genre", 1), ("year", "Year", 1), ("disc_no", "Disc", 1))
+# purchase details + label / catalog number (player.db only, never in the files or deck); every kind has them
+PURCHASE_FIELDS = (("label", "Label", 1), ("catalog_no", "Catalog #", 1), ("purchase_date", "Purchased", 1),
+                   ("price", "Price", 1))
+PURCHASE_KEYS = ("label", "catalog_no", "purchase_date", "price", "currency")
 MIXED = "Mixed"
-INT_LIMITS = {"track_no": 999, "year": 9999}
+INT_LIMITS = {"track_no": 999, "year": 9999, "disc_no": 99, "disc_total": 99}
 
 
 def _label(text: str) -> Text:
-    return Text(text, 11, 700, "MUTE", spacing_em=0.06)
+    return Text(tr(text), 11, 700, "MUTE", spacing_em=0.06)
 
 
 def _note(text: str, size: float = 12) -> QLabel:
@@ -77,10 +83,14 @@ class EditPanel(_Panel):
         self.initial = dict(values)
         self.mixed = set(mixed)
         self.garbled = dict(garbled or {})
-        self.setAccessibleName("Edit album" if kind == "album" else "Edit properties")
-        lay = QVBoxLayout(self)
+        self.setAccessibleName(tr("Edit album") if kind == "album" else tr("Edit properties"))
+        lay = QVBoxLayout(self)                    # the form scrolls (FitScroll); the buttons below stay in view
         lay.setContentsMargins(px(28), px(28), px(28), px(28))
         lay.setSpacing(px(20))
+        body = QWidget()
+        blay = QVBoxLayout(body)
+        blay.setContentsMargins(0, 0, 0, 0)
+        blay.setSpacing(px(20))
 
         head = QHBoxLayout()
         head.setSpacing(px(18))
@@ -90,14 +100,14 @@ class EditPanel(_Panel):
         hcol = QVBoxLayout()
         hcol.setSpacing(px(10))
         hcol.addStretch(1)
-        self.heading = Heading("Edit album" if kind == "album" else "Edit properties", sub, 26, 1.05, -0.02)
+        self.heading = Heading(tr("Edit album") if kind == "album" else tr("Edit properties"), sub, 26, 1.05, -0.02)
         hcol.addWidget(self.heading)
         self.art_btn = self.art_remove = None
         if kind in ("album", "multi"):
             row = QHBoxLayout()
             row.setSpacing(px(6))
-            self.art_btn = PillButton("Change artwork…", 30, (14, 14), "RAISED", "INK", hover="WELL", size=12)
-            self.art_remove = PillButton("Remove", 30, (14, 14), "", "MUTE", hover="RAISED", size=12)
+            self.art_btn = PillButton(tr("Change artwork…"), 30, (14, 14), "RAISED", "INK", hover="WELL", size=12)
+            self.art_remove = PillButton(tr("Remove"), 30, (14, 14), "", "MUTE", hover="RAISED", size=12)
             self.art_remove.setToolTip(tr("Use the cover from the files again."))
             self.art_remove.setEnabled(can_remove_art)
             self.art_btn.clicked.connect(self.change_artwork)
@@ -108,7 +118,7 @@ class EditPanel(_Panel):
             hcol.addLayout(row)
         hcol.addStretch(1)
         head.addLayout(hcol, 1)
-        lay.addLayout(head)
+        blay.addLayout(head)
 
         grid = QGridLayout()
         grid.setHorizontalSpacing(px(14))
@@ -117,19 +127,35 @@ class EditPanel(_Panel):
         grid.setColumnStretch(1, 1)
         self.fields = {}
         r = c = 0
-        spec = {"track": TRACK_FIELDS, "album": ALBUM_FIELDS, "multi": MULTI_FIELDS}[kind]
+        spec = {"track": TRACK_FIELDS, "album": ALBUM_FIELDS, "multi": MULTI_FIELDS}[kind] + PURCHASE_FIELDS
         for key, label, span in spec:
             box = QVBoxLayout()
             box.setSpacing(px(6))
             box.addWidget(_label(label))
-            v = values.get(key)
-            e = field("" if v is None else str(v))
-            e.setAccessibleName(label)
-            if key in self.mixed:
-                e.setPlaceholderText(MIXED)
-                e.setToolTip(tr("The selected songs differ here. Leave it empty to keep each song's own value."))
-            if key in INT_LIMITS:
-                e.setMaxLength(4 if key == "year" else 3)
+            e = self._make_field(key, label, values)
+            if key == "disc_no":                       # "n / total": two small fields in one cell
+                drow = QHBoxLayout()
+                drow.setSpacing(px(8))
+                e.setPlaceholderText(tr(MIXED) if key in self.mixed else tr("Disc #"))
+                e2 = self._make_field("disc_total", "Total discs", values)
+                e2.setPlaceholderText(tr(MIXED) if "disc_total" in self.mixed else tr("Total"))
+                self.fields["disc_total"] = e2
+                drow.addWidget(e, 1)
+                drow.addWidget(Text("/", 14, 600, "MUTE"))
+                drow.addWidget(e2, 1)
+                self.fields[key] = e
+                box.addLayout(drow)
+                if c + span > 2:
+                    r, c = r + 1, 0
+                grid.addLayout(box, r, c, 1, span)
+                c += span
+                if c >= 2:
+                    r, c = r + 1, 0
+                continue
+            if key in ("purchase_date", "price"):
+                if key not in self.mixed:
+                    e.setPlaceholderText("2024-03-05" if key == "purchase_date" else "¥1,500 / $9.99")
+                e.setToolTip(tr("Kept in the moum player library only (not written to the files)."))
                 e.textChanged.connect(lambda _t, e=e: self._mark(e, False))
             self.fields[key] = e
             box.addWidget(e)
@@ -142,19 +168,35 @@ class EditPanel(_Panel):
         src = QVBoxLayout()
         src.setSpacing(px(6))
         src.addWidget(_label("Source"))
-        chips = QHBoxLayout()
-        chips.setSpacing(px(6))
+        self.add_source_cb = None             # MainWindow: name -> new source key (raises PlayerDBError)
         self.chips: dict[str, ChoiceChip] = {}
-        for k in SOURCES:
-            ch = ChoiceChip(SOURCE_NAMES[k])
-            ch.setChecked(values.get("source") == k)
-            ch.clicked.connect(lambda _c=False, k=k: self._pick_source(k))
-            chips.addWidget(ch)
-            self.chips[k] = ch
-        chips.addStretch(1)
-        src.addLayout(chips)
+        self.chip_box = QVBoxLayout()
+        self.chip_box.setSpacing(px(6))
+        src.addLayout(self.chip_box)
+        self._build_chips(values.get("source"))
+        self.add_row = QWidget()
+        ar = QHBoxLayout(self.add_row)
+        ar.setContentsMargins(0, 0, 0, 0)
+        ar.setSpacing(px(8))
+        self.add_edit = field("")
+        self.add_edit.setPlaceholderText(tr("New source name"))
+        self.add_edit.setAccessibleName(tr("New source name"))
+        self.add_edit.setMaxLength(psrc.MAX_NAME)
+        self.add_edit.returnPressed.connect(self.add_source_now)
+        self.add_ok = PillButton(tr("Add"), 40, (18, 18), "INK", "PAPER", hover="bright", size=13)
+        self.add_cancel = PillButton(tr("Cancel"), 40, (16, 16), "RAISED", "INK", hover="WELL", size=13)
+        self.add_ok.clicked.connect(self.add_source_now)
+        self.add_cancel.clicked.connect(lambda: self._show_add(False))
+        ar.addWidget(self.add_edit, 1)
+        ar.addWidget(self.add_ok)
+        ar.addWidget(self.add_cancel)
+        self.add_row.hide()
+        src.addWidget(self.add_row)
+        self.add_error = _note("", 12)
+        self.add_error.hide()
+        src.addWidget(self.add_error)
         grid.addLayout(src, r + (1 if c else 0), 0, 1, 2)
-        lay.addLayout(grid)
+        blay.addLayout(grid)
         self.garbled_box = self.use_fix_btn = None
         shown = {k: v for k, v in self.garbled.items() if k in self.fields}
         if shown:
@@ -167,11 +209,11 @@ class EditPanel(_Panel):
                            "“{fixed}”.", fixed=v0), 13)
             msg.setStyleSheet(f"color: {theme.INK}; background: transparent;")
             gl.addWidget(msg, 1)
-            self.use_fix_btn = PillButton("Use suggestions", 32, (14, 14), "INK", "PAPER", hover="bright", size=12)
-            self.use_fix_btn.setAccessibleName("Use suggestions")
+            self.use_fix_btn = PillButton(tr("Use suggestions"), 32, (14, 14), "INK", "PAPER", hover="bright", size=12)
+            self.use_fix_btn.setAccessibleName(tr("Use suggestions"))
             self.use_fix_btn.clicked.connect(self.use_suggestions)
             gl.addWidget(self.use_fix_btn, 0, Qt.AlignmentFlag.AlignVCenter)
-            lay.addWidget(gb)
+            blay.addWidget(gb)
             self.garbled_box = gb
 
         info = Tile("GROUND", 16)
@@ -195,17 +237,19 @@ class EditPanel(_Panel):
             self.deck_note = Text(tr("From moum deck analysis. Change it in moum deck."), 13, 500, "MUTE")
             dk.addWidget(self.deck_note, 1)
             il.addLayout(dk, 1, 1)
-        lay.addWidget(info)
+        blay.addWidget(info)
+        self.scroll = FitScroll(body, px(640) - 2 * px(28))
+        lay.addWidget(self.scroll)
 
         foot = QHBoxLayout()
         foot.setSpacing(px(12))
-        self.tags = CheckBox("Also write tags to file")
+        self.tags = CheckBox(tr("Also write tags to file"))
         self.tags.setToolTip(tr("Off: only the moum player library changes. On: the tags inside the music "
-                                "files are rewritten too (you are asked first)."))
+                                "files are rewritten too (remembered in Settings)."))
         foot.addWidget(self.tags)
         foot.addStretch(1)
-        self.cancel_btn = PillButton("Cancel", 44, (20, 20), "RAISED", "INK", hover="WELL", size=14)
-        self.save_btn = PillButton("Save", 44, (24, 24), "ACC", "ACC_INK", hover="bright", size=14)
+        self.cancel_btn = PillButton(tr("Cancel"), 44, (20, 20), "RAISED", "INK", hover="WELL", size=14)
+        self.save_btn = PillButton(tr("Save"), 44, (24, 24), "ACC", "ACC_INK", hover="bright", size=14)
         foot.addWidget(self.cancel_btn)
         foot.addWidget(self.save_btn)
         lay.addLayout(foot)
@@ -218,8 +262,21 @@ class EditPanel(_Panel):
         self.save_btn.clicked.connect(self.request_save)
         for e in self.fields.values():
             e.returnPressed.connect(self.request_save)
+        self._initial_text = {k: e.text().strip() for k, e in self.fields.items()}
 
     # ---- values -----------------------------------------------------------------------------------------
+    def _make_field(self, key: str, label: str, values: dict):
+        v = values.get(key)
+        e = field("" if v is None else str(v))
+        e.setAccessibleName(tr(label))
+        if key in self.mixed:
+            e.setPlaceholderText(tr(MIXED))
+            e.setToolTip(tr("The selected songs differ here. Leave it empty to keep each song's own value."))
+        if key in INT_LIMITS:
+            e.setMaxLength(4 if key == "year" else (2 if key.startswith("disc") else 3))
+            e.textChanged.connect(lambda _t, e=e: self._mark(e, False))
+        return e
+
     def use_suggestions(self) -> None:
         """Put the suggested repairs of garbled tags into the fields (saved with Save, like any edit)."""
         for k, v in self.garbled.items():
@@ -228,6 +285,87 @@ class EditPanel(_Panel):
                 e.setText(v)
         if self.use_fix_btn is not None:
             self.use_fix_btn.setEnabled(False)
+
+    def _build_chips(self, selected: str | None) -> None:
+        """One chip per visible source (in the user's order; a hidden source the songs already have stays so it
+        can be seen and changed) + "+ Add…", wrapped over rows to fit the dialog."""
+        while self.chip_box.count():
+            it = self.chip_box.takeAt(0)
+            lay = it.layout()
+            if lay is not None:
+                while lay.count():
+                    w = lay.takeAt(0).widget()
+                    if w is not None:
+                        w.hide()
+                        w.deleteLater()
+        self.chips = {}
+        srcs = [s for s in psrc.all_sources() if not s.hidden or s.key == selected]
+        widgets: list[tuple[str, PillButton]] = []
+        for s in srcs:
+            ch = ChoiceChip(psrc.source_label(s.key))
+            ch.setChecked(selected == s.key)
+            ch.clicked.connect(lambda _c=False, k=s.key: self._pick_source(k))
+            self.chips[s.key] = ch
+            widgets.append((s.key, ch))
+        self.add_chip = PillButton(tr("+ Add…"), 32, (14, 14), "", "MUTE", hover="RAISED", size=13, weight=700)
+        self.add_chip.setAccessibleName(tr("Add a source"))
+        self.add_chip.setToolTip(tr("Add a purchase source of your own and use it for these songs."))
+        self.add_chip.clicked.connect(lambda: self._show_add(True))
+        widgets.append(("", self.add_chip))
+        avail = px(640) - 2 * px(28)
+        row, used, rows = [], 0, []
+        for _k, w in widgets:
+            wid = w.sizeHint().width() + px(6)
+            if row and used + wid > avail:
+                rows.append(row)
+                row, used = [], 0
+            row.append(w)
+            used += wid
+        if row:
+            rows.append(row)
+        for r in rows:
+            h = QHBoxLayout()
+            h.setSpacing(px(6))
+            for w in r:
+                h.addWidget(w)
+            h.addStretch(1)
+            self.chip_box.addLayout(h)
+
+    def _show_add(self, on: bool) -> None:
+        self.add_row.setVisible(on)
+        self.add_error.hide()
+        if on:
+            self.add_edit.setFocus()
+        else:
+            self.add_edit.clear()
+        self.updateGeometry()
+
+    def add_source_now(self) -> str | None:
+        """The "+ Add…" row: create the source (or pick the existing one of that name) and select it."""
+        name = " ".join(self.add_edit.text().split())
+        if not name:
+            return None
+        low = name.casefold()
+        for s in psrc.all_sources():
+            if low in psrc.name_variants(s.key, s.name, s.builtin):
+                self._select_new(s.key)
+                return s.key
+        if self.add_source_cb is None:
+            return None
+        try:
+            key = self.add_source_cb(name)
+        except PlayerDBError as exc:
+            self.add_error.setText(psrc.error_text(exc))
+            self.add_error.show()
+            return None
+        self._select_new(key)
+        return key
+
+    def _select_new(self, key: str) -> None:
+        self._build_chips(key)
+        self._show_add(False)
+        self.updateGeometry()
+        self.adjustSize()
 
     def _pick_source(self, key: str) -> None:
         on = self.chips[key].isChecked()
@@ -251,10 +389,28 @@ class EditPanel(_Panel):
 
     def values(self) -> dict | None:
         """The form's values (str / int / None), or None when a number field is not a number."""
+        from ..library.overrides import parse_date, parse_price
+
         out, ok = {}, True
         for k, e in self.fields.items():
             t = e.text().strip()
-            if k in INT_LIMITS:
+            if k == "purchase_date":
+                try:
+                    out[k] = parse_date(t)
+                except ValueError:
+                    self._mark(e, True)
+                    ok = False
+            elif k == "price":
+                try:
+                    price, cur = parse_price(t)
+                except ValueError:
+                    self._mark(e, True)
+                    ok = False
+                else:
+                    out["price"] = price
+                    # no currency typed: keep the one the song had (¥ when none)
+                    out["currency"] = cur or (self.initial.get("currency") or "JPY")
+            elif k in INT_LIMITS:
                 if not t:
                     out[k] = None
                 elif t.isdecimal() and 0 < int(t) <= INT_LIMITS[k]:
@@ -268,7 +424,15 @@ class EditPanel(_Panel):
         return out if ok else None
 
     def changed_fields(self, vals: dict) -> set[str]:
-        return {k for k, v in vals.items() if (v if v not in ("",) else None) != (self.initial.get(k) or None)}
+        out = {k for k, v in vals.items() if k not in ("price", "currency", "purchase_date")
+               and (v if v not in ("",) else None) != (self.initial.get(k) or None)}
+        for k in ("purchase_date", "price"):         # compared as typed (the price is shown formatted)
+            e = self.fields.get(k)
+            if e is not None and e.text().strip() != self._initial_text.get(k, ""):
+                out.add(k)
+                if k == "price":
+                    out.add("currency")
+        return out
 
     def request_save(self) -> None:
         if not self.save_btn.isEnabled():
@@ -290,11 +454,11 @@ class ConfirmPanel(_Panel):
 
     def __init__(self, n_files: int, formats: str, unsupported: int = 0, parent=None):
         super().__init__(520, parent)
-        self.setAccessibleName("Write tags to files")
+        self.setAccessibleName(tr("Write tags to files"))
         lay = QVBoxLayout(self)
         lay.setContentsMargins(px(28), px(28), px(28), px(28))
         lay.setSpacing(px(16))
-        self.heading = Heading("Write tags to files?", f"{n_files:,} file{'s' if n_files != 1 else ''}"
+        self.heading = Heading(tr("Write tags to files?"), trn("{n:,} file", "{n:,} files", n_files)
                                + (f" · {formats}" if formats else ""), 26, 1.05, -0.02)
         lay.addWidget(self.heading)
         para = _note(tr("The tags inside the music files are rewritten. This cannot be undone in moum player. "
@@ -307,8 +471,8 @@ class ConfirmPanel(_Panel):
         row = QHBoxLayout()
         row.setSpacing(px(12))
         row.addStretch(1)
-        self.back_btn = PillButton("Cancel", 44, (20, 20), "RAISED", "INK", hover="WELL", size=14)
-        self.ok_btn = PillButton("Write tags", 44, (24, 24), "ACC", "ACC_INK", hover="bright", size=14)
+        self.back_btn = PillButton(tr("Cancel"), 44, (20, 20), "RAISED", "INK", hover="WELL", size=14)
+        self.ok_btn = PillButton(tr("Write tags"), 44, (24, 24), "ACC", "ACC_INK", hover="bright", size=14)
         row.addWidget(self.back_btn)
         row.addWidget(self.ok_btn)
         lay.addLayout(row)

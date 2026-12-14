@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- moum player splash template, LIGHT theme. Same layout as splash_dark.svg (see its header / README.md). -->
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="340" viewBox="0 0 560 340">
+  <g id="artwork">
+    <rect x="0" y="0" width="560" height="340" fill="#d4ccc3"/>
+    <circle cx="78" cy="87" r="38" fill="#0b7f78"/>
+    <circle cx="78" cy="87" r="13" fill="#d4ccc3"/>
+    <text x="138" y="80" font-family="Inter Tight, Inter, Segoe UI, sans-serif" font-weight="800" font-size="52" letter-spacing="-1.82" fill="#141312">moum</text>
+    <text x="138" y="131" font-family="Inter Tight, Inter, Segoe UI, sans-serif" font-weight="800" font-size="52" letter-spacing="-1.82" fill="#857c72">player</text>
+  </g>
+  <g id="live" opacity="0.9">
+    <rect x="40" y="241" width="480" height="5" rx="2.5" fill="#b9afa4"/>
+    <rect x="40" y="241" width="298" height="5" rx="2.5" fill="#141312"/>
+    <text x="40" y="270" font-family="Inter Tight, Inter, Segoe UI, sans-serif" font-weight="600" font-size="13" fill="#141312">Reading moum deck database…</text>
+    <text x="520" y="270" text-anchor="end" font-family="Inter Tight, Inter, Segoe UI, sans-serif" font-weight="600" font-size="13" fill="#5d564e">62%</text>
+    <circle cx="43.5" cy="303" r="3.5" fill="#0b7f78"/>
+    <text x="55" y="307" font-family="Inter Tight, Inter, Segoe UI, sans-serif" font-weight="700" font-size="11" letter-spacing="0.66" fill="#5d564e">MOUM DECK DB · CONNECTED</text>
+    <text x="520" y="307" text-anchor="end" font-family="Inter Tight, Inter, Segoe UI, sans-serif" font-weight="700" font-size="11" letter-spacing="0.66" fill="#5d564e">v1.0.0</text>
+  </g>
+  <g id="guides" fill="none" stroke="#ff00ff" stroke-width="1" stroke-dasharray="4 3">
+    <rect x="40" y="36" width="480" height="272"/>
+    <rect x="40" y="36" width="480" height="190" stroke="#00a0d0"/>
+    <rect x="0" y="232" width="560" height="108" stroke="#d08000"/>
+    <rect x="0.5" y="0.5" width="559" height="339" rx="24" stroke="#ff00ff"/>
+  </g>
+</svg>

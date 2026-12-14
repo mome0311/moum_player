@@ -163,6 +163,28 @@ def _register_once(path: Path, wanted: list[str], busy_timeout_ms: int) -> LinkR
         conn.close()
 
 
+def deck_folders(deck_db: str | Path) -> list[str]:
+    """The folders moum deck scans (library_sources, kind 'folder'), as deck stores them. Read-only
+    (mode=ro + query_only); [] when the database is missing / older / unreadable."""
+    path = Path(deck_db)
+    if not path.is_file():
+        return []
+    conn = None
+    try:
+        conn = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=0.5)
+        conn.execute("PRAGMA query_only=ON")
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(library_sources)").fetchall()}
+        if not {"kind", "path"} <= cols:
+            return []
+        return [str(r[0]) for r in conn.execute("SELECT path FROM library_sources WHERE kind = 'folder' ORDER BY path")
+                if isinstance(r[0], str) and r[0]]
+    except sqlite3.Error:
+        return []
+    finally:
+        if conn is not None:
+            conn.close()
+
+
 def deck_has_sources_table(deck_db: str | Path) -> bool | None:
     """True / False when the database could be looked at, None when it is missing / unreadable.
     Read-only (mode=ro + query_only)."""

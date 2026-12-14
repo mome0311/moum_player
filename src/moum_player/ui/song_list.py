@@ -2,21 +2,25 @@
 --acc outline when selected, --accSoft for the playing track) with the mock-up's column grid
 `36 | 2.2fr | 1.4fr | 1.4fr | 52 | 48 | 40 | 96`, gap 14, and a painted column header that sorts
 on click. Rows are read lazily from the model, all the same height (uniform sizes), so 20,000
-tracks scroll like 20."""
+tracks scroll like 20. (Album page only: the first row of each disc of a multi-disc album is taller, for its
+"Disc n" band.)"""
 from __future__ import annotations
 
-from PySide6.QtCore import QAbstractListModel, QModelIndex, QPoint, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QAbstractListModel, QModelIndex, QPoint, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QPainter, QPen
 from PySide6.QtWidgets import QAbstractItemView, QListView, QSizePolicy, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget
 
 from ..audio.sources import can_play
 from ..library.models import Track
-from ..library.player_db import SOURCE_NAMES
+from ..library.overrides import format_price
+from ..library.purchase_sources import source_label
 from . import theme
 from .artwork_cache import artwork_cache
 from .i18n import tr
 from .theme import px, pxf, qc
 from .widgets import elide, painter, text_width
+
+HEAD_H = 34                        # the "Disc n" band (px) above the first song of a disc on an album page
 
 # key, header, width (int = fixed px, float = fr), right-aligned, sort key (None = not sortable)
 COLUMNS = (
@@ -28,10 +32,28 @@ COLUMNS = (
     ("bpm", "BPM", 48, True, "bpm"),
     ("key", "KEY", 40, False, "key"),
     ("src", "SOURCE", 96, False, "source"),
+    ("added", "ADDED", 84, True, "added"),
+    ("label", "LABEL", 1.0, False, "label"),
+    ("cat", "CAT#", 84, False, "catalog"),
+    ("bought", "PURCHASED", 92, True, "purchased"),
+    ("price", "PRICE", 72, True, "price"),
 )
-OPTIONAL = ("album", "bpm", "key", "src")          # the Columns popover
-DEFAULT_COLS = {"album": True, "bpm": True, "key": True, "src": False}
+OPTIONAL = ("album", "bpm", "key", "src", "added", "label", "cat", "bought", "price")   # the Columns popover
+DEFAULT_COLS = {"album": True, "bpm": True, "key": True, "src": False, "added": True,
+                "label": False, "cat": False, "bought": False, "price": False}
 DASH = "—"
+
+
+def added_date(raw: str) -> str:
+    """'2024-05-06T07:08:09' / '2024-05-06 07:08:09' / '2024/5/6' -> '2024-05-06' ('' if none)."""
+    s = (raw or "").strip()
+    if not s:
+        return ""
+    head = s.replace("T", " ").split(" ", 1)[0].replace("/", "-")
+    parts = head.split("-")
+    if len(parts) == 3 and all(p.isdigit() for p in parts):
+        return f"{int(parts[0]):04d}-{int(parts[1]):02d}-{int(parts[2]):02d}"
+    return head[:10]
 
 
 def fmt_time(sec: float) -> str:
@@ -66,6 +88,20 @@ def layout_columns(columns: list[tuple], width: float) -> list[tuple[tuple, floa
     return out
 
 
+def disc_headers(tracks: list[Track]) -> dict[int, int]:
+    """{row: disc number} of the first song of each disc, for an album that has songs of 2 or more discs (a song
+    without a disc number counts as disc 1, like the sort order). One disc or no disc numbers: {} (no header)."""
+    discs = [t.disc_number or 1 for t in tracks]
+    if len(set(discs)) < 2:
+        return {}
+    out, prev = {}, None
+    for i, d in enumerate(discs):
+        if d != prev:
+            out[i] = d
+            prev = d
+    return out
+
+
 class TrackModel(QAbstractListModel):
     """Rows = tracks. `numbered`: show the list position in # (Songs, playlists) instead of the
     tag's track number (album detail)."""
@@ -79,11 +115,14 @@ class TrackModel(QAbstractListModel):
         self._rows: dict[int, int] | None = None
         self._playable: dict[str, bool] = {}
         self.art_path = lambda t: t.path
+        self.sections = False            # album detail: a "Disc n" band above each disc of a multi-disc album
+        self.disc_heads: dict[int, int] = {}
 
     def set_tracks(self, tracks: list[Track]) -> None:
         self.beginResetModel()
         self.tracks = tracks
         self._rows = None
+        self.disc_heads = disc_headers(tracks) if self.sections else {}
         self.endResetModel()
 
     def row_of(self, track_id: int | None) -> int:
@@ -132,7 +171,21 @@ class SongDelegate(QStyledItemDelegate):
         self.view = view
 
     def sizeHint(self, option, index):
-        return QSize(100, px(40))
+        m = self.view.tmodel
+        extra = px(HEAD_H) if index.row() in m.disc_heads else 0
+        return QSize(100, px(40) + extra)
+
+    def _head(self, p: QPainter, rect: QRectF, text: str) -> None:
+        """The band above the first song of a disc ("Disc 2"), with a
+        hairline to its right."""
+        font = theme.font(12, 700)
+        x = rect.x() + pxf(12)
+        cy = rect.y() + rect.height() / 2 + pxf(2)
+        cell = QRectF(x, cy - pxf(10), pxf(200), pxf(20))
+        self._text(p, cell, text, font, "MUTE", False)
+        tw = text_width(text, font)
+        p.setPen(QPen(qc("WELL"), max(1.0, pxf(1))))
+        p.drawLine(QPointF(x + tw + pxf(12), cy), QPointF(rect.right() - pxf(12), cy))
 
     def paint(self, p: QPainter, option, index):
         view, model = self.view, self.view.tmodel
@@ -145,6 +198,11 @@ class SongDelegate(QStyledItemDelegate):
         p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         rect = QRectF(option.rect).adjusted(pxf(8), 0, -pxf(8), 0)
+        disc = model.disc_heads.get(row)
+        head = tr("Disc {n}", n=disc) if disc is not None else None
+        if head is not None:
+            self._head(p, QRectF(rect.x(), rect.y(), rect.width(), pxf(HEAD_H)), head)
+            rect = rect.adjusted(0, pxf(HEAD_H), 0, 0)
         now = t.id == model.current_id
         sel = bool(option.state & QStyle.StateFlag.State_Selected)
         hover = bool(option.state & QStyle.StateFlag.State_MouseOver)
@@ -186,14 +244,32 @@ class SongDelegate(QStyledItemDelegate):
             elif key == "time":
                 self._text(p, cell, fmt_time(t.duration), theme.font(14, 500, tnum=True), "INK", True)
             elif key == "bpm":
-                v = f"{t.bpm:.0f}" if (t.bpm and not model.dim) else DASH
-                self._text(p, cell, v, theme.font(14, 500, tnum=True), "INK" if v != DASH else "SOFT", True)
+                # moum deck's analysis in ink; the player's provisional value fainter (and shown
+                # even without deck's database)
+                show = bool(t.bpm) and (t.bpm_prov or not model.dim)
+                v = f"{t.bpm:.0f}" if show else DASH
+                self._text(p, cell, v, theme.font(14, 500, tnum=True),
+                           "SOFT" if not show else ("MUTE" if t.bpm_prov else "INK"), True)
             elif key == "key":
-                v = t.key if (t.key and not model.dim) else DASH
-                self._text(p, cell, v, theme.font(14, 500), "INK" if v != DASH else "SOFT", False)
+                show = bool(t.key) and (t.key_prov or not model.dim)
+                v = t.key if show else DASH
+                self._text(p, cell, v, theme.font(14, 500), "SOFT" if not show else ("MUTE" if t.key_prov else "INK"),
+                           False)
             elif key == "src":
-                name = SOURCE_NAMES.get(t.source, "")
+                name = source_label(t.source)
                 self._text(p, cell, name or DASH, theme.font(13, 500), "MUTE" if name else "SOFT", False)
+            elif key == "added":
+                d = added_date(t.added_at)
+                self._text(p, cell, d or DASH, theme.font(13, 500, tnum=True), "MUTE" if d else "SOFT", True)
+            elif key in ("label", "cat"):
+                v = t.label if key == "label" else t.catalog_no
+                self._text(p, cell, v or DASH, theme.font(13, 500), "MUTE" if v else "SOFT", False)
+            elif key == "bought":
+                d = t.purchase_date
+                self._text(p, cell, d or DASH, theme.font(13, 500, tnum=True), "MUTE" if d else "SOFT", True)
+            elif key == "price":
+                v = format_price(t.price, t.currency)
+                self._text(p, cell, v or DASH, theme.font(13, 500, tnum=True), "MUTE" if v else "SOFT", True)
         p.restore()
 
     @staticmethod
@@ -239,11 +315,12 @@ class SongListView(QListView):
         super().__init__(parent)
         self.setObjectName("bare")
         self.tmodel = TrackModel()
+        self.tmodel.sections = album_mode
         self.setModel(self.tmodel)
         self.album_mode = album_mode
         self.cols = dict(cols or DEFAULT_COLS)
         self.setItemDelegate(SongDelegate(self))
-        self.setUniformItemSizes(True)
+        self.setUniformItemSizes(not album_mode)       # an album page has taller rows where a disc starts
         self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -262,7 +339,11 @@ class SongListView(QListView):
         self._repaint.setInterval(30)
         self._repaint.timeout.connect(self.viewport().update)
         artwork_cache().ready.connect(self._art_ready)
-        self.setAccessibleName("Songs")
+        self.setAccessibleName(tr("Songs"))
+
+    def set_tracks(self, tracks: list[Track]) -> None:
+        self.setUniformItemSizes(not self.album_mode)
+        self.tmodel.set_tracks(tracks)
 
     def _art_ready(self, _path: str) -> None:
         if not self._repaint.isActive():
@@ -351,6 +432,7 @@ class SongHeader(QWidget):
         self.sort_desc = False
         self.setMouseTracking(True)
         self._hover = None
+        self._labels = {c[0]: tr(c[1]) for c in COLUMNS}      # "TITLE" -> "タイトル" (the shell is rebuilt on a language change)
         f = theme.font(11, 700, 0.05)
         from PySide6.QtGui import QFontMetricsF
 
@@ -404,7 +486,7 @@ class SongHeader(QWidget):
         f = theme.font(11, 700, 0.05)
         p.setFont(f)
         for c, r in self._cells():
-            label = c[1]
+            label = self._labels[c[0]]
             on = self.sortable and c[4] is not None and c[4] == self.sort_key
             if on:
                 label += " ↓" if self.sort_desc else " ↑"

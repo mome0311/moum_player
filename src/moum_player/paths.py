@@ -42,6 +42,12 @@ def settings_path() -> Path:
     return app_data_dir() / "settings.json"
 
 
+def default_backup_dir() -> Path:
+    """Where Convert puts the original files it replaced: <Music>/moum player backup, next to (never inside)
+    the library folder."""
+    return default_music_dir().parent / "moum player backup"
+
+
 def default_music_dir() -> Path:
     """Where "Copy and organise" puts imported songs unless Settings › Library says otherwise:
     ~/Music/moum player. `MOUM_PLAYER_MUSIC_DIR` overrides it (tests always set it). Not created

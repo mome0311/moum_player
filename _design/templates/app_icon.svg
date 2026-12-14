@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- moum player app icon template: 1024 x 1024 master. Used for the window / taskbar icon and the .ico
+     (16, 24, 32, 48, 64, 128, 256). Transparent background outside the shape.
+     Current mark: ACC #0b7f78 disc, centre dot #d4ccc3 at 1/3 of the diameter.
+     Guides: hide the "guides" layer before export. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <g id="artwork">
+    <circle cx="512" cy="512" r="496" fill="#0b7f78"/>
+    <circle cx="512" cy="512" r="170.7" fill="#d4ccc3"/>
+  </g>
+  <g id="guides" fill="none" stroke="#ff00ff" stroke-width="4" stroke-dasharray="16 12">
+    <!-- full canvas -->
+    <rect x="2" y="2" width="1020" height="1020"/>
+    <!-- recommended safe area (Windows icons may fill it fully; keep key detail inside 90 %) -->
+    <rect x="51" y="51" width="922" height="922" stroke="#00c8ff"/>
+    <!-- 16 px grid: one cell = 1 px at 16 x 16. Detail thinner than one cell disappears at 16 px -->
+    <path d="M64 0V1024M128 0V1024M192 0V1024M256 0V1024M320 0V1024M384 0V1024M448 0V1024M512 0V1024M576 0V1024M640 0V1024M704 0V1024M768 0V1024M832 0V1024M896 0V1024M960 0V1024M0 64H1024M0 128H1024M0 192H1024M0 256H1024M0 320H1024M0 384H1024M0 448H1024M0 512H1024M0 576H1024M0 640H1024M0 704H1024M0 768H1024M0 832H1024M0 896H1024M0 960H1024" stroke="#ffb000" stroke-width="1.5" stroke-dasharray="none" opacity="0.5"/>
+  </g>
+</svg>

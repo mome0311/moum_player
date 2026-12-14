@@ -4,12 +4,13 @@ menus. Sizes are mock-up px through theme.px(); colours are read from the live t
 (the shell is rebuilt on a theme / display-size change, see MainWindow._rebuild_shell)."""
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFontMetricsF, QIcon, QKeySequence, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QAbstractButton, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QProxyStyle,
-                               QSizePolicy, QSlider, QStyle, QWidget)
+                               QScrollArea, QSizePolicy, QSlider, QStyle, QToolTip, QWidget)
 
 from . import icons, theme
+from .i18n import tr
 from .shadow import paint_shadow
 from .theme import px, pxf, qc
 
@@ -133,7 +134,13 @@ class Heading(QWidget):
         return QSize(int(w) + 2, int(round(self.line_px() * (2 if self._l2 is not None else 1))))
 
     def minimumSizeHint(self):
-        return QSize(px(40), self.sizeHint().height())
+        """The text stays readable: a layout squeezes the controls next to it first; only a very long title
+        (wider than `keep_px`) may shrink and be elided."""
+        if self.keep_px <= 40:
+            return QSize(px(40), self.sizeHint().height())
+        return QSize(min(self.sizeHint().width(), px(self.keep_px)), self.sizeHint().height())
+
+    keep_px = 40                  # a page header sets more (LibraryPage: 260)
 
     def paintEvent(self, e):
         p = painter(self)
@@ -167,6 +174,32 @@ class Dot(QWidget):
             c = QRectF(self.rect()).center()
             p.setBrush(qc(self.inner_token))
             p.drawEllipse(QRectF(c.x() - d / 2, c.y() - d / 2, d, d))
+
+
+class LogoMark(QWidget):
+    """The brand mark (ui/assets/logo_mark.svg) at `size` mock-up px, rendered at the device pixel ratio and
+    cached (icons.logo_pixmap). Falls back to the old drawn teal disc if the asset is missing."""
+
+    def __init__(self, size: float, parent=None):
+        super().__init__(parent)
+        self.d = size
+        self.setFixedSize(px(size), px(size))
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.setAccessibleName(tr("moum player logo"))
+
+    def paintEvent(self, e):
+        p = painter(self)
+        pm = icons.logo_pixmap(self.width(), self.devicePixelRatioF())
+        if pm is None:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(qc("ACC"))
+            p.drawEllipse(QRectF(self.rect()))
+            c = QRectF(self.rect()).center()
+            d = self.width() / 3
+            p.setBrush(qc("GROUND"))
+            p.drawEllipse(QRectF(c.x() - d / 2, c.y() - d / 2, d, d))
+        else:
+            p.drawPixmap(QRectF(self.rect()), pm, QRectF(pm.rect()))
 
 
 # ---- buttons -------------------------------------------------------------------------------------------------
@@ -309,8 +342,8 @@ class WindowButton(_Button):
         self.setFixedSize(px(40), px(28))
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setCursor(Qt.CursorShape.ArrowCursor)
-        self.setToolTip({"min": "Minimise", "max": "Maximise", "close": "Close"}[kind])
-        self.setAccessibleName({"min": "Minimise", "max": "Maximise", "close": "Close"}[kind])
+        self.setToolTip({"min": tr("Minimise"), "max": tr("Maximise"), "close": tr("Close")}[kind])
+        self.setAccessibleName({"min": tr("Minimise"), "max": tr("Maximise"), "close": tr("Close")}[kind])
 
     def paintEvent(self, e):
         p = painter(self)
@@ -331,12 +364,27 @@ class WindowButton(_Button):
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.setPen(QPen(fg, b))
             win = self.window()
-            if win is not None and win.isMaximized():
-                o = pxf(2)
-                p.drawRoundedRect(QRectF(c.x() - s / 2 + o, c.y() - s / 2 - o + b / 2, s - o - b / 2, s - o - b / 2),
-                                  pxf(1.5), pxf(1.5))
-                p.drawRoundedRect(QRectF(c.x() - s / 2 + b / 2, c.y() - s / 2 + o + b / 2, s - o - b, s - o - b),
-                                  pxf(1.5), pxf(1.5))
+            maxed = win is not None and win.isMaximized()
+            want = tr("Restore down") if maxed else tr("Maximise")
+            if self.toolTip() != want:
+                self.setToolTip(want)
+                self.setAccessibleName(want)
+            if maxed:
+                # "restore": a front square, and only the top / right edges of the square behind it (the
+                # hidden part is not drawn, so the two outlines do not cross)
+                o = pxf(2.5)
+                side = s - o
+                front = QRectF(c.x() - s / 2 + b / 2, c.y() - s / 2 + o + b / 2, side - b, side - b)
+                p.drawRoundedRect(front, pxf(1.5), pxf(1.5))
+                back = QPainterPath()
+                x0, y0 = front.left() + o, front.top() - o          # the back square's top-left
+                x1, y1 = front.right() + o, front.bottom() - o      # its bottom-right
+                back.moveTo(x0, front.top())
+                back.lineTo(x0, y0)
+                back.lineTo(x1, y0)
+                back.lineTo(x1, y1)
+                back.lineTo(front.right(), y1)
+                p.drawPath(back)
             else:
                 p.drawRoundedRect(QRectF(c.x() - s / 2 + b / 2, c.y() - s / 2 + b / 2, s - b, s - b), pxf(2), pxf(2))
         else:
@@ -418,6 +466,7 @@ class Segmented(QWidget):
     def __init__(self, options: list[tuple[str, str]], current: str, parent=None, track: str = "TILE",
                  vpad: float = 8, disabled: dict | None = None):
         super().__init__(parent)
+        options = [(k, tr(lbl)) for k, lbl in options]          # option names are translated here
         self.options, self.current, self.track = options, current, track
         self.disabled = dict(disabled or {})          # key -> reason
         self.setAttribute(Qt.WidgetAttribute.WA_Hover)
@@ -435,7 +484,7 @@ class Segmented(QWidget):
 
     def _sync_a11y(self) -> None:
         lbl = next((l for k, l in self.options if k == self.current), "")
-        self.setAccessibleDescription(f"Selected: {lbl}")
+        self.setAccessibleDescription(tr("Selected: {name}", name=lbl))
 
     def _rects(self) -> list[QRectF]:
         out, x = [], pxf(3)
@@ -543,7 +592,7 @@ class Toggle(_Button):
         self.setChecked(on)
         self.setFixedSize(px(44), px(26))
         if name:
-            self.setAccessibleName(name)
+            self.setAccessibleName(tr(name))
         self.toggled.connect(lambda _on: self.update())
 
     def paintEvent(self, e):
@@ -576,9 +625,9 @@ class Toggle(_Button):
 class ProgressBar(QWidget):
     """A flat bar: --well track, fill (--ink / --acc), height `h`, radius h/2."""
 
-    def __init__(self, h: float = 5, fill: str = "INK", parent=None):
+    def __init__(self, h: float = 5, fill: str = "INK", parent=None, track: str = "WELL"):
         super().__init__(parent)
-        self.h, self.fill, self.frac = h, fill, 0.0
+        self.h, self.fill, self.frac, self.track = h, fill, 0.0, track
         self.setFixedHeight(px(h))
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
@@ -593,7 +642,7 @@ class ProgressBar(QWidget):
         r = QRectF(self.rect())
         rad = r.height() / 2
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(qc("WELL"))
+        p.setBrush(qc(self.track))
         p.drawRoundedRect(r, rad, rad)
         if self.frac > 0:
             p.setBrush(qc(self.fill))
@@ -613,6 +662,39 @@ class Slider(QSlider):
         self.setFixedHeight(px(height))
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
+        # seek bar marks (moum deck's hot cues / loops), in seconds of a `mark_len` long song
+        self.cues: list[tuple[float, str, str]] = []      # (sec, colour, label)
+        self.loops: list[tuple[float, float]] = []
+        self.mark_len = 0.0
+
+    def set_marks(self, cues: list[tuple[float, str, str]], loops: list[tuple[float, float]]) -> None:
+        if cues != self.cues or loops != self.loops:
+            self.cues, self.loops = list(cues), list(loops)
+            self.update()
+
+    def set_mark_length(self, sec: float) -> None:
+        if abs(sec - self.mark_len) > 1e-3:
+            self.mark_len = float(sec)
+            self.update()
+
+    def _mark_x(self, sec: float) -> float:
+        i = pxf(self.inset)
+        return i + (float(self.width()) - 2 * i) * min(1.0, max(0.0, sec / self.mark_len))
+
+    def cue_at(self, x: float) -> tuple[float, str, str] | None:
+        """The cue drawn under / next to x (within 6 px), for the tooltip."""
+        if self.mark_len <= 0:
+            return None
+        best = min(self.cues, key=lambda c: abs(self._mark_x(c[0]) - x), default=None)
+        return best if best is not None and abs(self._mark_x(best[0]) - x) <= pxf(6) else None
+
+    def event(self, e):
+        if e.type() == QEvent.Type.ToolTip and self.cues:
+            c = self.cue_at(e.pos().x())
+            if c is not None:
+                QToolTip.showText(e.globalPos(), c[2], self)
+                return True
+        return super().event(e)
 
     def _value_at(self, x: float) -> int:
         i = pxf(self.inset)
@@ -658,6 +740,19 @@ class Slider(QSlider):
         if fx > 0:
             p.setBrush(qc("INK"))
             p.drawRoundedRect(QRectF(0, y, fx, g), g / 2, g / 2)
+        if self.mark_len > 0 and (self.cues or self.loops):
+            L = self.mark_len
+            band = qc("ACC", 0.45)
+            for a, b in self.loops:                       # loops: a band over the groove
+                x0, x1 = w * min(1.0, a / L), w * min(1.0, b / L)
+                p.setBrush(band)
+                p.drawRoundedRect(QRectF(x0, y - pxf(1), max(pxf(3), x1 - x0), g + pxf(2)), pxf(2), pxf(2))
+            tw, th = pxf(3), min(h, g + pxf(9))
+            for sec, color, _l in self.cues:              # hot cues: a short bar in the cue's colour
+                c = QColor(color) if color and QColor.isValidColorName(color) else qc("ACC")
+                x = w * min(1.0, max(0.0, sec / L))
+                p.setBrush(c)
+                p.drawRoundedRect(QRectF(x - tw / 2, (h - th) / 2, tw, th), tw / 2, tw / 2)
         if self.show_knob:
             k, ring = pxf(self.knob), pxf(3)
             cx = min(max(fx, 0.0), w)
@@ -672,8 +767,10 @@ class SearchBox(QFrame):
     """Pill search field: icon, bare QLineEdit, "Ctrl F" badge when empty / round x when not;
     2 px --acc outline while focused. `edit` is the QLineEdit."""
 
-    def __init__(self, placeholder: str, parent=None):
+    def __init__(self, placeholder: str, parent=None, short_placeholder: str = ""):
         super().__init__(parent)
+        self._full_ph = placeholder
+        self._short_ph = short_placeholder
         self.edit = QLineEdit(self)
         self.edit.setObjectName("bare")
         self.edit.setFont(theme.font(14, 500))
@@ -695,7 +792,7 @@ class SearchBox(QFrame):
         self.badge.setFixedSize(int(text_width("Ctrl F", f) + pxf(16)) + 1, int(QFontMetricsF(f).height() + pxf(4)))
         self.badge.paintEvent = self._paint_badge
         self.setFixedHeight(px(40))
-        self.setMinimumWidth(px(200))
+        self.setMinimumWidth(px(130))
         self.setMaximumWidth(px(340))
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         self.edit.textChanged.connect(self._sync)
@@ -703,6 +800,24 @@ class SearchBox(QFrame):
 
     def sizeHint(self):
         return QSize(px(340), px(40))
+
+    def _fit_placeholder(self) -> None:
+        """The full hint when it fits the field, else the short one - never a clipped "...". """
+        if not self._short_ph:
+            return
+        avail = self.edit.width() - px(4)
+        full_fits = text_width(self._full_ph, self.edit.font()) <= avail
+        want = self._full_ph if full_fits else self._short_ph
+        if self.edit.placeholderText() != want:
+            self.edit.setPlaceholderText(want)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._fit_placeholder()
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self._fit_placeholder()
 
     def _paint_badge(self, e):
         p = painter(self.badge)
@@ -713,10 +828,16 @@ class SearchBox(QFrame):
         p.setPen(qc("MUTE"))
         p.drawText(QRectF(self.badge.rect()), int(Qt.AlignmentFlag.AlignCenter), "Ctrl F")
 
-    def _sync(self, *_a) -> None:
+    def sync(self) -> None:
+        """Redraw the badge / clear button from the text. Needed after the text was set with the edit's signals
+        blocked (they are what normally keeps the two in step)."""
         has = bool(self.edit.text())
         self.badge.setVisible(not has)
         self.clear_btn.setVisible(has)
+        self.update()
+
+    def _sync(self, *_a) -> None:
+        self.sync()
 
     def _clear(self) -> None:
         self.edit.clear()
@@ -759,8 +880,8 @@ class _ClearX(_Button):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setFixedSize(px(26), px(26))
-        self.setToolTip("Clear")
-        self.setAccessibleName("Clear search")
+        self.setToolTip(tr("Clear"))
+        self.setAccessibleName(tr("Clear search"))
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
 
     def paintEvent(self, e):
@@ -804,23 +925,53 @@ class Chip(_Button):
 
 # ---- status: DB pill, banner, toast ------------------------------------------------------------------------------
 class DbPill(QWidget):
-    """Sidebar foot: 7 px dot + "deck DB · connected" (11/700) on --raised, tooltip = explanation."""
+    """Sidebar foot: 7 px dot + "deck DB · connected" (11/700) on --raised, tooltip = explanation.
+    Compact (the sidebar's icon-only rail): just a round 28 px badge with the dot; the tooltip then says the
+    label too."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.label, self.dot = "deck DB · connected", "ACC"
+        self.label, self.dot = tr("deck DB · connected"), "ACC"
+        self.tip = ""
+        self.compact = False
         self.setFixedHeight(px(28))
         self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
 
     def set_state(self, label: str, dot: str, tip: str) -> None:
-        self.label, self.dot = label, dot
-        self.setToolTip(tip)
+        self.label, self.dot, self.tip = label, dot, tip
+        self._sync_tip()
         self.setAccessibleName(f"{label}. {tip}")
         self.updateGeometry()
         self.update()
 
+    def set_compact(self, on: bool) -> None:
+        if on == self.compact:
+            return
+        self.compact = on
+        if on:
+            self.setFixedSize(px(28), px(28))
+        else:
+            self.setMinimumSize(0, 0)
+            self.setMaximumSize(16777215, 16777215)
+            self.setFixedHeight(px(28))
+        self._sync_tip()
+        self.updateGeometry()
+        self.update()
+
+    def _sync_tip(self) -> None:
+        if not self.compact:
+            self.setToolTip(self.tip)
+        else:
+            self.setToolTip(f"{self.label}\n{self.tip}" if self.tip else self.label)
+
     def sizeHint(self):
+        if self.compact:
+            return QSize(px(28), px(28))
         return QSize(int(pxf(10) * 2 + pxf(7) + pxf(8) + text_width(self.label, theme.font(11, 700))) + 1, px(28))
+
+    def minimumSizeHint(self):
+        # may get narrower than its text (elided) when the sidebar is dragged narrow
+        return QSize(px(28) if self.compact else px(60), px(28))
 
     def paintEvent(self, e):
         p = painter(self)
@@ -828,6 +979,11 @@ class DbPill(QWidget):
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(qc("RAISED"))
         p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
+        if self.compact:
+            d = pxf(9)
+            p.setBrush(qc(self.dot))
+            p.drawEllipse(QRectF((r.width() - d) / 2, (r.height() - d) / 2, d, d))
+            return
         d = pxf(7)
         p.setBrush(qc(self.dot))
         p.drawEllipse(QRectF(pxf(10), (r.height() - d) / 2, d, d))
@@ -852,7 +1008,7 @@ class Banner(Tile):
         self.label.setWordWrap(True)
         self.label.setFont(theme.font(14, 500))
         self.label.setStyleSheet(f"color: {theme.INK}; background: transparent;")
-        self.button = PillButton("Retry", 34, (16, 16), "INK", "PAPER", hover=None, size=13, weight=700)
+        self.button = PillButton(tr("Retry"), 34, (16, 16), "INK", "PAPER", hover=None, size=13, weight=700)
         lay.addWidget(self.dot, 0, Qt.AlignmentFlag.AlignVCenter)
         lay.addWidget(self.label, 1)
         lay.addWidget(self.button, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -877,6 +1033,7 @@ class Toast(QWidget):
     button or a click). `kind` lets the window tell its toasts apart (e.g. "unplayable")."""
 
     M = 32                                            # transparent margin for the shadow
+    dismissed = Signal()                              # a click on the body hid this toast
 
     def __init__(self, parent: QWidget):
         super().__init__(parent)
@@ -899,7 +1056,9 @@ class Toast(QWidget):
         self.lay.addWidget(self.dot, 0, Qt.AlignmentFlag.AlignVCenter)
         self.lay.addWidget(self.label, 1)
         self._m = m
-        self.setAccessibleName("Notification")
+        self.bottom_fn = None                          # () -> px from the bottom edge to the pill (default 136)
+        self.avoid_fn = None                           # () -> QRect (parent coordinates) the pill must not cover
+        self.setAccessibleName(tr("Notification"))
         parent.installEventFilter(self)
         self.hide()
 
@@ -915,12 +1074,14 @@ class Toast(QWidget):
         self.label.setText(text)
         self.setToolTip(text)
         self.setAccessibleName(text)
-        self.setAccessibleDescription(", ".join(a[0] for a in actions))
+        self.setAccessibleDescription(", ".join(tr(a[0]) for a in actions))
         for b in self.buttons:
             self.lay.removeWidget(b)
+            b.hide()
             b.deleteLater()
         self.buttons = []
         for label, cb, primary in actions:
+            label = tr(label)
             if primary:
                 b = PillButton(label, 32, (14, 14), "PAPER", "INK", hover=None, size=13, weight=700)
             else:
@@ -958,8 +1119,28 @@ class Toast(QWidget):
         inner_h = max(lh + px(20), px(52) if self.buttons else px(40))
         w = fixed + lw + 2 * m
         h = inner_h + 2 * m
-        bottom = px(136)
-        self.setGeometry(int((par.width() - w) / 2), int(par.height() - bottom - inner_h - m), int(w), int(h))
+        bottom = self.bottom_fn() if self.bottom_fn is not None else px(136)
+        x, y = int((par.width() - w) / 2), int(par.height() - bottom - inner_h - m)
+        keep = self.avoid_fn() if self.avoid_fn is not None else None
+        if keep is not None and keep.isValid():
+            y = self._clear_of(keep, y, inner_h, par.height())
+        self.setGeometry(x, y, int(w), int(h))
+
+    def _clear_of(self, keep, y: int, inner_h: int, par_h: int) -> int:
+        """Move the pill (top edge `y` incl. the shadow margin) so that it does not cover `keep` (an open panel with
+        its buttons): under it, else over it - whichever side has room - else at the very top of the window."""
+        m, gap = self._m, px(12)
+        top, bottom = y + m, y + m + inner_h
+        if bottom <= keep.top() or top >= keep.bottom():
+            return y
+        below = par_h - keep.bottom()
+        above = keep.top()
+        need = inner_h + 2 * gap
+        if below >= need and below >= above:
+            return keep.bottom() + gap - m
+        if above >= need:
+            return keep.top() - gap - inner_h - m
+        return gap - m
 
     def paintEvent(self, e):
         p = painter(self)
@@ -975,6 +1156,7 @@ class Toast(QWidget):
         m = self._m
         if QRectF(self.rect()).adjusted(m, m, -m, -m).contains(e.position()):
             self.hide()
+            self.dismissed.emit()
         else:
             e.ignore()
 
@@ -1145,9 +1327,8 @@ class PopupMenu(QMenu):
                             | Qt.WindowType.NoDropShadowWindowHint)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setStyle(menu_style())
-        m = px(self.shadow_m)
-        p = px(self.pad)
-        self.setContentsMargins(m + p, m - px(14) + p, m + p, m + px(14) + p)
+        self._inset_l = self._inset_t = None          # shadow room left / above the panel (None: full margin)
+        self._apply_margins()
         self.setToolTipsVisible(True)
         self._min_w, self._w = min_width, width
         self.setFont(theme.font(13, 600))
@@ -1171,14 +1352,42 @@ class PopupMenu(QMenu):
                 return
         super().mouseReleaseEvent(e)
 
+    def _insets(self) -> tuple[int, int]:
+        m = px(self.shadow_m)
+        il = m if self._inset_l is None else self._inset_l
+        it = (m - px(14)) if self._inset_t is None else self._inset_t
+        return il, it
+
+    def _apply_margins(self) -> None:
+        m, p = px(self.shadow_m), px(self.pad)
+        il, it = self._insets()
+        self.setContentsMargins(il + p, it + p, m + p, m + px(14) + p)
+
     def panel_rect(self) -> QRectF:
         m = px(self.shadow_m)
-        return QRectF(self.rect()).adjusted(m, m - px(14), -m, -m - px(14))
+        il, it = self._insets()
+        return QRectF(self.rect()).adjusted(il, it, -m, -m - px(14))
 
     def popup_at(self, global_pos: QPoint) -> None:
-        """Open with the panel's top-left at `global_pos` (shadow margin compensated)."""
+        """Open with the panel's top-left at `global_pos` (shadow margin compensated). Next to the left /
+        top edge of a screen the shadow room on that side is trimmed: the menu window's top-left must stay
+        on the screen of `global_pos`, or Qt opens it on the neighbouring monitor (a maximized window's
+        File menu showing up on the display to the left)."""
+        from PySide6.QtGui import QGuiApplication
+
         m = px(self.shadow_m)
-        self.popup(QPoint(global_pos.x() - m, global_pos.y() - (m - px(14))))
+        scr = QGuiApplication.screenAt(global_pos) or self.screen()
+        g = scr.availableGeometry() if scr is not None else None   # Qt keeps popups out of the taskbar strip
+        il, it = m, m - px(14)
+        if g is not None:
+            il = max(0, min(il, global_pos.x() - g.left()))
+            it = max(0, min(it, global_pos.y() - g.top()))
+        self._inset_l, self._inset_t = il, it
+        self._apply_margins()
+        self.adjustSize()
+        if scr is not None and self.windowHandle() is not None:
+            self.windowHandle().setScreen(scr)
+        self.popup(QPoint(global_pos.x() - il, global_pos.y() - it))
 
     def paintEvent(self, e):
         p = painter(self)
@@ -1269,10 +1478,22 @@ class ChoiceChip(PillButton):
         self.update()
 
 
+class _FieldEdit(QLineEdit):
+    """A QLineEdit that shows the START of a long value: Qt leaves the cursor at the end after setText, so a
+    long title in a narrow field showed only its tail ("・ステップ (feat. …)"). While the user is typing in it
+    (focused) nothing is moved."""
+
+    def setText(self, text):
+        super().setText(text)
+        if not self.hasFocus():
+            self.setCursorPosition(0)
+
+
 def field(text: str = "") -> QLineEdit:
     """Edit properties input: height 40, --raised, radius 12, 14/600, 2 px --acc ring on focus
     (QSS `QLineEdit#field`, see theme.build_stylesheet)."""
-    e = QLineEdit(text)
+    e = _FieldEdit()
+    e.setText(text)
     e.setObjectName("field")
     e.setFont(theme.font(14, 600))
     e.setFixedHeight(px(40))
@@ -1289,7 +1510,7 @@ class DropHint(QWidget):
     def __init__(self, parent: QWidget):
         super().__init__(parent)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        self.setAccessibleName("Drop to import")
+        self.setAccessibleName(tr("Drop to import"))
 
     def paintEvent(self, e):
         from .i18n import tr
@@ -1302,7 +1523,7 @@ class DropHint(QWidget):
         p.setPen(QPen(qc("ACC"), w))
         p.drawRoundedRect(r, pxf(24), pxf(24))
         f1, f2 = theme.font(18, 800), theme.font(13, 500)
-        t1 = "Drop to import"
+        t1 = tr("Drop to import")
         t2 = tr("Folders, music files or an iTunes library XML.")
         wdt = max(text_width(t1, f1), text_width(t2, f2)) + pxf(56)
         h = QFontMetricsF(f1).height() + QFontMetricsF(f2).height() + pxf(36)
@@ -1321,10 +1542,84 @@ class DropHint(QWidget):
         p.drawText(QRectF(box.x(), y + h1, box.width(), QFontMetricsF(f2).height()), int(Qt.AlignmentFlag.AlignCenter), t2)
 
 
+def relayout_overlay(panel: QWidget) -> None:
+    """A panel whose content changed size: let the Overlay holding it place it again."""
+    w = panel.parentWidget()
+    while w is not None and not isinstance(w, Overlay):
+        w = w.parentWidget()
+    if w is not None:
+        w._place()
+        w.update()
+
+
+class FitScroll(QScrollArea):
+    """A panel's scrolling middle: its size hint is the content's own size, so the panel keeps its natural height,
+    and when the window is too short the panel shrinks around the pinned head / foot while this part scrolls.
+    The content never goes below its natural height (it scrolls instead of squeezing its rows)."""
+
+    def __init__(self, body: QWidget, content_width: int = 0, min_h: int = 120, parent=None):
+        super().__init__(parent)
+        self.body = body
+        self.content_width = content_width          # 0: the body's own width hint
+        self.min_h = min_h
+        self.setObjectName("bare")
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setWidgetResizable(True)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.viewport().setAutoFillBackground(False)
+        body.setAutoFillBackground(False)
+        self.setWidget(body)
+        body.setAutoFillBackground(False)
+        body.installEventFilter(self)
+
+    def eventFilter(self, obj, e):
+        if obj is self.body and e.type() == QEvent.Type.LayoutRequest:
+            self.body.setMinimumHeight(0)          # content came or went: measure it again
+            QTimer.singleShot(0, self._refit)
+        return False
+
+    def _refit(self) -> None:
+        try:
+            self._sync()
+            self.updateGeometry()
+            relayout_overlay(self)
+        except RuntimeError:
+            pass
+
+    def _body_height(self, w: int) -> int:
+        lay = self.body.layout()
+        if lay is None:
+            return self.body.sizeHint().height()
+        return max(lay.heightForWidth(w) if lay.hasHeightForWidth() else 0, lay.sizeHint().height())
+
+    def _sync(self) -> None:
+        vp = self.viewport()
+        w = vp.width() or self.content_width or self.body.sizeHint().width()
+        self.body.setMinimumHeight(self._body_height(max(1, w)))      # the viewport is already net of the bar
+
+    def sizeHint(self):
+        w = self.content_width or self.body.sizeHint().width()
+        self.body.setMinimumHeight(0)
+        h = self._body_height(max(1, w))
+        self.body.setMinimumHeight(h)
+        return QSize(w, h)
+
+    def minimumSizeHint(self):
+        return QSize(0, px(self.min_h))
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._sync()
+
+
 class Overlay(QWidget):
     """Window-modal layer (docs/UI_U0_PLAN.md D3): covers the whole window with the mock-up's
     veil rgba(20,19,18,0.38), centres a --paper panel (radius 28, shadow 0 30 80 rgba(20,15,10,.35))
-    and keeps Tab inside it. Esc or a click on the veil = `cancelled`."""
+    and keeps Tab inside it. Esc or a click on the veil = `cancelled`.
+
+    The panel sits in a scroll area: when the window is shorter than the panel's own minimum height,
+    the panel keeps that height and scrolls - it is never squeezed so its rows run into each other."""
 
     cancelled = Signal()
 
@@ -1335,7 +1630,15 @@ class Overlay(QWidget):
         self.radius = radius
         self.bg = bg
         self.modal_close = modal_close            # False: Esc / a click on the veil do nothing (export running)
-        panel.setParent(self)
+        sc = self._scroll = QScrollArea(self)
+        sc.setObjectName("bare")
+        sc.setFrameShape(QFrame.Shape.NoFrame)
+        sc.setWidgetResizable(False)
+        sc.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        sc.setAutoFillBackground(False)
+        sc.viewport().setAutoFillBackground(False)
+        sc.setWidget(panel)
+        panel.setAutoFillBackground(False)        # setWidget turns it on: a square fill over the rounded panel
         self.setAttribute(Qt.WidgetAttribute.WA_NoMousePropagation)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setAccessibleName(name)
@@ -1352,21 +1655,39 @@ class Overlay(QWidget):
     def set_panel(self, panel: QWidget) -> None:
         """Swap the panel (e.g. the edit form -> its confirmation)."""
         if self.panel is not None and self.panel is not panel:
-            self.panel.hide()
+            old = self._scroll.takeWidget()
+            if old is not None:
+                old.setParent(self)               # kept (the edit form comes back after its confirmation)
+                old.hide()
         self.panel = panel
-        panel.setParent(self)
+        self._scroll.setWidget(panel)
+        panel.setAutoFillBackground(False)
         panel.show()
         self._place()
         self.update()
 
+    def panel_rect(self) -> QRect:
+        """Where the panel shows (overlay coordinates)."""
+        return self._scroll.geometry()
+
     def _place(self) -> None:
-        p = self.panel
+        p, sc = self.panel, self._scroll
         p.adjustSize()
-        h = min(p.sizeHint().height(), self.height() - px(32))
-        w = min(p.sizeHint().width(), self.width() - px(32))
+        hint = p.sizeHint()
+        avail_h, avail_w = self.height() - px(32), self.width() - px(32)
+        w = min(hint.width(), avail_w)
         if p.minimumWidth() == p.maximumWidth():
             w = p.width()
-        p.setGeometry(int((self.width() - w) / 2), int((self.height() - h) / 2), w, h)
+        lay = p.layout()
+        min_h = max(p.minimumHeight(), lay.minimumSize().height() if lay is not None else 0)
+        ph = max(min(hint.height(), avail_h), min_h)
+        vis = max(1, min(ph, avail_h))
+        scrolls = ph > vis
+        sc.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded if scrolls
+                                      else Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        sb = sc.verticalScrollBar().sizeHint().width() if scrolls else 0
+        sc.setGeometry(int((self.width() - w) / 2), int((self.height() - vis) / 2), w, vis)
+        p.resize(w - sb, ph)
 
     def resizeEvent(self, e):
         self._place()
@@ -1374,14 +1695,14 @@ class Overlay(QWidget):
     def paintEvent(self, e):
         p = painter(self)
         p.fillRect(self.rect(), QColor(20, 19, 18, int(0.38 * 255)))
-        r = QRectF(self.panel.geometry())
+        r = QRectF(self.panel_rect())
         paint_shadow(p, r, pxf(self.radius), (pxf(30), pxf(80), (20, 15, 10, 0.35)))
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(qc(self.bg))
         p.drawRoundedRect(r, pxf(self.radius), pxf(self.radius))
 
     def mousePressEvent(self, e):
-        if not self.panel.geometry().contains(e.position().toPoint()) and self.modal_close:
+        if not self.panel_rect().contains(e.position().toPoint()) and self.modal_close:
             self.cancelled.emit()
 
     def keyPressEvent(self, e):

@@ -13,6 +13,7 @@ sort, selection, playback) lives here and survives the rebuild.
 """
 from __future__ import annotations
 
+import dataclasses
 import datetime
 import logging
 import os
@@ -24,23 +25,30 @@ from PySide6.QtCore import QEvent, QPoint, Qt, QTimer
 from PySide6.QtGui import QAction, QGuiApplication, QImage, QKeySequence, QShortcut
 from PySide6.QtWidgets import QApplication, QFileDialog, QHBoxLayout, QLineEdit, QMainWindow, QVBoxLayout, QWidget
 
-from .. import ffmpeg_setup, paths
+from .. import ffmpeg_setup, paths, startup_log
 from ..audio.devices import list_output_devices
+from ..audio.devices import exclusive_available
 from ..audio.engine import PLAYING, STOPPED, PlayerEngine
+from ..audio.levelling import LevelResolver
+from ..library.deck_gain import make_lookup as make_deck_gain_lookup
 from ..audio.queue import QueueItem
 from ..library import models as lm
 from ..library import overrides
 from ..library.cache import SORT_KEYS, LibraryCache, album_key
-from ..library.deck_reader import DeckChangeWatcher, read_library
-from ..library.player_db import SOURCE_NAMES, LibRow, Override, PlayerDB, PlayerDBError, path_key
-from ..settings import Settings
-from . import i18n, icons, theme
+from ..library.deck_reader import DeckChangeWatcher, TrackMarks, read_library, read_marks
+from ..library import purchase_sources as psrc
+from ..library.player_db import LibRow, Override, PlayerDB, PlayerDBError, path_key
+from ..settings import DEFAULTS, Settings
+from . import health_check_ui, i18n, icons, theme
 from .artwork_cache import artwork_cache
-from .edit_dialog import ConfirmPanel, EditPanel
+from .edit_dialog import PURCHASE_KEYS, EditPanel
 from .grid import Card
 from .i18n import tr, trn
 from .library_page import LibraryPage
-from .settings_panel import EXPORT_SOON, SettingsPanel
+from .panel_handle import (CONTENT_MIN, GAP, QUEUE_RANGE, SIDEBAR_EXPAND_AT, SIDEBAR_RAIL, SIDEBAR_RANGE, SIDEBAR_SNAP,
+                           PanelHandle)
+from .settings_panel import SettingsPanel
+from .settings_window import SettingsWindow
 from .shell import MenuBar, QueuePanel, Sidebar, Transport
 from .song_list import OPTIONAL, fmt_time
 from .theme import px
@@ -49,7 +57,11 @@ from .widgets import Overlay, PopupMenu, Toast, _Button, add_action, painter
 logger = logging.getLogger(__name__)
 
 VIEWS = ("songs", "albums", "artists", "playlists")
+VIEW_NAMES = {"songs": lambda: tr("Songs"), "albums": lambda: tr("Albums"), "artists": lambda: tr("Artists"),
+              "playlists": lambda: tr("Playlists")}
 NOT_YET = "Not available yet: this comes in a later stage of moum player."
+EXPORT_AGAIN_TIP = ("Repeats the last export with the same format, destination and options. You see a summary "
+                    "and press Start; Change… opens every choice.")
 IMPORT_DECK_LATER = "Not available yet: importing from moum deck comes in a later stage of moum player."
 OWN_ID_BASE = 1 << 40            # track ids of the player's own songs (deck's ids are small integers)
 DECK_RETRY_SEC = 60.0            # pending moum deck registrations are tried again this often
@@ -71,16 +83,28 @@ def open_url(url: str) -> bool:
 
 
 def queue_item(t: lm.Track) -> QueueItem:
-    return QueueItem(t.id, t.path, t.display_title, t.artist, t.album, t.duration)
+    return QueueItem(t.id, t.path, t.display_title, t.artist, t.album, t.duration,
+                     album_key=t.album.casefold().strip(), track_number=t.track_number, disc_number=t.disc_number)
+
+
 
 
 def plural(n: int, word: str) -> str:
-    return f"{n:,} {word}{'' if n == 1 else 's'}"
+    """"1 song" / "48 songs" (Japanese: "48曲"); word: song, album, artist, file."""
+    if word == "album":
+        return trn("{n:,} album", "{n:,} albums", n)
+    if word == "artist":
+        return trn("{n:,} artist", "{n:,} artists", n)
+    if word == "file":
+        return trn("{n:,} file", "{n:,} files", n)
+    if word == "playlist":
+        return trn("{n:,} playlist", "{n:,} playlists", n)
+    return trn("{n:,} song", "{n:,} songs", n)
 
 
 def total_text(sec: float) -> str:
     """Header totals: "4 h" from an hour on (as the mock-up), else "41 min"."""
-    return f"{round(sec / 3600)} h" if sec >= 3600 else f"{round(sec / 60)} min"
+    return tr("{n} h", n=round(sec / 3600)) if sec >= 3600 else tr("{n} min", n=round(sec / 60))
 
 
 class _Root(QWidget):
@@ -95,19 +119,22 @@ class MainWindow(QMainWindow):
         """startup(text, fraction, db_state=None): the splash screen's step callback (main.py)."""
         super().__init__()
         self._startup = startup
-        self._step("Opening library", 0.04)
+        self._step(tr("Opening library"), 0.04)
         self.settings = settings
         self.engine = engine
         self.media_keys = media_keys
         self.device_lister = device_lister
         self.cache = LibraryCache()
+        self._apply_artist_grouping()
         self._deck_db = Path(deck_db) if deck_db else None
         self._deck_watch: DeckChangeWatcher | None = None
         self._lib_stale = False
         self._db_state = lm.MISSING
         self._db_detail = ""
         self.view = settings.get("last_view") if settings.get("last_view") in VIEWS else "songs"
-        self.filter: tuple | None = None          # ("album", key) | ("artist", name) | ("pl", id)
+        self.filter: tuple | None = None          # ("album", key) | ("artist", name) | ("pl", id) | ("src", key)
+        self._src_view = "songs"                  # SOURCES pages: songs / albums / artists
+        self._return: tuple | None = None         # (view, filter) Back goes to from an album opened on a source
         self.sort_key = settings.get("sort_key") if settings.get("sort_key") in SORT_KEYS else "artist"
         self.sort_desc = bool(settings.get("sort_desc"))
         self.cols = dict(settings.get("columns"))
@@ -126,7 +153,13 @@ class MainWindow(QMainWindow):
         self._deck_tracks: list[lm.Track] = []        # every song (deck's + the player's own, incl. removed ones)
         self._deck_raw: list[lm.Track] = []           # deck's songs from the last good read
         self._deck_playlists: list[lm.Playlist] = []
-        self._own_rows: list[LibRow] = self.pdb.library_rows()   # the player's own songs (P2 import)
+        from ..library import skip_folders
+        skip_folders.configure(settings.get("skip_folder_names"))
+        self._skip_off = False                        # Undo of the "left out" toast: show them again until restart
+        self._own_hidden_keys: set[str] = set()       # their normalised paths
+        self._own_hidden = 0                          # own songs inside a skipped folder ("_original"), not shown
+        self._own_rows: list[LibRow] = self._load_own_rows()   # the player's own songs (P2 import)
+        startup_log.mark("player_db_opened")
         self._own_tracks: list[lm.Track] | None = None
         self._jobs: list = []                         # background jobs (rescan, moum deck registration)
         self._rescan_job = None
@@ -145,15 +178,18 @@ class MainWindow(QMainWindow):
         self._last_read = None                       # when the deck DB was last read (Settings › Library)
         self.mini = None                             # the mini player window (ui/mini_player.py)
         self._mini_pos = settings.get("mini_pos")
-        self._settings_sec: str | None = None        # the Settings section while Settings is open
+        self._settings_win: SettingsWindow | None = None   # the separate Settings window (one, reused)
+        self._convert_win = None                     # the Convert window (ui/convert_window.py; one, reused)
+        self._cd_win = None                          # the Import CD window (ui/cd_import_window.py; one, reused)
+        self.cd_backend = None                       # tests: a fake drive layer (default: cdrom.SystemBackend)
         ffmpeg_setup.set_custom_path(settings.get("ffmpeg_path") or None)
         self._prefetch_default = engine.prefetch_sec
         if not settings.get("gapless"):
             engine.prefetch_sec = 0.0                # the next song is opened only when this one ended: a gap
-        self._step("Reading moum deck database", 0.15)
+        self._step(tr("Reading moum deck database"), 0.15)
         theme.set_zoom(settings.get("display_scale"))
         theme.install(QApplication.instance())
-        self.setWindowTitle("moum player")
+        self.setWindowTitle(tr("moum player"))
         self.setWindowIcon(icons.app_icon())
         self.setAcceptDrops(True)                     # drop folders / files / an iTunes library XML to import
         self._build_actions()
@@ -161,6 +197,13 @@ class MainWindow(QMainWindow):
         self.engine.set_volume(settings.get("volume"))
         self.engine.set_shuffle(bool(settings.get("shuffle")))
         self.engine.set_repeat(settings.get("repeat"))
+        # Playback: exclusive mode (Windows), crossfade, volume levelling (audio/levelling.py: tags read off the UI thread)
+        self.engine.level_resolver = LevelResolver(deck_db=make_deck_gain_lookup(self.deck_db_path))
+        self.engine.set_levelling(settings.get("volume_levelling"))
+        self.engine.set_crossfade(settings.get("crossfade_sec"))
+        self.engine.exclusive = bool(settings.get("exclusive_mode")) and exclusive_available()
+        self._level_tip = None
+        self._exclusive_note = ""                   # why exclusive mode was not used the last time it was tried
         self._populate_devices()
         self._search_timer = QTimer(self)
         self._search_timer.setSingleShot(True)
@@ -181,6 +224,29 @@ class MainWindow(QMainWindow):
         self.timer.start(100)
         QApplication.instance().installEventFilter(self)
         self._report_player_db()
+        self._bpm_job = None
+        QTimer.singleShot(5000, self, self._auto_analyze)   # after start-up, not during it
+        health_check_ui.schedule(self)                       # the library health check (later, then daily)
+        from ..platform.autostart import Autostart
+
+        self.autostart = Autostart()                         # Settings > General > Open at sign-in (tests: a fake backend)
+        self._quitting = False                               # a real quit (tray Exit, File > Exit): not hidden to the tray
+        self._shutdown_done = False                          # the shutdown steps run once
+        self._tray_max: bool | None = None                   # was the window maximized when it went to the tray?
+        from .folder_watch_ui import WatchController
+        from .tray import TrayController
+        from .update_ui import UpdateController
+
+        QApplication.instance().aboutToQuit.connect(self._about_to_quit)
+        self.tray = TrayController(self)                     # Settings > General > Close button: keep playing in tray
+        self.tray.sync()
+        self.watch = WatchController(self)                   # Settings > Library > Watch folders
+        self.updater = UpdateController(self)                # Settings > Online > Check for updates
+        from .deck_relink_ui import DeckRelinkController
+
+        self.deck_relink = DeckRelinkController(self)        # moum deck follows the files moum player moved
+        QTimer.singleShot(4000, self, self.deck_relink.poll)  # leftovers of the last session: after start-up, not during it
+        startup_log.mark("window_constructed")
 
     def _step(self, text: str, frac: float, db_state=None) -> None:
         if self._startup is not None:
@@ -220,45 +286,63 @@ class MainWindow(QMainWindow):
             return a
 
         A = self.actions_by_name = {}
-        A["add_folder"] = act("Add folder…", lambda: self.add_folder(), "Ctrl+O", "Ctrl O")
-        A["add_files"] = act("Add files…", lambda: self.add_files())
-        A["import_itunes"] = act("Import iTunes library…", lambda: self.import_itunes())
-        A["import"] = act("Import from moum deck…", enabled=False, tip=tr(IMPORT_DECK_LATER))
-        A["export"] = act("Export library…", self.open_export, "Ctrl+E", "Ctrl E")
-        A["export_again"] = act("Export again to MOUM_USB", enabled=False, tip=tr(EXPORT_SOON))
-        A["show_in_folder"] = act("Show in folder", self.show_in_folder)
-        A["settings"] = act("Settings…", lambda: self.open_settings(), "Ctrl+,", "Ctrl ,")
-        A["exit"] = act("Exit", self.close, key="Alt F4")
-        A["edit"] = act("Edit properties…", self.edit_properties, "Ctrl+I", "Ctrl I")
-        A["find"] = act("Find", self.focus_search, "Ctrl+F", "Ctrl F")
-        A["select_all"] = act("Select all", self.select_all, "Ctrl+A", "Ctrl A")
-        A["copy"] = act("Copy", self.copy_selection, "Ctrl+C", "Ctrl C")
+        A["add_folder"] = act(tr("Add folder…"), lambda: self.add_folder(), "Ctrl+O", "Ctrl O")
+        A["add_files"] = act(tr("Add files…"), lambda: self.add_files())
+        A["import_itunes"] = act(tr("Import iTunes library…"), lambda: self.import_itunes())
+        A["import_cd"] = act(tr("Import CD…"), lambda: self.open_cd_import(), "Ctrl+Shift+I", "Ctrl Shift I")
+        A["import"] = act(tr("Import from moum deck…"), enabled=False, tip=tr(IMPORT_DECK_LATER))
+        A["export"] = act(tr("Export library…"), self.open_export, "Ctrl+E", "Ctrl E")
+        A["export_again"] = act(tr("Export again…"), self.open_export_again, tip=tr(EXPORT_AGAIN_TIP))
+        A["show_in_folder"] = act(tr("Show in folder"), self.show_in_folder)
+        A["settings"] = act(tr("Settings…"), lambda: self.open_settings(), "Ctrl+,", "Ctrl ,")
+        A["exit"] = act(tr("Exit"), self.quit_app, key="Alt F4")
+        A["edit"] = act(tr("Edit properties…"), self.edit_properties, "Ctrl+I", "Ctrl I")
+        A["find"] = act(tr("Find"), self.focus_search, "Ctrl+F", "Ctrl F")
+        A["select_all"] = act(tr("Select all"), self.select_all, "Ctrl+A", "Ctrl A")
+        A["copy"] = act(tr("Copy"), self.copy_selection, "Ctrl+C", "Ctrl C")
         # Del itself is handled by the song lists (a window-wide Del would eat it in text fields)
-        A["remove"] = act("Remove from library", lambda: self.remove_from_library(), key="Del")
+        A["remove"] = act(tr("Remove from library"), lambda: self.remove_from_library(), key="Del")
+        A["merge_artists"] = act(tr("Merge artist names…"), lambda: self.open_merge_artists())
+        A["organise"] = act(tr("Organise files…"), lambda: self.open_organise())
+        A["tidy_remixes"] = act(tr("Tidy single remixes…"), lambda: self.open_tidy_remixes())
+        A["convert"] = act(tr("Convert…"), lambda: self.open_convert())
+        A["write_files"] = act(tr("Write tags to files…"), lambda: self.open_write_tags())
+        A["undo_tag_writes"] = act(tr("Undo tag writes…"), lambda: self.open_undo_tags())
         for i, v in enumerate(VIEWS, 1):
-            A["view_" + v] = act(v.title(), lambda _c=False, v=v: self.set_view(v), f"Ctrl+{i}", f"Ctrl {i}",
+            A["view_" + v] = act(VIEW_NAMES[v](), lambda _c=False, v=v: self.set_view(v), f"Ctrl+{i}", f"Ctrl {i}",
                                  checkable=True)
-        A["show_queue"] = act("Show queue", self.toggle_queue, "Ctrl+Q", "Ctrl Q", checkable=True)
-        A["dark"] = act("Dark mode", self.toggle_dark, "Ctrl+D", "Ctrl D", checkable=True)
-        A["zoom_in"] = act("Zoom in", lambda: self.step_zoom(1), "Ctrl++|Ctrl+=|Ctrl+;", "Ctrl +")
-        A["zoom_out"] = act("Zoom out", lambda: self.step_zoom(-1), "Ctrl+-", "Ctrl −")
-        A["zoom_reset"] = act("Actual size", lambda: self.step_zoom(0), "Ctrl+0", "Ctrl 0", checkable=True)
-        A["mini"] = act("Mini player", self.toggle_mini, "Ctrl+M", "Ctrl M", checkable=True)
-        A["play"] = act("Play", self.toggle_play, "Space", "Space")
-        A["next"] = act("Next", self.next_track, "Ctrl+Right", "Ctrl →")
-        A["prev"] = act("Previous", self.previous_track, "Ctrl+Left", "Ctrl ←")
-        A["shuffle"] = act("Shuffle", self.toggle_shuffle, "Ctrl+S", "Ctrl S", checkable=True)
+        A["show_queue"] = act(tr("Show queue"), self.toggle_queue, "Ctrl+Q", "Ctrl Q", checkable=True)
+        A["toggle_sidebar"] = act(tr("Collapse sidebar"), self.toggle_sidebar, "Ctrl+B", "Ctrl B")
+        A["dark"] = act(tr("Dark mode"), self.toggle_dark, "Ctrl+D", "Ctrl D", checkable=True)
+        A["zoom_in"] = act(tr("Zoom in"), lambda: self.step_zoom(1), "Ctrl++|Ctrl+=|Ctrl+;", "Ctrl +")
+        A["zoom_out"] = act(tr("Zoom out"), lambda: self.step_zoom(-1), "Ctrl+-", "Ctrl −")
+        A["zoom_reset"] = act(tr("Actual size"), lambda: self.step_zoom(0), "Ctrl+0", "Ctrl 0", checkable=True)
+        A["mini"] = act(tr("Mini player"), self.toggle_mini, "Ctrl+M", "Ctrl M", checkable=True)
+        A["play"] = act(tr("Play"), self.toggle_play, "Space", "Space")
+        A["next"] = act(tr("Next"), self.next_track, "Ctrl+Right", "Ctrl →")
+        A["prev"] = act(tr("Previous"), self.previous_track, "Ctrl+Left", "Ctrl ←")
+        A["shuffle"] = act(tr("Shuffle"), self.toggle_shuffle, "Ctrl+S", "Ctrl S", checkable=True)
         for mode in ("off", "all", "one"):
-            A["repeat_" + mode] = act(f"Repeat {mode}", lambda _c=False, m=mode: self.set_repeat(m), checkable=True)
-        A["vol_up"] = act("Volume up", lambda: self.step_volume(0.1), "Ctrl+Up", "Ctrl ↑")
-        A["vol_down"] = act("Volume down", lambda: self.step_volume(-0.1), "Ctrl+Down", "Ctrl ↓")
-        A["keys"] = act("Keyboard shortcuts", lambda: self.open_settings("keys"), "F1", "F1")
-        A["notices"] = act("Third-party notices", self.open_notices)
-        A["about"] = act("About moum player", lambda: self.open_settings("about"))
-        A["refresh"] = act("Refresh library", lambda: self.load_library(force=True), "Ctrl+R")
+            A["repeat_" + mode] = act({"off": tr("Repeat off"), "all": tr("Repeat all"), "one": tr("Repeat one")}[mode],
+                                      lambda _c=False, m=mode: self.set_repeat(m), checkable=True)
+        A["vol_up"] = act(tr("Volume up"), lambda: self.step_volume(0.1), "Ctrl+Up", "Ctrl ↑")
+        A["vol_down"] = act(tr("Volume down"), lambda: self.step_volume(-0.1), "Ctrl+Down", "Ctrl ↓")
+        A["keys"] = act(tr("Keyboard shortcuts"), lambda: self.open_settings("keys"), "F1", "F1")
+        A["notices"] = act(tr("Third-party notices"), self.open_notices)
+        A["about"] = act(tr("About moum player"), lambda: self.open_settings("about"))
+        A["startup_log_folder"] = act(tr("Open startup log folder"), self.open_startup_log_folder)
+        A["startup_copy"] = act(tr("Copy last startup timings"), self.copy_startup_timings)
+        A["refresh"] = act(tr("Refresh library"), lambda: self.load_library(force=True), "Ctrl+R", "Ctrl R")
+        A["find_duplicates"] = act(tr("Find duplicates…"), self.open_duplicates)
+        A["find_missing"] = act(tr("Find missing files…"), self.open_relink)
+        A["find_covers"] = act(tr("Find missing covers…"), lambda: self.open_find_covers())
+        A["complete_tags"] = act(tr("Complete missing tags…"), lambda: self.open_complete_tags())
+        A["album_info_selected"] = act(tr("Look up info of the selected albums online…"),
+                                       lambda: self.open_album_lookup(self.selected_album_keys()))
+        A["album_info_all"] = act(tr("Look up info of all albums online…"), lambda: self.open_album_lookup())
         # keyboard only (README "Keyboard"): ← → seek 5 s; text fields keep their arrows (eventFilter)
-        A["seek_back"] = act("Seek back", lambda: self.seek_by(-SEEK_STEP), "Left")
-        A["seek_fwd"] = act("Seek forward", lambda: self.seek_by(SEEK_STEP), "Right")
+        A["seek_back"] = act(tr("Seek back"), lambda: self.seek_by(-SEEK_STEP), "Left")
+        A["seek_fwd"] = act(tr("Seek forward"), lambda: self.seek_by(SEEK_STEP), "Right")
         # menu bar from the keyboard: Alt + the first letter, F10 (or a lone Alt) opens File
         self._menu_keys = []
         for name in ("File", "Edit", "View", "Controls", "Help"):
@@ -269,15 +353,26 @@ class MainWindow(QMainWindow):
         sc.activated.connect(lambda: self.open_menu_from_keyboard("File"))
         self._menu_keys.append(sc)
 
+    def _rebuild_actions(self) -> None:
+        """Build the actions (menu texts) again in the live language; the old ones and their shortcuts go."""
+        for a in list(self.actions_by_name.values()):
+            self.removeAction(a)
+            a.deleteLater()
+        for sc in self._menu_keys:
+            sc.setEnabled(False)
+            sc.deleteLater()
+        self._build_actions()
+
     MENUS = (
-        ("File", ("add_folder", "add_files", "import_itunes", "import", "-", "export", "export_again", "-", "show_in_folder", "-", "settings", "-",
+        ("File", ("add_folder", "add_files", "import_itunes", "import_cd", "-", "export", "export_again", "-", "show_in_folder", "-", "settings", "-",
                   "exit")),
-        ("Edit", ("edit", "find", "-", "select_all", "copy", "-", "remove")),
-        ("View", ("view_songs", "view_albums", "view_artists", "view_playlists", "-", "show_queue", "dark", "-",
+        ("Edit", ("edit", "find", "-", "select_all", "copy", "-", "remove", "-", "merge_artists", "organise", "tidy_remixes", "convert", "write_files", "undo_tag_writes",
+                  "find_duplicates", "find_missing", "-", "find_covers", "complete_tags", "album_info_selected", "album_info_all")),
+        ("View", ("view_songs", "view_albums", "view_artists", "view_playlists", "-", "refresh", "-", "show_queue", "toggle_sidebar", "dark", "-",
                   "zoom_in", "zoom_out", "zoom_reset", "-", "mini")),
         ("Controls", ("play", "next", "prev", "-", "shuffle", "repeat_off", "repeat_all", "repeat_one", "-",
                       "vol_up", "vol_down")),
-        ("Help", ("keys", "notices", "-", "about")),
+        ("Help", ("keys", "notices", "-", "startup_copy", "startup_log_folder", "-", "about")),
     )
 
     def _make_menus(self) -> list[tuple[str, PopupMenu]]:
@@ -303,12 +398,15 @@ class MainWindow(QMainWindow):
 
     def _sync_actions(self) -> None:
         A = self.actions_by_name
+        self.refresh_export_again()
         for v in VIEWS:
             A["view_" + v].setChecked(self.view == v and self.filter is None)
         A["show_queue"].setChecked(self.queue_open)
+        A["toggle_sidebar"].setText((tr("Expand sidebar") if self.sidebar_collapsed() else tr("Collapse sidebar"))
+                                    + "\tCtrl B")
         A["dark"].setChecked(theme.is_dark())
         A["zoom_reset"].setChecked(theme.zoom_pct() == 100)
-        A["play"].setText(("Pause" if self.engine.state == PLAYING else "Play") + "\tSpace")
+        A["play"].setText((tr("Pause") if self.engine.state == PLAYING else tr("Play")) + "\tSpace")
         A["shuffle"].setChecked(self.engine.queue.shuffle)
         for mode in ("off", "all", "one"):
             A["repeat_" + mode].setChecked(self.engine.queue.repeat == mode)
@@ -317,7 +415,10 @@ class MainWindow(QMainWindow):
         A["add_folder"].setEnabled(self.pdb.writable)
         A["add_files"].setEnabled(self.pdb.writable)
         A["import_itunes"].setEnabled(self.pdb.writable)
+        A["convert"].setEnabled(self.pdb.writable and bool(self._selected_tracks()))
+        A["import_cd"].setEnabled(self.pdb.writable)
         A["remove"].setEnabled(bool(self._selected_tracks()))
+        A["album_info_selected"].setEnabled(bool(self.selected_album_keys()))
         A["copy"].setEnabled(bool(self._selected_tracks()))
         A["mini"].setChecked(self.mini is not None and self.mini.isVisible())
 
@@ -335,10 +436,12 @@ class MainWindow(QMainWindow):
         if not (WinFrame.supported() and _G.platformName() == "windows"):
             return
         self.frame = WinFrame(self, self._caption_at, self._set_max_hover)
+        self.frame.set_dark(theme.is_dark())             # applied once the frame is installed
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
 
     def showEvent(self, e):
         super().showEvent(e)
+        startup_log.watch_first_paint(self.centralWidget())
         f = self.frame
         if f is not None and not f.installed and not getattr(self, "_frame_failed", False):
             if not f.install():                      # fall back to the standard frame
@@ -400,10 +503,123 @@ class MainWindow(QMainWindow):
         # mock-up's frame (user decision after U1), instead of hiding earlier
         qp = getattr(self, "queue_panel", None)
         if qp is not None:
-            qp.setVisible(self.queue_open and self.width() >= QUEUE_MIN_WINDOW)
+            on = self.queue_open and self.width() >= QUEUE_MIN_WINDOW
+            qp.setVisible(on)
+            self.handle_queue.setVisible(on)
+            self._fit_panels()
+
+    # ---- panel widths (drag the borders sidebar | list | Up next) -----------------------------------------
+    def _panel_limits(self, key: str) -> tuple[int, int]:
+        lo, hi = SIDEBAR_RANGE if key == "sidebar_width" else QUEUE_RANGE
+        return px(lo), px(hi)
+
+    def sidebar_collapsed(self) -> bool:
+        return bool(self.settings.get("sidebar_collapsed"))
+
+    def set_sidebar_collapsed(self, on: bool, save: bool = True) -> None:
+        """Collapse the sidebar to the narrow icon-only rail, or expand it to the width it had. The full width
+        (settings sidebar_width) is kept while collapsed. Shown at once (no animation)."""
+        on = bool(on)
+        self.settings.set("sidebar_collapsed", on)
+        sb = getattr(self, "sidebar", None)
+        if sb is not None:
+            sb.set_rail(on)
+            self._fit_panels()
+        if save:
+            self.settings.save()
+
+    def toggle_sidebar(self) -> None:
+        self.set_sidebar_collapsed(not self.sidebar_collapsed())
+
+    def _panel_px(self, key: str) -> int:
+        """The wanted width of a panel in px at the current display size (stored: logical px at 100%)."""
+        lo, hi = self._panel_limits(key)
+        return min(hi, max(lo, px(self.settings.get(key))))
+
+    def _panel_room(self) -> int:
+        """Width the two side panels may take together: all but the margins, the handles and the list's minimum."""
+        q_vis = self.queue_panel.isVisibleTo(self.centralWidget())
+        avail = self.width() - 2 * px(16) - px(GAP) * (2 if q_vis else 1)
+        return avail - max(px(CONTENT_MIN), self.page.minimumSizeHint().width())
+
+    def _effective_widths(self) -> tuple[int, int]:
+        rail = self.sidebar_collapsed()
+        s = px(SIDEBAR_RAIL) if rail else self._panel_px("sidebar_width")
+        q = self._panel_px("queue_width")
+        s_lo = px(SIDEBAR_RAIL) if rail else self._panel_limits("sidebar_width")[0]
+        q_lo = self._panel_limits("queue_width")[0]
+        room = self._panel_room()
+        if not self.queue_panel.isVisibleTo(self.centralWidget()):
+            return min(s, max(s_lo, room)), q
+        if s + q > room:
+            q = max(q_lo, room - s)
+            if s + q > room:
+                s = max(s_lo, room - q)
+        return s, q
+
+    def _fit_panels(self) -> None:
+        if getattr(self, "queue_panel", None) is None:
+            return
+        s, q = self._effective_widths()
+        if self.sidebar.width() != s or self.sidebar.minimumWidth() != s:
+            self.sidebar.setFixedWidth(s)
+        self.queue_panel.set_width(q)
+
+    def _begin_panel_drag(self, key: str) -> None:
+        self._drag_start = self._effective_widths()[0 if key == "sidebar_width" else 1]
+        self._drag_saved = (key, self.settings.get(key), self.sidebar_collapsed())
+        self._sb_base = (self._drag_start, 0)          # sidebar: (its width, the mouse offset) the drag follows from
+
+    def _drag_panel(self, key: str, sign: int, dx: int) -> None:
+        """While a handle is dragged by `dx`: the panel next to it follows the mouse (sign -1: it is on the
+        right of the handle). Stays within its limits and leaves the list its minimum width."""
+        start = getattr(self, "_drag_start", None)
+        if start is None:
+            return
+        lo, hi = self._panel_limits(key)
+        if key == "sidebar_width":
+            base_w, dx0 = self._sb_base
+            want = base_w + dx - dx0
+            if self.sidebar_collapsed():                # the rail: drag it wide enough and it expands again
+                if want < px(SIDEBAR_EXPAND_AT):
+                    return
+                self.set_sidebar_collapsed(False, save=False)
+                start = self._panel_px("sidebar_width")                    # ... to the width it had
+                self._sb_base = (start, dx)
+                dx = 0
+            elif want < px(SIDEBAR_SNAP):                 # dragged narrower than the sidebar can be: snap to the rail
+                self.set_sidebar_collapsed(True, save=False)
+                self.settings.set("sidebar_width", self._drag_saved[1])     # the full width stays as it was
+                self._sb_base = (px(SIDEBAR_RAIL), dx)
+                return
+            else:
+                start, dx = base_w, dx - dx0
+        if key == "sidebar_width" and not self.queue_panel.isVisibleTo(self.centralWidget()):
+            other = 0                                   # Up next is hidden: it takes no room
+        else:
+            other = self._effective_widths()[1 if key == "sidebar_width" else 0]
+        room = self._panel_room() - other
+        target = min(hi, max(lo, min(start + sign * dx, room)))
+        self.settings.set(key, int(round(target / theme.zoom())))
+        self._fit_panels()
+
+    def _end_panel_drag(self) -> None:
+        self._drag_start = None
+        key, was, was_collapsed = getattr(self, "_drag_saved", (None, None, False))
+        if key is None or self.settings.get(key) != was or (
+                key == "sidebar_width" and self.sidebar_collapsed() != was_collapsed):   # a plain click writes nothing
+            self.settings.save()
+
+    def reset_panel_width(self, key: str) -> None:
+        if key == "sidebar_width" and self.sidebar_collapsed():
+            self.set_sidebar_collapsed(False, save=False)     # double-click on the rail: expand it (default width)
+        self.settings.set(key, DEFAULTS[key])
+        self._fit_panels()
+        self.settings.save()
 
     # ==== shell =================================================================================================
     def _build_shell(self) -> None:
+        self._level_tip = None                      # a new shell has no tooltip yet
         old = self.centralWidget()
         sel = self.songs_pane.selected_tracks() if old is not None else []
         root = _Root()
@@ -424,13 +640,25 @@ class MainWindow(QMainWindow):
 
         mid = QHBoxLayout()
         mid.setContentsMargins(px(16), 0, px(16), 0)
-        mid.setSpacing(px(16))
+        mid.setSpacing(0)                                    # the gaps are the draggable handles
         self.sidebar = Sidebar()
+        health_check_ui.attach_pill(self)                    # "Library · 3 to check" under the deck DB pill
         mid.addWidget(self.sidebar)
+        self.handle_sidebar = PanelHandle(tr("Resize sidebar"))
+        mid.addWidget(self.handle_sidebar)
         self.page = LibraryPage(self.effective_cols(), self.grid_mode)
         mid.addWidget(self.page, 1)
+        self.handle_queue = PanelHandle(tr("Resize Up next"))
+        mid.addWidget(self.handle_queue)
         self.queue_panel = QueuePanel()
         mid.addWidget(self.queue_panel)
+        self.handle_sidebar.setAccessibleDescription(tr("Drag to resize the sidebar. Double-click to reset."))
+        self.handle_queue.setAccessibleDescription(tr("Drag to resize Up next. Double-click to reset."))
+        for key, h, sign in (("sidebar_width", self.handle_sidebar, 1), ("queue_width", self.handle_queue, -1)):
+            h.started.connect(lambda k=key: self._begin_panel_drag(k))
+            h.dragged.connect(lambda dx, k=key, sg=sign: self._drag_panel(k, sg, dx))
+            h.finished.connect(self._end_panel_drag)
+            h.reset.connect(lambda k=key: self.reset_panel_width(k))
         lay.addLayout(mid, 1)
         lay.addSpacing(px(16))
 
@@ -442,6 +670,10 @@ class MainWindow(QMainWindow):
         lay.addWidget(tw)
         self.setCentralWidget(root)
         self.toast = Toast(root)
+        # an open panel (Export, Edit ...) keeps its buttons: the toast moves out of its way
+        self.toast.avoid_fn = lambda: (self.overlay.panel_rect() if getattr(self, "overlay", None) is not None
+                                       else None)
+        self.toast.dismissed.connect(self._hide_toasts)
 
         # aliases used across the window (and by tests)
         pg, tp = self.page, self.transport
@@ -465,13 +697,16 @@ class MainWindow(QMainWindow):
         mb.mini_btn.clicked.connect(self.toggle_mini)
         tp.mini_btn.clicked.connect(self.toggle_mini)
         tp.settings_btn.clicked.connect(lambda: self.open_settings())
-        mb.mini_btn.setAccessibleName("Mini player")
-        tp.mini_btn.setAccessibleName("Mini player")
-        tp.settings_btn.setAccessibleName("Settings")
+        mb.mini_btn.setAccessibleName(tr("Mini player"))
+        tp.mini_btn.setAccessibleName(tr("Mini player"))
+        tp.settings_btn.setAccessibleName(tr("Settings"))
         sb = self.sidebar
         sb.view_clicked.connect(self.set_view)
         sb.playlist_clicked.connect(self.open_playlist)
         sb.source_clicked.connect(self.open_source)
+        sb.manage_sources_requested.connect(self.manage_sources)
+        sb.toggle_requested.connect(self.toggle_sidebar)
+        sb.set_rail(self.sidebar_collapsed())
         self.search.setText(self._q)
         self.search.textChanged.connect(self._search_changed)
         self.search.installEventFilter(self)
@@ -490,6 +725,9 @@ class MainWindow(QMainWindow):
             view.remove_requested.connect(self.remove_from_library)
         pg.songs.header.sort_changed.connect(self._header_sort)
         self.grid.activated_card.connect(self._card_activated)
+        self.grid.menu_card.connect(self._card_menu)
+        pg.scope_changed.connect(self.set_source_view)
+        pg.album_sort_clicked.connect(self._album_sort_menu)
         hero = pg.album.hero
         hero.play_btn.clicked.connect(lambda: self._play_album(False))
         hero.shuffle_btn.clicked.connect(lambda: self._play_album(True))
@@ -524,7 +762,13 @@ class MainWindow(QMainWindow):
                                                             self.songs_pane.selectionModel().SelectionFlag.Select)
 
     def _rebuild_shell(self) -> None:
-        reopen = self._settings_sec                # Settings stays open across a theme / size / language change
+        if getattr(self, "_drag_start", None) is not None:
+            self._end_panel_drag()                 # a border drag in progress belongs to the old widgets: keep its width
+        sw = self._settings_win                    # Settings stays open across a theme / size / language change
+        reopen = sw.panel.section if sw is not None and sw.isVisible() else None
+        self.close_settings_window()               # saves its place; the new one is built in the new theme
+        self.close_cd_import_window()              # (not while it rips) it is painted in the old theme
+        self.close_convert_window()                # (not while it converts)
         self.close_overlay()                       # it belongs to the old widgets
         focus_search = self.search.hasFocus()
         theme.install(QApplication.instance())
@@ -546,16 +790,34 @@ class MainWindow(QMainWindow):
             self.open_settings(reopen)
 
     # ==== theme / display size / language ======================================================================
+    def _busy_blocks_rebuild(self) -> bool:
+        """The shell cannot be rebuilt while a panel with a running job is open (the Settings window is a
+        window of its own, so the look can be changed meanwhile): say so and put the controls back."""
+        ov = self.overlay
+        if ov is None or not getattr(ov.panel, "busy", lambda: False)():
+            return False
+        self.show_toast(tr("Another task is still running. Wait for it or cancel it first."), 4000, dot="WARN")
+        sp = self.settings_panel()
+        if sp is not None:
+            sp.show_section(sp.section)
+        return True
+
     def set_theme(self, name: str) -> None:
+        if self._busy_blocks_rebuild():
+            return
         name = theme.apply(name)
         self.settings.set("theme", name)
         self.settings.save()
+        if self.frame is not None:
+            self.frame.set_dark(theme.is_dark())         # the thin native frame follows the theme
         self._rebuild_shell()
 
     def toggle_dark(self) -> None:
         self.set_theme("light" if theme.is_dark() else "dark")
 
     def set_zoom(self, pct: int) -> None:
+        if self._busy_blocks_rebuild():
+            return
         pct = theme.set_zoom(pct)
         self.settings.set("display_scale", pct)
         self.settings.save()
@@ -565,10 +827,17 @@ class MainWindow(QMainWindow):
         self.set_zoom(theme.step_zoom(theme.zoom_pct(), direction))
 
     def set_language(self, code: str) -> None:
+        if self._busy_blocks_rebuild():
+            return
         i18n.set_language(code)
+        i18n.apply_qt_translator()
         self.settings.set("language", i18n.language())
         self.settings.save()
+        if self._devices:                                  # "System default" is a translated label
+            self._devices[0] = (tr("System default"), None)
+        self._rebuild_actions()                            # the menu items' texts
         self._rebuild_shell()
+        self.tray.retranslate()                            # the tray menu is built once: new language, new texts
 
     # ==== library ===============================================================================================
     def deck_db_path(self) -> Path:
@@ -578,6 +847,11 @@ class MainWindow(QMainWindow):
         return Path(custom) if custom else paths.default_deck_db_path()
 
     def load_library(self, force: bool = False) -> None:
+        if getattr(self, "_shutdown_done", False) or getattr(self, "_closing", False):
+            return                                   # a late timer / job signal must not reopen moum deck's DB
+        rl = getattr(self, "deck_relink", None)
+        if rl is not None and rl.running:
+            return                                   # the relink is writing moum deck's DB: do not hold a connection to it
         path = self.deck_db_path()
         w = self._deck_watch
         if w is None or w.path != path:
@@ -587,10 +861,11 @@ class MainWindow(QMainWindow):
         if not force and not self._lib_stale and self.cache.status == lm.OK and not w.poll():
             return
         w.arm()                                  # baseline before the read (see DeckChangeWatcher)
-        data = read_library(path)
+        data = read_library(path, skip_names=()) if self._skip_off else read_library(path)
+        startup_log.mark("deck_db_read")
         self._last_read = datetime.datetime.now()
         # splash "Checking N files" (D11): the player's own values applied + the library cache built
-        self._step(f"Checking {len(data.tracks):,} files", 0.55, data.status)
+        self._step(tr("Checking {n} files", n=f"{len(data.tracks):,}"), 0.55, data.status)
         self._lib_stale = data.status != lm.OK   # retry on the next poll
         if data.status != lm.OK:
             w.close()                            # do not hold a file we cannot read
@@ -600,13 +875,57 @@ class MainWindow(QMainWindow):
             return
         self._deck_raw = list(data.tracks)
         self._deck_playlists = list(data.playlists)
+        self._marks = None                       # cue points may have changed in moum deck too
         self._apply_library()
-        self._step("Loading artwork", 0.8)
+        self._step(tr("Loading artwork"), 0.8)
         self._show_db_state()
         self._refresh_sidebar()
         self.refresh()
         self._refresh_queue()
         self._update_now_playing()
+        # a file in both moum deck's database and player.db is one song: count unique normalised paths
+        self._notify_skipped(len({path_key(p) for p in data.hidden_paths} | self._own_hidden_keys))
+
+    # ---- songs inside a skipped folder ("_original"): hidden, never deleted --------------------------------
+    def _load_own_rows(self) -> list[LibRow]:
+        """player.db `library` without the songs inside a skipped folder (they stay in the database, so
+        nothing is lost if the setting changes). Counted in `_own_hidden`."""
+        from ..library import skip_folders
+
+        rows = self.pdb.library_rows()
+        if self._skip_off:
+            self._own_hidden = 0
+            return rows
+        keep = skip_folders.keep(rows, lambda r: r.path)
+        self._own_hidden = len(rows) - len(keep)
+        kept = {id(r) for r in keep}
+        self._own_hidden_keys = {path_key(r.path) for r in rows if id(r) not in kept}
+        return keep
+
+    def _notify_skipped(self, n: int) -> None:
+        """One-time (per count) toast: N songs left out because they sit in a skipped folder. The files stay;
+        Undo shows them again until the app is restarted."""
+        if n <= 0 or self._skip_off or self.settings.get("skip_hidden_notified") == n:
+            return
+        self.settings.set("skip_hidden_notified", n)
+        self.settings.save()
+        from ..library import skip_folders
+
+        names = skip_folders.label(self.settings.get("skip_folder_names"))
+        self.show_toast(trn("Left out of the library: {n} song in folders not to read ({names})",
+                            "Left out of the library: {n} songs in folders not to read ({names})", n, names=names),
+                        12000, actions=[("Undo", self.undo_skipped, True)], dot="ACC", kind="skipped")
+
+    def undo_skipped(self) -> None:
+        self._skip_off = True
+        self._own_changed_all()
+        self.show_toast(tr("Showing them again until moum player is restarted."), 6000, dot="ACC")
+
+    def _own_changed_all(self) -> None:
+        """Own rows + deck's read again (the skip list or its Undo changed)."""
+        self._own_rows = self._load_own_rows()
+        self._own_tracks = None
+        self.load_library(force=True)
 
     # ---- the player's own songs (P2) + deck's songs = the library shown ------------------------------------
     def own_tracks(self) -> list[lm.Track]:
@@ -616,35 +935,82 @@ class MainWindow(QMainWindow):
                 id=OWN_ID_BASE + int(r.id), path=r.path, title=r.title, artist=r.artist, album=r.album, genre=r.genre,
                 year=r.year, duration=r.duration, added_at=r.added_at, file_format=r.file_format,
                 track_number=r.track_number, disc_number=r.disc_number, own=True, tag_album_artist=r.album_artist,
-                album_artist=r.album_artist, missing=r.missing) for r in self._own_rows if r.id is not None]
+                album_artist=r.album_artist, missing=r.missing, bpm=r.bpm, key=r.musical_key,
+                bpm_prov=r.bpm is not None, key_prov=bool(r.musical_key), label=r.label, tag_label=r.label,
+                catalog_no=r.catalog_no, tag_catalog_no=r.catalog_no)
+                for r in self._own_rows if r.id is not None]
         return self._own_tracks
+
+    def _deck_with_moves(self) -> list[lm.Track]:
+        """deck's songs; those whose file the player moved / converted (player.db `moves`, not yet relinked in
+        moum deck's library) are shown at their new path, so edits and play counts - which moved with them -
+        keep applying."""
+        deck = self._deck_raw
+        try:
+            moves = self.pdb.pending_moves() if deck else []
+        except Exception:  # noqa: BLE001
+            moves = []
+        if not moves:
+            return deck
+        new_of = {path_key(a): b for a, b in moves}
+        out = []
+        for t in deck:
+            b = new_of.get(path_key(t.path))
+            if b is not None:
+                t = dataclasses.replace(t, path=b, file_format=os.path.splitext(b)[1].lstrip(".").lower())
+            out.append(t)
+        return out
 
     def _merged_tracks(self) -> list[lm.Track]:
         """deck's songs + the player's own, one row per file (normalised path): a file moum deck also
-        has shows deck's row (with BPM / key). Only deck songs whose file name matches one of the
-        player's are normalised, so a big deck library costs next to nothing."""
+        has shows deck's row (with BPM / key) - where deck has not analysed it yet, the player's
+        provisional BPM / key fill in. Only deck songs whose file name matches one of the player's
+        are normalised, so a big deck library costs next to nothing."""
         own = self.own_tracks()
-        deck = self._deck_raw
+        deck = self._deck_with_moves()
         if not own:
             return list(deck)
         names = {os.path.basename(t.path).casefold() for t in own}
-        deck_keys = {path_key(t.path) for t in deck
-                     if t.path.replace("\\", "/").rsplit("/", 1)[-1].casefold() in names}
-        return list(deck) + [t for t in own if path_key(t.path) not in deck_keys]
+        own_by_key = {path_key(t.path): t for t in own}
+        out, deck_keys = [], set()
+        for t in deck:
+            if t.path.replace("\\", "/").rsplit("/", 1)[-1].casefold() in names:
+                k = path_key(t.path)
+                deck_keys.add(k)
+                o = own_by_key.get(k)
+                if o is not None and ((not t.bpm and o.bpm) or (not t.key and o.key)
+                                      or o.tag_label or o.tag_catalog_no):
+                    t = dataclasses.replace(t)
+                    if not t.bpm and o.bpm:
+                        t.bpm, t.bpm_prov = o.bpm, True
+                    if not t.key and o.key:
+                        t.key, t.key_prov = o.key, True
+                    # the file's label / catalog number tags (an older deck has no such columns; a newer deck's
+                    # own value stays where the file tag is empty)
+                    t.tag_label = t.label = o.tag_label or t.tag_label
+                    t.tag_catalog_no = t.catalog_no = o.tag_catalog_no or t.tag_catalog_no
+            out.append(t)
+        return out + [t for t in own if path_key(t.path) not in deck_keys]
 
     def _apply_library(self) -> None:
         """Rebuild the shown library from deck's last read + the player's own songs + the overrides."""
         merged = self._merged_tracks()
         self._deck_tracks = merged
         self._keys = {}
+        startup_log.mark("tracks_merged")
         visible, removed = overrides.apply(merged, self._ov, self._art_files)
+        startup_log.mark("overrides_applied")
         self._removed_ids = {t.id for t in removed}
         self.cache.load(lm.LibraryData(status=self._db_state, message=self._db_detail, tracks=visible,
                                        playlists=self._deck_playlists, db_path=str(self.deck_db_path())))
+        startup_log.mark("cache_built")
+        startup_log.info(tracks=len(visible), deck_songs=len(self._deck_raw), own_songs=len(self._own_rows),
+                         overrides=len(self._ov), playlists=len(self._deck_playlists),
+                         deck_db_found=self._db_state != lm.MISSING, deck_db_status=self._db_state)
 
     def _own_changed(self) -> None:
         """player.db `library` changed (import, rescan, folder removed): show it."""
-        self._own_rows = self.pdb.library_rows()
+        self._own_rows = self._load_own_rows()
         self._own_tracks = None
         self._apply_library()
         self._refresh_sidebar()
@@ -655,23 +1021,23 @@ class MainWindow(QMainWindow):
     def _show_db_state(self) -> None:
         st = self._db_state
         if st == lm.OK:
-            self.sidebar.db.set_state("deck DB · connected", "ACC", tr("BPM and Key come from moum deck. Read-only."))
+            self.sidebar.db.set_state(tr("deck DB · connected"), "ACC", tr("BPM and Key come from moum deck. Read-only."))
             self.banner.hide()
         elif st == lm.LOCKED:
-            self.sidebar.db.set_state("deck DB · locked", "LOCKED", tr("In use by moum deck. Showing last values."))
+            self.sidebar.db.set_state(tr("deck DB · locked"), "LOCKED", tr("In use by moum deck. Showing last values."))
             self.banner.set_content(tr("moum deck is using its database right now. "
-                                       "BPM and Key will refresh when it is free."), "LOCKED", "Retry")
+                                       "BPM and Key will refresh when it is free."), "LOCKED", tr("Retry"))
             self.banner.show()
         elif st == lm.MISSING:
-            self.sidebar.db.set_state("deck DB · not found", "WARN", tr("Not found. BPM and Key hidden."))
-            self.banner.set_content(tr("moum deck database not found. BPM and Key are hidden until moum deck "
-                                       "has analysed your library."), "WARN", "Locate…")
+            self.sidebar.db.set_state(tr("deck DB · not found"), "WARN", tr("Not found. Provisional BPM and key shown."))
+            self.banner.set_content(tr("moum deck database not found. BPM and key shown fainter are moum player's "
+                                       "provisional values until moum deck has analysed your library."), "WARN", tr("Locate…"))
             self.banner.show()
         else:
-            self.sidebar.db.set_state("deck DB · error", "WARN",
+            self.sidebar.db.set_state(tr("deck DB · error"), "WARN",
                                       tr("The moum deck database could not be read: {detail}", detail=self._db_detail))
             self.banner.set_content(tr("The moum deck database could not be read: {detail}", detail=self._db_detail),
-                                    "WARN", "Locate…")
+                                    "WARN", tr("Locate…"))
             self.banner.show()
         dim = st == lm.MISSING
         for v in (self.songs_pane, self.album_pane):
@@ -686,8 +1052,8 @@ class MainWindow(QMainWindow):
             self.choose_library_file()
 
     def choose_library_file(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "moum deck library", str(paths.deck_app_data_dir()),
-                                              "SQLite (*.db);;All files (*)")
+        path, _ = QFileDialog.getOpenFileName(self, tr("moum deck library"), str(paths.deck_app_data_dir()),
+                                              "SQLite (*.db);;" + tr("All files") + " (*)")
         if path:
             self._deck_db = None
             self.settings.set("deck_db_path", path)
@@ -699,24 +1065,64 @@ class MainWindow(QMainWindow):
         the deck reader itself keeps returning them by name."""
         return sorted(self.cache.playlists, key=lambda p: p.id)
 
+    def album_sort(self) -> str:
+        o = self.settings.get("album_sort")
+        return o if o in ("new", "old", "az") else "new"
+
     def albums(self) -> list[lm.AlbumInfo]:
-        """Albums in the order they came into the library (lowest track id first), as the mock-up."""
-        return sorted(self.cache.albums(), key=lambda a: min((t.id for t in a.tracks), default=0))
+        """Albums in the order picked on the Albums page: by the date the album was added (its first
+        song's added date; songs without one count by their library order) - newest or oldest first -
+        or by name (the cache's natural order)."""
+        albums = self.cache.albums()
+        order = self.album_sort()
+        if order == "az":
+            return list(albums)
+
+        def added(a: lm.AlbumInfo):
+            dates = [t.added_at for t in a.tracks if t.added_at]
+            return (min(dates) if dates else "", min((t.id for t in a.tracks), default=0))
+        return sorted(albums, key=added, reverse=order == "new")
+
+    def _album_sort_menu(self) -> None:
+        from .library_page import ALBUM_SORTS
+        m = PopupMenu("checks", self, width=200)
+        cur = self.album_sort()
+        for k, label in ALBUM_SORTS.items():
+            a = add_action(m, tr(label), checkable=True, checked=k == cur)
+            a.triggered.connect(lambda _on=False, k=k: self.set_album_sort(k))
+        btn = self.page.album_sort_btn
+        g = btn.mapToGlobal(QPoint(btn.width(), btn.height() + px(8)))
+        m.adjustSize()
+        m.popup_at(QPoint(g.x() - px(200), g.y()))
+        self._open_popup = m
+
+    def set_album_sort(self, order: str) -> None:
+        if order in ("new", "old", "az") and order != self.album_sort():
+            self.settings.set("album_sort", order)
+            self.refresh()
 
     def source_counts(self) -> dict[str, int]:
-        counts = dict.fromkeys(SOURCE_NAMES, 0)
+        counts = {s.key: 0 for s in psrc.all_sources()}
         for t in self.cache.tracks:
             if t.source:
                 counts[t.source] = counts.get(t.source, 0) + 1
         return counts
 
+    def _apply_artist_grouping(self) -> bool:
+        """Settings > Library > Group artists by / Artist name exceptions -> the cache (display only)."""
+        s = self.settings
+        return self.cache.set_artist_grouping(s.get("artist_grouping"), s.get("artist_dont_split"),
+                                              s.get("artist_also_split"))
+
     def _refresh_sidebar(self) -> None:
         c = self.cache
-        self.sidebar.set_counts({"songs": len(c.tracks), "albums": len(c.albums()), "artists": len(c.artists()),
+        self.sidebar.set_counts({"songs": len(c.tracks), "albums": c.album_count(), "artists": c.artist_count(),
                                  "playlists": len(c.playlists)})
         self.sidebar.set_playlists([(p.id, p.name, len(c.playlist_tracks(p))) for p in self.playlists()])
         self.sidebar.set_sources_visible(bool(c.tracks))
         self.sidebar.set_playlists_visible(bool(self.settings.get("show_deck_playlists")))
+        if self.sidebar.src_sig != self.sidebar.source_signature(psrc.visible_sources()):
+            self.sidebar.set_sources(psrc.visible_sources())
         self.sidebar.set_source_counts(self.source_counts())
         self._show_db_state()
         self._select_sidebar()
@@ -736,18 +1142,18 @@ class MainWindow(QMainWindow):
         self.view, self.filter = name, None
         self.settings.set("last_view", name)
         if self.search.text():
-            self.search.blockSignals(True)
-            self.search.clear()
-            self.search.blockSignals(False)
-            self._q = ""
+            self._clear_search_silently()
         self.refresh()
 
     def open_album(self, key: str) -> None:
+        f = self.filter
+        self._return = (self.view, f) if f and f[0] == "src" else None
         self.view, self.filter = "albums", ("album", key)
         self.refresh()
         self.songs_pane.clearSelection()
 
     def open_artist(self, name: str) -> None:
+        self._return = None
         self.view, self.filter = "songs", ("artist", name)
         self.sort_key, self.sort_desc = "album", False
         self.refresh()
@@ -759,15 +1165,25 @@ class MainWindow(QMainWindow):
 
     def open_source(self, key: str) -> None:
         """SOURCES in the sidebar: the songs bought from there (player library)."""
-        if key not in SOURCE_NAMES:
+        if not psrc.is_known(key):
             return
-        self.view, self.filter = "songs", ("src", key)
+        self.view, self.filter = self._src_view, ("src", key)
         self._clear_search_silently()
         self.refresh()
 
+    def set_source_view(self, view: str) -> None:
+        """The Songs / Albums / Artists switch of a SOURCES page (kept when another source is opened)."""
+        if view not in ("songs", "albums", "artists"):
+            return
+        self._src_view = view
+        if self.filter and self.filter[0] == "src":
+            self.view = view
+            self.refresh()
+
     def back(self) -> None:
         if self.filter and self.filter[0] == "album":
-            self.view, self.filter = "albums", None
+            ret, self._return = self._return, None
+            self.view, self.filter = ret if ret else ("albums", None)
             self.refresh()
 
     def clear_filter(self) -> None:
@@ -778,6 +1194,7 @@ class MainWindow(QMainWindow):
         self.search.blockSignals(True)
         self.search.clear()
         self.search.blockSignals(False)
+        self.page.search_box.sync()              # textChanged was blocked: show the "Ctrl F" hint again, hide the x
         self._q = ""
 
     def _card_activated(self, card: Card) -> None:
@@ -932,13 +1349,17 @@ class MainWindow(QMainWindow):
         the search and sorted (not for albums / playlists: fixed order) - the mock-up's list()."""
         c, f, q = self.cache, self.filter, self._q.strip()
         fixed = False
+        if f is not None and f[0] == "artist":
+            ar = c.artist_entry(f[1])
+            own = ar.tracks if ar else []
+            if q:
+                own = c.search(q, within=own)
+            return c.sort(own, self.sort_key, self.sort_desc)
         if f is None:
             base = None
         elif f[0] == "album":
             a = c.album_by_key(f[1])
             base, fixed = (list(a.tracks) if a else []), True
-        elif f[0] == "artist":
-            base = c.artist_tracks(f[1])
         elif f[0] == "src":
             base = [t for t in c.tracks if t.source == f[1]]
         else:
@@ -952,46 +1373,74 @@ class MainWindow(QMainWindow):
             tracks = c.search(q, within=base) if q else base
         return tracks if fixed else c.sort(tracks, self.sort_key, self.sort_desc)
 
+    def _source_tracks(self) -> list[lm.Track] | None:
+        """The songs of the SOURCES page shown (None: not on a source page)."""
+        f = self.filter
+        return [t for t in self.cache.tracks if t.source == f[1]] if f and f[0] == "src" else None
+
+    def _artist_art(self, tracks: list[lm.Track]) -> str | None:
+        """An artist's picture: the cover of their album with the most songs (songs on an album
+        first, so a lone single does not stand for the artist)."""
+        if not tracks:
+            return None
+        by_album: dict[str, list[lm.Track]] = {}
+        for t in tracks:
+            by_album.setdefault(album_key(t) if t.album else "", []).append(t)
+        best = max(by_album.items(), key=lambda kv: (bool(kv[0]), len(kv[1])))[1]
+        return self.cache.art_path(best[0])
+
     def _cards(self) -> list[Card]:
         c, q = self.cache, self._q.strip()
         keep = {t.id for t in c.search(q)} if q else None
+        scope = self._source_tracks()
+        in_scope = {t.id for t in scope} if scope is not None else None
+        if in_scope is not None:
+            keep = in_scope if keep is None else keep & in_scope
         cards: list[Card] = []
         if self.view == "albums":
             for a in self.albums():
                 if keep is not None and not any(t.id in keep for t in a.tracks):
                     continue
                 sub = " · ".join(x for x in (a.artist, str(a.year) if a.year else "") if x)
-                cards.append(Card(a.name or "(No album)", sub, plural(len(a.tracks), "song"), fmt_time(a.duration),
+                cards.append(Card(a.name or tr("(No album)"), sub, plural(len(a.tracks), "song"), fmt_time(a.duration),
                                   a.name, c.art_path(a.tracks[0]) if a.tracks else None,
                                   payload=("album", album_key(a.tracks[0]) if a.tracks else "")))
         elif self.view == "artists":
             for ar in c.artists():
                 if keep is not None and not any(t.id in keep for t in ar.tracks):
                     continue
-                cards.append(Card(ar.name or "(Unknown artist)",
-                                  f"{plural(ar.album_count, 'album')} · {plural(len(ar.tracks), 'song')}",
-                                  ar.tracks[0].album if ar.tracks else "",
-                                  fmt_time(sum(t.duration for t in ar.tracks)), ar.name, None, circle=True,
-                                  payload=("artist", ar.name)))
+                ts = ar.tracks if in_scope is None else [t for t in ar.tracks if t.id in in_scope]
+                n_albums = ar.album_count if in_scope is None else len({k for k in map(album_key, ts) if k})
+                # songs with no album are not an album: never "0 albums · 1 song", just "1 song"
+                bits = [(f"{plural(n_albums, 'album')} · " if n_albums else "") + plural(len(ts), 'song')] if ts else []
+                cards.append(Card(ar.name or tr("(Unknown artist)"), " · ".join(bits),
+                                  ts[0].album if ts else "",
+                                  fmt_time(sum(t.duration for t in ts)), ar.name,
+                                  self._artist_art(ar.tracks),
+                                  circle=True, payload=("artist", ar.name)))
         else:
             for p in self.playlists():
                 ts = c.playlist_tracks(p)
                 if keep is not None and not any(t.id in keep for t in ts):
                     continue
-                cards.append(Card(p.name, f"{plural(len(ts), 'song')} · moum deck", "Read-only",
+                cards.append(Card(p.name, f"{plural(len(ts), 'song')} · moum deck", tr("Read-only"),
                                   fmt_time(sum(t.duration for t in ts)), p.name, None, payload=("pl", p.id)))
         return cards
 
     def refresh(self) -> None:
         pg, c, f, q = self.page, self.cache, self.filter, self._q.strip()
         empty_lib = not c.tracks
-        group = f is None and self.view in ("albums", "artists", "playlists")
+        src = f is not None and f[0] == "src"
+        group = (f is None and self.view in ("albums", "artists", "playlists")) or (
+            src and self.view in ("albums", "artists"))
+        pg.set_scope(self.view if src else None)
+        pg.set_album_sort(self.album_sort() if group and self.view == "albums" and c.tracks else None)
         if f and f[0] == "album":
             a = c.album_by_key(f[1])
             if a is None:                                   # album gone after a reload
                 self.view, self.filter = "albums", None
                 return self.refresh()
-            pg.set_header("Albums", plural(len(c.albums()), "album"), True, None, True, False)
+            pg.set_header(tr("Albums"), plural(len(c.albums()), "album"), True, None, True, False)
         elif f and f[0] == "pl":
             p = c.playlist_by_id(f[1])
             if p is None:
@@ -1001,22 +1450,38 @@ class MainWindow(QMainWindow):
             pg.set_header(p.name, f"{plural(len(ts), 'song')} · {total_text(sum(t.duration for t in ts))}",
                           False, None, True, False)
         elif f and f[0] == "artist":
-            ts = c.artist_tracks(f[1])
-            pg.set_header(f[1] or "(Unknown artist)",
-                          f"{plural(len(ts), 'song')} · {total_text(sum(t.duration for t in ts))}",
-                          False, f"Artist: {f[1]}", True, False)
+            ar = c.artist_entry(f[1])
+            if ar is None:                                  # gone after a reload / a change of the grouping
+                self.view, self.filter = "artists", None
+                return self.refresh()
+            ts = ar.tracks
+            sub = f"{plural(len(ts), 'song')} · {total_text(sum(t.duration for t in ts))}" if ts else ""
+            pg.set_header(ar.name or tr("(Unknown artist)"), sub, False, tr("Artist: {name}", name=ar.name), True,
+                          False)
         elif f and f[0] == "src":
             ts = [t for t in c.tracks if t.source == f[1]]
-            pg.set_header(SOURCE_NAMES[f[1]], f"{plural(len(ts), 'song')} · {total_text(sum(t.duration for t in ts))}",
-                          False, None, True, False)
+            if self.view == "albums":
+                sub = plural(len({album_key(t) for t in ts}), "album")
+            elif self.view == "artists":
+                sub = plural(len(c.group_artists(ts)), "artist")
+            else:
+                sub = f"{plural(len(ts), 'song')} · {total_text(sum(t.duration for t in ts))}"
+            spent: dict[str, float] = {}                  # what the source's songs cost (per currency)
+            for t in ts:
+                if t.price is not None:
+                    spent[t.currency or "JPY"] = spent.get(t.currency or "JPY", 0.0) + t.price
+            if spent:
+                sub += " · " + " + ".join(overrides.format_price(v, k) for k, v in sorted(spent.items()))
+            grid = self.view in ("albums", "artists")
+            pg.set_header(psrc.source_label(f[1]), sub, False, None, not grid, grid and bool(ts))
         elif self.view == "songs":
             n = len(c.tracks)
-            sub = f"{len(self.current_tracks()):,} of {plural(n, 'song')}" if q else (
-                f"{plural(n, 'song')} · {total_text(sum(t.duration for t in c.tracks))}" if n else "0 songs")
-            pg.set_header("Songs", sub, False, None, not empty_lib, False)
+            sub = tr("{shown} of {total}", shown=f"{len(self.current_tracks()):,}", total=plural(n, "song")) if q else (
+                f"{plural(n, 'song')} · {total_text(sum(t.duration for t in c.tracks))}" if n else plural(0, "song"))
+            pg.set_header(tr("Songs"), sub, False, None, not empty_lib, False)
         else:
-            n = {"albums": len(c.albums()), "artists": len(c.artists()), "playlists": len(c.playlists)}[self.view]
-            pg.set_header(self.view.title(), plural(n, self.view[:-1]), False, None, False, not empty_lib)
+            n = {"albums": c.album_count(), "artists": c.artist_count(), "playlists": len(c.playlists)}[self.view]
+            pg.set_header(VIEW_NAMES[self.view](), plural(n, self.view[:-1]), False, None, False, not empty_lib)
 
         if empty_lib:
             pg.show_page("empty")
@@ -1045,7 +1510,7 @@ class MainWindow(QMainWindow):
             else:
                 view = self.songs_pane
                 view.tmodel.numbered = True
-                view.tmodel.set_tracks(tracks)
+                view.set_tracks(tracks)
                 hdr = pg.songs.header
                 hdr.sortable = not (f and f[0] == "pl")
                 hdr.set_sort(self.sort_key, self.sort_desc)
@@ -1057,15 +1522,21 @@ class MainWindow(QMainWindow):
         formats = {(t.file_format or Path(t.path).suffix.lstrip(".")).upper() for t in a.tracks}
         formats.discard("")
         srcs = {t.source for t in a.tracks}
-        src = "" if srcs == {""} else (SOURCE_NAMES[srcs.pop()] if len(srcs) == 1 else "Mixed")   # M9
-        kicker = "Album" + (" · " + src if src else "") + (
-            " · " + (formats.pop() if len(formats) == 1 else "Mixed") if formats else "")
+        src = "" if srcs == {""} else (psrc.source_label(srcs.pop()) if len(srcs) == 1 else tr("Mixed"))   # M9
+        kicker = tr("Album") + (" · " + src if src else "") + (
+            " · " + (formats.pop() if len(formats) == 1 else tr("Mixed")) if formats else "")
         genres = [t.genre for t in a.tracks if t.genre]
         genre = max(set(genres), key=genres.count) if genres else ""
-        meta = " · ".join(x for x in (str(a.year) if a.year else "", genre) if x)
+        labels = {t.label for t in a.tracks if t.label}
+        cats = {t.catalog_no for t in a.tracks if t.catalog_no}
+        lab = labels.pop() if len(labels) == 1 else ""
+        cat = cats.pop() if len(cats) == 1 else ""
+        discs = len({t.disc_number or 1 for t in a.tracks})
+        meta = " · ".join(x for x in (str(a.year) if a.year else "", genre, lab, cat,
+                                      trn("{n} disc", "{n} discs", discs) if discs >= 2 else "") if x)
         n = len(a.tracks)
-        meta = (meta + " · " if meta else "") + f"{plural(n, 'song')}, {round(a.duration / 60)} min"
-        self.page.album.hero.set_album(a.name or "(No album)", a.artist, kicker, meta,
+        meta = (meta + " · " if meta else "") + f"{plural(n, 'song')}{tr(', ')}{tr('{n} min', n=round(a.duration / 60))}"
+        self.page.album.hero.set_album(a.name or tr("(No album)"), a.artist, kicker, meta,
                                        self.cache.art_path(a.tracks[0]) if a.tracks else None)
 
     def _header_sort(self, key: str, desc: bool) -> None:
@@ -1079,7 +1550,9 @@ class MainWindow(QMainWindow):
         hidden = not self.settings.get("show_bpm_key")
         for k in OPTIONAL:
             off = hidden and k in ("bpm", "key")
-            a = add_action(m, {"album": "Album", "bpm": "BPM", "key": "Key", "src": "Source"}[k],
+            a = add_action(m, {"album": tr("Album"), "bpm": tr("BPM"), "key": tr("Key"), "src": tr("Source"), "added": tr("Added"),
+                               "label": tr("Label"), "cat": tr("Catalog #"), "bought": tr("Purchased"),
+                               "price": tr("Price")}[k],
                            checkable=True, checked=self.cols.get(k, False) and not off, enabled=not off,
                            tip=tr("Turned off in Settings › moum deck › Show BPM and key.") if off else "")
             a.toggled.connect(lambda on, k=k: self.set_column(k, on))
@@ -1128,40 +1601,74 @@ class MainWindow(QMainWindow):
 
     def _album_menu(self) -> None:
         f = self.filter
-        a = self.cache.album_by_key(f[1]) if f and f[0] == "album" else None
-        if a is None:
+        if f and f[0] == "album":
+            btn = self.page.album.hero.more_btn
+            self._album_menu_for(f[1], btn.mapToGlobal(QPoint(0, btn.height() + px(8))))
+
+    def _album_menu_for(self, key: str, gpos: QPoint) -> None:
+        """The album menu: the album page's … button and a right-click on an album card."""
+        a = self.cache.album_by_key(key)
+        if a is None or not a.tracks:
             return
         m = PopupMenu("context", self, width=210, bold_first=True)
-        add_action(m, "Play", lambda: self._play_album(False))
-        add_action(m, "Play next", lambda: self._enqueue(list(a.tracks), True))
-        add_action(m, "Add to queue", lambda: self._enqueue(list(a.tracks), False))
+        add_action(m, tr("Play"), lambda: (self.set_shuffle(False), self._play_from(list(a.tracks), 0)))
+        add_action(m, tr("Play next"), lambda: self._enqueue(list(a.tracks), True))
+        add_action(m, tr("Add to queue"), lambda: self._enqueue(list(a.tracks), False))
         m.addSeparator()
-        key = f[1]
-        add_action(m, "Edit album info…", lambda: self.edit_album(key))
-        add_action(m, "Change artwork…", lambda: self.edit_album(key, pick_artwork=True))
+        add_action(m, tr("Edit album info…"), lambda: self.edit_album(key))
+        add_action(m, tr("Change artwork…"), lambda: self.edit_album(key, pick_artwork=True))
+        # one neutral label: whether the album has a cover would take reading the files, and a menu must not block
+        add_action(m, tr("Find cover online…"), lambda: self.open_find_covers([key]))
+        add_action(m, tr("Look up album info online…"), lambda: self.open_album_lookup([key]))
         m.addSeparator()
-        add_action(m, "Show in folder", lambda: self._reveal(a.tracks[0].path))
-        btn = self.page.album.hero.more_btn
-        m.popup_at(btn.mapToGlobal(QPoint(0, btn.height() + px(8))))
+        add_action(m, tr("Show in folder"), lambda: self._reveal(a.tracks[0].path))
+        m.popup_at(gpos)
         self._open_popup = m
+
+    def _card_menu(self, card: Card, gpos: QPoint) -> None:
+        """Right-click on a card of the Albums / Artists grid."""
+        if self.overlay is not None:
+            return
+        kind, val = card.payload
+        if kind == "album":
+            self._album_menu_for(val, gpos)
+        elif kind == "artist":
+            ar = self.cache.artist_entry(val)
+            ts = self.cache.sort(ar.tracks, "album", False) if ar else []
+            if not ts:
+                return
+            m = PopupMenu("context", self, width=210, bold_first=True)
+            add_action(m, tr("Play"), lambda: self._play_from(ts, 0))
+            add_action(m, tr("Play next"), lambda: self._enqueue(ts, True))
+            add_action(m, tr("Add to queue"), lambda: self._enqueue(ts, False))
+            m.addSeparator()
+            add_action(m, tr("Go to artist"), lambda: self.open_artist(val))
+            m.popup_at(gpos)
+            self._open_popup = m
 
     # ---- the song context menu (README "Context menu", width 210) ---------------------------------------------------
     def _song_menu(self, view, tracks: list[lm.Track], row: int, gpos: QPoint) -> None:
         t = tracks[0]
         m = PopupMenu("context", self, width=210, bold_first=True)
-        add_action(m, "Play", lambda: self._play_from(view.tmodel.tracks, row), key_text="Enter")
-        add_action(m, "Play next", lambda: self._enqueue(tracks, True))
-        add_action(m, "Add to queue", lambda: self._enqueue(tracks, False))
+        add_action(m, tr("Play"), lambda: self._play_from(view.tmodel.tracks, row), key_text="Enter")
+        add_action(m, tr("Play next"), lambda: self._enqueue(tracks, True))
+        add_action(m, tr("Add to queue"), lambda: self._enqueue(tracks, False))
         m.addSeparator()
-        add_action(m, "Go to album", lambda: self.open_album(album_key(t)), enabled=bool(album_key(t)))
-        add_action(m, "Go to artist", lambda: self.open_artist(t.artist))
+        add_action(m, tr("Go to album"), lambda: self.open_album(album_key(t)), enabled=bool(album_key(t)))
+        add_action(m, tr("Go to artist"), lambda: self.open_artist(self.cache.artist_name_of(t)))
         m.addSeparator()
         one = len(tracks) == 1
-        add_action(m, "Edit properties…", lambda: self.edit_track(t) if one else self.edit_multi(tracks),
+        add_action(m, tr("Edit properties…"), lambda: self.edit_track(t) if one else self.edit_multi(tracks),
                    key_text="Ctrl I")
         if self.garbled_in(tracks):                   # only when there is something to repair
-            add_action(m, "Fix garbled tags…", lambda: self.open_fix_garbled(tracks))
-        add_action(m, "Show in folder", lambda: self._reveal(t.path))
+            add_action(m, tr("Fix garbled tags…"), lambda: self.open_fix_garbled(tracks))
+        from ..library.tag_suggest import weak_fields
+        if any(weak_fields(x) for x in tracks[:200]):   # only when some tag is missing
+            add_action(m, tr("Complete missing tags…"), lambda: self.open_complete_tags(tracks))
+        add_action(m, tr("Look up album info online…"), lambda: self.open_album_lookup(self.selected_album_keys(tracks)),
+                   enabled=bool(self.selected_album_keys(tracks)))
+        add_action(m, tr("Convert…"), lambda: self.open_convert(tracks))
+        add_action(m, tr("Show in folder"), lambda: self._reveal(t.path))
         m.popup_at(gpos)
         self._open_popup = view._open_menu = m
 
@@ -1238,6 +1745,22 @@ class MainWindow(QMainWindow):
                          "art_name": (t.album if t else e.album) or e.title,
                          "art_path": self.cache.art_path(t) if t else None, "item": e})
         self.queue_panel.set_rows(rows, sum(e.duration for e in self._explicit))
+        # what plays after the added songs on its own (the rest of the list), shown apart from them
+        mine = {id(e) for e in self._explicit}
+        q = self.engine.queue
+        rest = [it for it in q.upcoming() if id(it) not in mine] if q.repeat != "one" else []
+        lines = []
+        for it in rest[:self.queue_panel.AFTER_ROWS]:
+            t = self.cache.by_id.get(it.track_id)
+            title, artist = (t.display_title, t.artist) if t else (it.title, it.artist)
+            lines.append(f"{title} · {artist}" if artist else title)
+        self.queue_panel.set_after(lines, len(rest), sum(it.duration for it in rest))
+        if not rows:
+            wraps = q.repeat == "all" and q.current is not None and len(q.items) > 1
+            self.queue_panel.empty.setText(
+                tr("Nothing added yet. Right-click a song and choose Play next or Add to queue.") if rest else
+                tr("Nothing added yet. The list starts over when this song ends.") if wraps else
+                tr("The queue is empty. Right-click a song and choose Play next or Add to queue."))
 
     # ---- transport ------------------------------------------------------------------------------------------------
     def toggle_play(self) -> None:
@@ -1263,6 +1786,7 @@ class MainWindow(QMainWindow):
         self.settings.set("shuffle", bool(on))
         if self._explicit:                                   # keep Up next right after the current song
             self._set_up_next(list(self._explicit))
+        self._refresh_queue()                                # "Then playing" follows the new order
         self._update_transport()
 
     def toggle_shuffle(self) -> None:
@@ -1271,6 +1795,7 @@ class MainWindow(QMainWindow):
     def set_repeat(self, mode: str) -> None:
         self.engine.set_repeat(mode)
         self.settings.set("repeat", self.engine.queue.repeat)
+        self._refresh_queue()
         self._update_transport()
 
     def _cycle_repeat(self) -> None:
@@ -1304,7 +1829,7 @@ class MainWindow(QMainWindow):
 
     # ---- output device ----------------------------------------------------------------------------------------
     def _populate_devices(self) -> None:
-        self._devices = [("System default", None)]
+        self._devices = [(tr("System default"), None)]
         saved = self.settings.get("output_device")
         chosen = None
         try:
@@ -1323,13 +1848,13 @@ class MainWindow(QMainWindow):
         return [lbl for lbl, _k in self._devices]
 
     def current_device_label(self) -> str:
-        return next((lbl for lbl, k in self._devices if k == self.engine.device), "System default")
+        return next((lbl for lbl, k in self._devices if k == self.engine.device), self._devices[0][0])
 
     def _sync_device_label(self) -> None:
         lbl = self.current_device_label()
-        short = lbl if lbl == "System default" else lbl.split(" (")[0]
-        self.transport.device_btn.setText(short)
-        self.transport.device_btn.setToolTip(f"Output device: {lbl}")
+        short = lbl if lbl == self._devices[0][0] else lbl.split(" (")[0]
+        self.transport.set_device_text(short)
+        self.transport.device_btn.setToolTip(tr("Output device: {name}", name=lbl))
         self.transport.device_btn.updateGeometry()
 
     def _device_menu(self, anchor=None) -> None:
@@ -1350,6 +1875,7 @@ class MainWindow(QMainWindow):
         key = tuple(key) if key else None
         self.settings.set("output_device", {"name": key[0], "hostapi": key[1]} if key else None)
         self.settings.save()
+        self._exclusive_note = ""
         self.engine.set_device(key)
         self._sync_device_label()
         sp = self.settings_panel()
@@ -1417,9 +1943,14 @@ class MainWindow(QMainWindow):
         return k
 
     def _deck_text(self, t: lm.Track) -> str:
-        if self._db_state == lm.MISSING or not t.bpm:
+        """BPM · KEY in Edit properties: moum deck's analysis, or the player's provisional values (said so)."""
+        deck_ok = self._db_state != lm.MISSING
+        bpm = t.bpm if t.bpm and (t.bpm_prov or deck_ok) else None
+        key = t.key if t.key and (t.key_prov or deck_ok) else ""
+        if not bpm and not key:
             return "—"
-        return f"{t.bpm:.0f} BPM" + (f" · {t.key}" if t.key else "")
+        text = " · ".join(x for x in (f"{bpm:.0f} BPM" if bpm else "", key) if x)
+        return text + (" " + tr("(provisional)") if (bpm and t.bpm_prov) or (key and t.key_prov) else "")
 
     def _read_only_reason(self) -> str:
         if self.pdb.read_only:
@@ -1429,14 +1960,50 @@ class MainWindow(QMainWindow):
     def edit_track(self, t: lm.Track) -> None:
         values = {"title": t.title, "artist": t.artist, "album_artist": t.album_artist or t.artist, "album": t.album,
                   "genre": t.genre, "track_no": t.track_number, "year": t.year, "source": t.source or None}
+        values["disc_no"], values["disc_total"] = self._disc_values([t])[0]
         from ..library import mojibake
 
         garbled = {k: s for k, (_v, s) in mojibake.check(values).items()}
+        values.update(self._purchase_values([t])[0])
         panel = EditPanel("track", mojibake.printable(t.display_title), values, str(Path(t.path)), self._deck_text(t),
                           t.album or t.display_title, self.cache.art_path(t), read_only_reason=self._read_only_reason(),
                           garbled=garbled)
         panel.fields["title"].setPlaceholderText(t.display_title)
         self._show_edit("track", [t], panel)
+
+    @staticmethod
+    def _disc_values(ts: list[lm.Track]) -> list[tuple]:
+        """[(disc number, number of discs)] of each song as the Edit dialog shows it: the player's own values, and
+        for the total the file's tag when the player has none (read on demand; skipped for a very large selection)."""
+        from ..library import tag_writer as tw
+
+        out = []
+        for t in ts:
+            total = t.disc_total or None
+            if total is None and len(ts) <= 50 and tw.can_write(t.path):
+                try:
+                    total = tw.read_values(t.path).get("disc_total") or None
+                except Exception:                                   # noqa: BLE001 - unreadable file: no total
+                    total = None
+            out.append((t.disc_number or None, total))
+        return out
+
+    @staticmethod
+    def _purchase_values(ts: list[lm.Track]) -> tuple[dict, set]:
+        """Label / Catalog # / Purchased / Price (+ currency) of the songs for the edit dialog: the shared
+        value, or None and listed in `mixed` where they differ."""
+        cur = {"label": [t.label for t in ts], "catalog_no": [t.catalog_no for t in ts],
+               "purchase_date": [t.purchase_date for t in ts],
+               "price": [overrides.format_price(t.price, t.currency) for t in ts],
+               "currency": [t.currency or "JPY" for t in ts]}
+        values, mixed = {}, set()
+        for k, vs in cur.items():
+            if len(set(vs)) == 1:
+                values[k] = vs[0]
+            else:
+                values[k] = None
+                mixed.add(k)
+        return values, mixed
 
     def edit_multi(self, tracks: list[lm.Track]) -> None:
         """Edit properties with several songs selected (P2): Artist / Album artist / Album / Genre / Year /
@@ -1450,6 +2017,8 @@ class MainWindow(QMainWindow):
         cur = {"artist": [t.artist for t in ts], "album_artist": [t.album_artist or t.artist for t in ts],
                "album": [t.album for t in ts], "genre": [t.genre for t in ts], "year": [t.year for t in ts],
                "source": [t.source or None for t in ts]}
+        discs = MainWindow._disc_values(ts)
+        cur["disc_no"], cur["disc_total"] = [d[0] for d in discs], [d[1] for d in discs]
         values, mixed = {}, set()
         for k, vs in cur.items():
             if len(set(vs)) == 1:
@@ -1457,6 +2026,9 @@ class MainWindow(QMainWindow):
             else:
                 values[k] = None
                 mixed.add(k)
+        pv, pm = self._purchase_values(ts)
+        values.update(pv)
+        mixed |= pm
         folders = {str(Path(t.path).parent) for t in ts}
         try:
             folder = folders.pop() if len(folders) == 1 else os.path.commonpath(list(folders))
@@ -1484,12 +2056,80 @@ class MainWindow(QMainWindow):
                 out.append((t, fx))
         return out
 
+    # ---- 整理・掃除: Merge artist names / Organise files (ui/tidy.py) -------------------------------------------------
+    def open_merge_artists(self):
+        from . import tidy
+
+        return tidy.open_merge_artists(self)
+
+    def open_organise(self):
+        from . import tidy
+
+        return tidy.open_organise(self)
+
+    def open_tidy_remixes(self):
+        from . import tidy
+
+        return tidy.open_tidy_remixes(self)
+
+    def open_write_tags(self):
+        """Edit › Write tags to files… (ui/write_tags_panel.py)."""
+        from .write_tags_panel import open_write_tags
+
+        return open_write_tags(self)
+
+    def open_undo_tags(self):
+        """Edit › Undo tag writes… (ui/write_tags_panel.py)."""
+        from .write_tags_panel import open_undo_tags
+
+        return open_undo_tags(self)
+
+    def open_duplicates(self, tracks=None):
+        """Edit › Find duplicates… (ui/dupes_relink.py)."""
+        from .dupes_relink import open_duplicates
+
+        return open_duplicates(self, tracks)
+
+    def open_relink(self):
+        """Edit › Find missing files… (ui/dupes_relink.py)."""
+        from .dupes_relink import open_relink
+
+        return open_relink(self)
+
+    def open_find_covers(self, keys=None):
+        """Edit › Find missing covers… / the album menu's Find cover online… (ui/online_tools.py)."""
+        from .online_tools import open_find_covers
+
+        return open_find_covers(self, keys)
+
+    def open_complete_tags(self, tracks=None):
+        """Edit › Complete missing tags… / the song menu (ui/online_tools.py)."""
+        from .online_tools import open_complete_tags
+
+        return open_complete_tags(self, tracks)
+
+    def selected_album_keys(self, tracks=None) -> list[str]:
+        """The albums of the selected songs (or of `tracks`): what "Look up album info" works on."""
+        from .online_tools import album_keys_of
+
+        return album_keys_of(self, tracks if tracks is not None else self._selected_tracks())
+
+    def open_album_lookup(self, keys=None):
+        """Edit › Look up info of ... albums online… / the album and song menus / Settings › Online: compare an album
+        with MusicBrainz and take over what you tick (ui/online_tools.py, ui/album_lookup_panel.py)."""
+        from .online_tools import open_album_lookup
+
+        return open_album_lookup(self, keys)
+
     def open_fix_garbled(self, tracks=None):
         """The song menu's / Settings › Library's "Fix garbled tags…": the suggested repairs, each with a
         tick; Fix stores the ticked ones in the moum player library (the files are not changed)."""
+        from .bg_job import refuse_if_busy
         from .fix_panel import FixGarbledPanel
 
-        found = self.garbled_in(tracks if tracks is not None else self.cache.tracks)
+        if refuse_if_busy(self):
+            return None
+        found =self.garbled_in(tracks if tracks is not None else self.cache.tracks)
         back_to = self._settings_sec
         self.close_overlay()
         if self.overlay is not None:
@@ -1508,7 +2148,7 @@ class MainWindow(QMainWindow):
 
         panel.closed.connect(closed)
         panel.apply_requested.connect(lambda picks: (self.apply_garbled_fixes(picks), closed()))
-        self._open_overlay(panel, "Fix garbled tags")
+        self._open_overlay(panel, tr("Fix garbled tags"))
         panel.fix_btn.setFocus()
         return panel
 
@@ -1557,9 +2197,11 @@ class MainWindow(QMainWindow):
         from ..library import mojibake
 
         garbled = {k: s for k, (_v, s) in mojibake.check(values).items()}
-        panel = EditPanel("album", a.name or "(No album)", values, file_text, art_name=a.name,
+        pv, pm = self._purchase_values(ts)
+        values.update(pv)
+        panel = EditPanel("album", a.name or tr("(No album)"), values, file_text, art_name=a.name,
                           art_path=self.cache.art_path(ts[0]), can_remove_art=any(t.art_file for t in ts),
-                          read_only_reason=self._read_only_reason(), garbled=garbled)
+                          read_only_reason=self._read_only_reason(), garbled=garbled, mixed=pm)
         panel.change_artwork.connect(self._pick_artwork)
         panel.remove_artwork.connect(self._drop_artwork)
         self._show_edit("album", ts, panel)
@@ -1567,11 +2209,21 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(0, self._pick_artwork)
 
     def _show_edit(self, kind: str, tracks: list[lm.Track], panel: EditPanel) -> None:
+        from .bg_job import refuse_if_busy
+
+        if refuse_if_busy(self):
+            return
         self.close_overlay()
         self._edit = {"kind": kind, "tracks": tracks, "panel": panel, "art": None}
+        panel.tags.setChecked(bool(self.settings.get("write_tags")))          # remembered; default on
+        panel.add_source_cb = self.add_source if self.pdb.writable else None
+        if not self.pdb.writable:
+            panel.add_chip.setEnabled(False)
+            panel.add_chip.setToolTip(self._read_only_reason())
+        panel.tags.toggled.connect(lambda on: self.set_setting("write_tags", bool(on)))
         panel.save_requested.connect(self._edit_save)
         panel.cancel_requested.connect(self.close_overlay)
-        self._open_overlay(panel, "Edit album" if kind == "album" else "Edit properties")
+        self._open_overlay(panel, tr("Edit album") if kind == "album" else tr("Edit properties"))
         panel.first_field().setFocus(Qt.FocusReason.PopupFocusReason)
         panel.first_field().selectAll()
 
@@ -1582,7 +2234,11 @@ class MainWindow(QMainWindow):
         self.overlay.show()
         self.overlay.raise_()
         if self.toast.isVisible():
+            self.toast._place()                       # out of the new panel's way
             self.toast.raise_()
+        if self._settings_sec is not None:            # a panel opened from the Settings window: show it
+            self.raise_()
+            self.activateWindow()
 
     def close_overlay(self) -> None:
         ov = self.overlay
@@ -1606,8 +2262,8 @@ class MainWindow(QMainWindow):
         ed = self._edit
         if ed is None or ed["kind"] not in ("album", "multi"):
             return
-        path, _ = QFileDialog.getOpenFileName(self, "Change artwork", str(Path(ed["tracks"][0].path).parent),
-                                              "Images (*.jpg *.jpeg *.png)")
+        path, _ = QFileDialog.getOpenFileName(self, tr("Change artwork"), str(Path(ed["tracks"][0].path).parent),
+                                              tr("Images") + " (*.jpg *.jpeg *.png)")
         if path:
             self.set_pending_artwork(Path(path).read_bytes() if Path(path).is_file() else b"")
 
@@ -1639,21 +2295,7 @@ class MainWindow(QMainWindow):
         ed = self._edit
         if ed is None:
             return
-        if not write_tags:
-            self._commit_edit(vals, False)
-            return
-        from ..library.tag_writer import can_write
-
-        ts = ed["tracks"]
-        ok = [t for t in ts if can_write(t.path)]
-        fmts = sorted({Path(t.path).suffix.lstrip(".").upper() for t in ok})
-        confirm = ConfirmPanel(len(ok), " · ".join(fmts), len(ts) - len(ok))
-        confirm.back.connect(lambda: (self.overlay.set_panel(ed["panel"]), ed["panel"].save_btn.setFocus())
-                             if self.overlay is not None else None)
-        confirm.confirmed.connect(lambda: self._commit_edit(vals, True))
-        ed["confirm"] = confirm
-        self.overlay.set_panel(confirm)
-        confirm.back_btn.setFocus()
+        self._commit_edit(vals, write_tags)
 
     def _commit_edit(self, vals: dict, write_tags: bool) -> bool:
         ed = self._edit
@@ -1669,6 +2311,10 @@ class MainWindow(QMainWindow):
             for t in tracks:
                 # several songs: only what was changed here (a "Mixed" field left empty stays as it is)
                 form = {k: v for k, v in vals.items() if k in changed} if kind == "multi" else dict(vals)
+                if kind == "album":                         # purchase details: only what was changed here
+                    form = {k: v for k, v in form.items() if k not in PURCHASE_KEYS or k in changed}
+                if "disc_total" in form and "disc_total" not in changed:
+                    del form["disc_total"]                  # the file's total is shown, not the player's own value
                 if form.get("album_artist") and form["album_artist"] == form.get("artist", t.artist):
                     form["album_artist"] = ""                 # same as the artist: not an override
                 o = overrides.override_for(t, self._ov.get(self._key(t)), form)
@@ -1690,33 +2336,9 @@ class MainWindow(QMainWindow):
         if art_id is not None:
             self._art_files = self.pdb.artwork_files()
         self._reapply(tracks)
-        failed = 0
-        written = 0
+        failed = written = 0
         if write_tags:
-            from ..library.tag_writer import TagWriteError, can_write, write_tags as write
-
-            for t in tracks:
-                if not can_write(t.path):
-                    continue
-                if kind == "track":
-                    allv = {"title": t.title, "artist": t.artist, "album_artist": t.album_artist or t.artist,
-                            "album": t.album, "genre": t.genre, "track_no": t.track_number, "year": t.year}
-                elif kind == "multi":
-                    now = {"artist": t.artist, "album_artist": t.album_artist or "", "album": t.album,
-                           "genre": t.genre, "year": t.year}
-                    allv = {k: v for k, v in now.items() if k in changed}
-                    if not allv:
-                        continue
-                else:
-                    allv = {"album": t.album, "album_artist": t.album_artist or "", "genre": t.genre, "year": t.year}
-                # what the dialog shows; an emptied field deletes its tag only when it was emptied here
-                tags = {k: v for k, v in allv.items() if v not in ("", None) or k in changed}
-                try:
-                    write(t.path, tags)
-                    written += 1
-                except TagWriteError as exc:
-                    logger.info("tag write failed for %s: %s", t.path, exc)
-                    failed += 1
+            written, failed = self._write_edit_tags(kind, tracks, changed, art)
         self.close_overlay()
         f = self.filter
         if kind == "album" and f and f[0] == "album":
@@ -1733,12 +2355,112 @@ class MainWindow(QMainWindow):
                                 written), 5000, dot="ACC")
         return True
 
+    def _write_edit_tags(self, kind: str, tracks, changed: set, art) -> tuple[int, int]:
+        """Edit properties / album: write what the dialog changed (a single song: everything it shows) into
+        the files with library/tag_writer.py. -> (files written, files that failed)."""
+        from ..library import tag_writer as tw
+
+        cover = art[0] if isinstance(art, tuple) else None
+        items = []
+        for t in tracks:
+            if not tw.can_write(t.path):
+                continue
+            if kind == "track":
+                scope = ("title", "artist", "album_artist", "album", "genre", "track_no", "year", "label", "catalog_no",
+                         "disc_no") + (("disc_total",) if "disc_total" in changed else ())
+            elif kind == "multi":
+                scope = tuple(k for k in ("artist", "album_artist", "album", "genre", "year", "label", "catalog_no",
+                                          "disc_no", "disc_total") if k in changed)
+            else:
+                scope = ("album", "album_artist", "genre", "year") + tuple(
+                    k for k in ("label", "catalog_no") if k in changed)
+            now = {"track_no": t.track_number, "disc_no": t.disc_number}
+            # what the dialog shows; an emptied field deletes its tag only when it was emptied here
+            vals = {}
+            for k in scope:
+                v = now[k] if k in now else getattr(t, k)
+                if v not in ("", None) or k in changed:
+                    vals[k] = v
+            if kind == "track":
+                vals.update({k: v for k, v in tw.values_from_track(t).items() if k in ("disc_no", "bpm", "key")})
+            if tw.is_various(t.album_artist) and "album_artist" in vals:
+                vals["compilation"] = True
+            if vals or cover:
+                items.append((t.path, vals, cover))
+        res = tw.write_files(items, tw.log_path_for(self.pdb.path))
+        for path, why in res.failed:
+            logger.info("tag write failed for %s: %s", path, why)
+        self.request_deck_rescan(res.written)
+        return len(res.written), len(res.failed)
+
+    def request_deck_rescan(self, paths) -> int:
+        """After tags were written into `paths`: ask moum deck (this PC's library) to re-read them. Only the files
+        that are deck songs; nothing when the deck DB is missing or the player is read-only. Safe on a worker
+        thread (library/deck_rescan.py opens its own connection). Never raises."""
+        try:
+            paths = list(paths)
+            if not paths or self.pdb.read_only or self._db_state == lm.MISSING:
+                return 0
+            from ..library import deck_rescan
+
+            import threading
+
+            # on the UI thread wait only briefly: a dropped request is picked up by deck's next Rescan anyway
+            ui = threading.current_thread() is threading.main_thread()
+            w = self._deck_watch
+            if w is not None and w.path != self.deck_db_path():
+                w = None
+            # our own rescan_requests commit must not make the player re-read deck's whole library
+            return deck_rescan.request_rescan(self.deck_db_path(), paths, 250 if ui else None, watcher=w)
+        except Exception:
+            logger.info("deck rescan request failed", exc_info=True)
+            return 0
+
     def _reapply(self, tracks: list[lm.Track]) -> None:
         """Put the player's values on `tracks` again and refresh the visible list."""
         for t in tracks:
             overrides.apply_one(t, self._ov.get(self._key(t)), self._art_files)
         removed = self._removed_ids
         self.cache.update([t for t in self._deck_tracks if t.id not in removed], tracks)
+
+    def tag_undo_plans(self, entries, keep_cover=()) -> dict:
+        """Edit › Undo tag writes…: for each log entry (a file that is restored / about to be) what to set back in
+        the player's own values - {path: library.tag_undo.LibraryUndo}. Reads only."""
+        from ..library import tag_undo
+
+        want = {self._key_of(e["path"]): e for e in entries}
+        tracks = {k: t for t in self._deck_tracks if (k := self._key(t)) in want}
+        rows = {r.key: r for r in self._own_rows if r.key in want}
+        return {e["path"]: tag_undo.plan_one(e, tracks.get(k), self._ov.get(k), rows.get(k), self._art_files,
+                                             e["path"] in keep_cover) for k, e in want.items()}
+
+    @staticmethod
+    def _key_of(path: str) -> str:
+        return path_key(path)
+
+    def apply_tag_undo(self, plans: dict) -> bool:
+        """Save what `tag_undo_plans` worked out (UI thread: the only writer of player.db) and refresh the views."""
+        todo = [p for p in plans.values() if p.changed]
+        rows = [p.override for p in todo if p.override is not None]
+        lib = {self._key_of(p.path): p.lib_values for p in todo if p.lib_values}
+        if not rows and not lib:
+            return True
+        try:
+            if rows:
+                self.pdb.save_overrides(rows)
+            if lib:
+                self.pdb.set_library_values(lib)
+        except PlayerDBError as exc:
+            self.show_toast(tr("The changes could not be saved: {detail}", detail=str(exc)))
+            return False
+        for o in rows:
+            k = self._key_of(o.path)
+            if o.is_empty():
+                self._ov.pop(k, None)
+            else:
+                self._ov[k] = o
+        self._own_changed()
+        return True
 
     def remove_from_library(self, tracks=None) -> None:
         """Edit › Remove from library (Del): hidden in moum player only - the files and moum deck's
@@ -1795,7 +2517,10 @@ class MainWindow(QMainWindow):
     def add_folder(self, folder: str | None = None) -> None:
         """File › Add folder… (Ctrl O), the empty library's Add folder…, Settings › Library."""
         if folder is None:
-            folder = QFileDialog.getExistingDirectory(self, "Add folder", self._import_start_dir())
+            from .bg_job import refuse_if_busy
+            if refuse_if_busy(self):                  # before the dialog, not after
+                return
+            folder = QFileDialog.getExistingDirectory(self, tr("Add folder"), self._import_start_dir())
         if folder:
             self.settings.set("last_import_dir", str(Path(folder)))
             self.settings.save()
@@ -1803,8 +2528,11 @@ class MainWindow(QMainWindow):
 
     def add_files(self, files: list[str] | None = None) -> None:
         if files is None:
-            files, _ = QFileDialog.getOpenFileNames(self, "Add files", self._import_start_dir(),
-                                                    "Music (*.flac *.mp3 *.m4a *.wav *.aif *.aiff);;All files (*)")
+            from .bg_job import refuse_if_busy
+            if refuse_if_busy(self):
+                return
+            files, _ =QFileDialog.getOpenFileNames(self, tr("Add files"), self._import_start_dir(),
+                                                    tr("Music") + " (*.flac *.mp3 *.m4a *.wav *.aif *.aiff);;" + tr("All files") + " (*)")
         if files:
             self.settings.set("last_import_dir", str(Path(files[0]).parent))
             self.settings.save()
@@ -1813,15 +2541,96 @@ class MainWindow(QMainWindow):
     def import_itunes(self, xml: str | None = None) -> None:
         """File › Import iTunes library…: an iTunes / Music "Library.xml" export (only read)."""
         if xml is None:
-            xml, _ = QFileDialog.getOpenFileName(self, "Import iTunes library", self._import_start_dir(),
-                                                 "iTunes / Music library (*.xml);;All files (*)")
+            from .bg_job import refuse_if_busy
+            if refuse_if_busy(self):
+                return
+            xml, _ =QFileDialog.getOpenFileName(self, tr("Import iTunes library"), self._import_start_dir(),
+                                                 tr("iTunes / Music library") + " (*.xml);;" + tr("All files") + " (*)")
         if xml:
             self.start_import([], itunes_xml=xml)
 
+    def open_cd_import(self, backend=None):
+        """File › Import CD… (Ctrl Shift I), Settings › Library: the Import CD window - opened, or (when it is
+        already open) brought to the front. `backend`: a fake drive layer (tests)."""
+        from .cd_import_window import CdImportWindow
+
+        w = self._cd_win
+        if w is None:
+            w = CdImportWindow(self, backend or self.cd_backend)
+            w.closed.connect(self._cd_closed)
+            self._cd_win = w
+            w.bring_to_front()
+        else:
+            w.bring_to_front()                        # (Refresh in the window reads the disc again)
+            if w.state == "idle":
+                w.refresh_drives()
+        return w
+
+    def open_convert(self, tracks=None):
+        """Edit › Convert… / the song menu's Convert…: the Convert window for the selected songs - opened, or
+        (when it is already open) brought to the front with the new selection."""
+        from .convert_window import ConvertWindow
+
+        tracks = list(tracks) if tracks is not None else self._selected_tracks()
+        if not tracks:
+            self.show_toast(tr("Select the songs to convert first."), 4000, dot="WARN")
+            return None
+        w = self._convert_win
+        if w is None:
+            w = ConvertWindow(self, tracks)
+            w.closed.connect(self._convert_closed)
+            self._convert_win = w
+        else:
+            w.set_tracks(tracks)
+        w.bring_to_front()
+        return w
+
+    def _convert_closed(self) -> None:
+        self._convert_win = None
+
+    def close_convert_window(self, wait: bool = False) -> None:
+        w = self._convert_win
+        if w is None:
+            return
+        if w.busy():
+            if not wait:
+                return
+            w.cancel()
+            w.finish_for_quit()                        # its result is applied (player.db) before the window goes
+        self._convert_win = None
+        try:
+            w.closed.disconnect(self._convert_closed)
+        except (TypeError, RuntimeError):
+            pass
+        w.force_close()
+
+    def default_backup_dir(self) -> str:
+        return str(paths.default_backup_dir())
+
+    def _cd_closed(self) -> None:
+        self._cd_win = None
+
+    def close_cd_import_window(self, force: bool = False) -> None:
+        w = self._cd_win
+        if w is None or (w.busy() and not force):
+            return
+        self._cd_win = None
+        try:
+            w.closed.disconnect(self._cd_closed)
+        except (TypeError, RuntimeError):
+            pass
+        if force:
+            w.force_close()
+        else:
+            w.close()
+
     def start_import(self, inputs: list[str], itunes_xml: str = "", start: bool = True):
         """Open the import screen and start reading `inputs` (or the iTunes library). Returns the panel."""
+        from .bg_job import refuse_if_busy
         from .import_panel import ImportPanel
 
+        if refuse_if_busy(self):
+            return None
         self.close_overlay()
         if self.overlay is not None:                  # something that cannot be interrupted is running
             return None
@@ -1830,7 +2639,7 @@ class MainWindow(QMainWindow):
             return None
         panel = ImportPanel(self, inputs, itunes_xml, start=start)
         panel.closed.connect(self.close_overlay)
-        self._open_overlay(panel, "Import")
+        self._open_overlay(panel, tr("Import"))
         b = panel.buttons.get("Cancel")
         if b is not None:
             b.setFocus()
@@ -1852,12 +2661,18 @@ class MainWindow(QMainWindow):
 
         return find_ffmpeg() is not None
 
-    def store_import_rows(self, rows: list[LibRow], fixes: dict) -> None:
+    def store_import_rows(self, rows: list[LibRow], fixes: dict, discs: dict | None = None) -> None:
         """A batch of imported songs (import worker -> UI thread): into player.db, with the repaired
-        garbled tags as player overrides (the files keep their tags)."""
+        garbled tags as player overrides (the files keep their tags). `discs`: {path: (disc number, number of
+        discs)} of a CD import - kept as overrides too (only for a disc that is not a single first one), so a song
+        that moum deck owns shows the right disc before deck has read the file again."""
         if getattr(self, "_closing", False):
             raise PlayerDBError("moum player is closing")
         self.pdb.add_library(rows)
+        fixes = dict(fixes or {})
+        for path, (n, total) in (discs or {}).items():
+            if (n or 0) > 1 or (total or 0) > 1:
+                fixes[path] = {**fixes.get(path, {}), "disc_number": n or None, "disc_total": total or None}
         if fixes:
             ovs = []
             for path, fx in fixes.items():
@@ -1885,13 +2700,21 @@ class MainWindow(QMainWindow):
             except PlayerDBError:
                 logger.info("music folders could not be stored", exc_info=True)
             if panel.opts["deck"] and self.settings.get("deck_register"):
-                if link is None or link.status in (deck_link.LOCKED, deck_link.NO_DB):
-                    reason = link.status if link is not None else "cancelled"
-                    self.pdb.add_deck_pending(res.folders, reason)
-                    self._deck_retry_at = time.monotonic() + DECK_RETRY_SEC
-                elif link.ok:
-                    self.pdb.clear_deck_pending(res.folders)
+                self.note_deck_registration(res.folders, link)
         self._own_changed()
+        self._auto_analyze()
+
+    def note_deck_registration(self, folders: list[str], link) -> None:
+        """What moum deck answered to "add these folders" (import, Watch folders): kept for later when deck was
+        busy or not found, forgotten when it took them."""
+        from ..library import deck_link
+
+        if link is None or link.status in (deck_link.LOCKED, deck_link.NO_DB):
+            reason = link.status if link is not None else "cancelled"
+            self.pdb.add_deck_pending(folders, reason)
+            self._deck_retry_at = time.monotonic() + DECK_RETRY_SEC
+        elif link.ok:
+            self.pdb.clear_deck_pending(folders)
 
     # ---- drag and drop ---------------------------------------------------------------------------------------------
     @staticmethod
@@ -2032,6 +2855,82 @@ class MainWindow(QMainWindow):
 
         return self.run_job(lambda _p, _c: deck_link.register_folders(db, pending), done)
 
+    # ---- provisional BPM ------------------------------------------------------------------------------------------
+    def _auto_analyze(self) -> None:
+        if self.settings.get("analyze_bpm") and not getattr(self, "_closing", False):
+            self.analyze_bpm()
+
+    def analyze_bpm(self):
+        """A provisional BPM for the player's own songs that have none yet (no BPM tag), on a worker
+        thread; saved as it goes (in batches). A song is
+        analysed once - a failed one is not tried again (bpm_origin = analysis)."""
+        from ..library import bpm_estimate
+
+        if getattr(self, "_bpm_job", None) is not None or not self.pdb.writable:
+            return getattr(self, "_bpm_job", None)
+        todo = [(r.key, r.path, r.duration) for r in self._own_rows
+                if r.bpm is None and not r.bpm_origin and not r.missing]
+        if not todo:
+            return None
+        from PySide6.QtCore import QObject, Signal
+
+        class _Saver(QObject):
+            batch = Signal(object)
+
+        saver = self._bpm_saver = _Saver()
+        saver.batch.connect(self._save_bpm_batch)
+
+        def work(_report, cancelled):
+            got: dict[str, dict] = {}
+            for i, (key, path, dur) in enumerate(todo, 1):
+                if cancelled():
+                    break
+                bpm = bpm_estimate.analyze_file(path, dur)
+                got[key] = {"bpm": bpm, "bpm_origin": "analysis"}
+                if len(got) >= 100 or i == len(todo):
+                    saver.batch.emit(got)
+                    got = {}
+            if got:
+                saver.batch.emit(got)
+            return len(todo)
+
+        def done(_r):
+            self._bpm_job = None
+            self._bpm_show_now()                     # the last values on screen at once
+
+        startup_log.mark("bpm_analysis_started")
+        self._bpm_job = self.run_job(work, done)
+        return self._bpm_job
+
+    BPM_SHOW_EVERY_MS = 10_000
+
+    def _save_bpm_batch(self, values: dict) -> None:
+        """Each batch is saved at once; the shown library (a full rebuild: ~0.7 s with 50,000 songs) is
+        refreshed at most every BPM_SHOW_EVERY_MS while the analysis runs, and once at its end."""
+        try:
+            self.pdb.set_library_values(values)
+        except PlayerDBError:
+            logger.debug("saving analysed BPM failed", exc_info=True)
+            return
+        self._own_rows = self._load_own_rows()
+        t = getattr(self, "_bpm_show_timer", None)
+        if t is None:
+            t = self._bpm_show_timer = QTimer(self)
+            t.setSingleShot(True)
+            t.timeout.connect(self._bpm_show_now)
+        if not t.isActive():
+            t.start(0 if getattr(self, "_bpm_shown_once", False) is False else self.BPM_SHOW_EVERY_MS)
+            self._bpm_shown_once = True
+        self._bpm_pending = True
+
+    def _bpm_show_now(self) -> None:
+        t = getattr(self, "_bpm_show_timer", None)
+        if t is not None:
+            t.stop()
+        if getattr(self, "_bpm_pending", False) and not getattr(self, "_closing", False):
+            self._bpm_pending = False
+            self._own_changed()
+
     # ---- Rescan library / music folders (Settings › Library) ----------------------------------------------------------
     def rescan_library(self):
         """Settings › Library › Rescan now: the player's own songs - missing files flagged, changed files
@@ -2092,6 +2991,75 @@ class MainWindow(QMainWindow):
     def music_folders(self) -> list[tuple[str, str]]:
         return self.pdb.folders()
 
+    # ---- purchase sources (player.db `sources`; Settings > Library, Edit properties "+ Add…", sidebar menu) ----------
+    def manage_sources(self) -> None:
+        """Sidebar SOURCES right-click > Manage sources…: Settings > Library, at the Purchase sources row."""
+        self.open_settings("sources")
+
+    def _sources_changed(self, rebuild: bool = False, reload_overrides: bool = False) -> None:
+        """Show a changed source list: the sidebar, the open page, the Settings page. `rebuild`: the songs' labels /
+        search text / sort order come from the table, so build the library again (rename, reorder, delete)."""
+        if reload_overrides:
+            self._ov = self.pdb.load_overrides()
+        f = self.filter
+        if f and f[0] == "src" and not psrc.is_known(f[1]):
+            self.view, self.filter = "songs", None
+        if rebuild:
+            self._apply_library()
+        self._refresh_sidebar()
+        self.refresh()
+        self._refresh_queue()
+        sp = self.settings_panel()
+        if sp is not None and sp.section == "library":
+            sp.show_section("library")
+
+    def _source_op(self, fn, *args, rebuild: bool = False, reload_overrides: bool = False):
+        try:
+            res = fn(*args)
+        except PlayerDBError as exc:
+            self.show_toast(psrc.error_text(exc))
+            return None
+        self._sources_changed(rebuild, reload_overrides)
+        return True if res is None else res
+
+    def add_source(self, name: str) -> str:
+        """A new purchase source (Edit properties "+ Add…"): returns its key; PlayerDBError says why not."""
+        key = self.pdb.add_source(name)
+        self._sources_changed()
+        return key
+
+    def add_source_ui(self, name: str) -> bool:
+        return bool(self._source_op(self.pdb.add_source, name))
+
+    def rename_source(self, key: str, name: str) -> bool:
+        return bool(self._source_op(self.pdb.rename_source, key, name, rebuild=True))
+
+    def move_source(self, key: str, delta: int) -> bool:
+        return bool(self._source_op(self.pdb.move_source, key, delta, rebuild=True))
+
+    def set_source_hidden(self, key: str, hidden: bool) -> bool:
+        return bool(self._source_op(self.pdb.set_source_hidden, key, hidden))
+
+    def set_source_icon(self, key: str, icon: str | None) -> bool:
+        """Settings > Library > Purchase sources: a built-in icon, or None for the source's default."""
+        return bool(self._source_op(self.pdb.set_source_icon, key, icon))
+
+    def set_source_icon_image(self, key: str, path: str) -> bool:
+        """... or an image file of the user's (PNG / JPEG / SVG / ICO), copied into the player's own folder."""
+        return bool(self._source_op(self.pdb.set_source_icon_image, key, path))
+
+    def delete_source(self, key: str, move_to: str | None = None) -> bool:
+        """Delete a custom source; its songs go to `move_to` (a source key) or to no source, in one transaction."""
+        n = self.pdb.source_usage(key)
+        name = psrc.source_label(key)
+        if self._source_op(self.pdb.delete_source, key, move_to, rebuild=True, reload_overrides=True) is None:
+            return False
+        if n:
+            self.show_toast(trn("Deleted “{name}”. {n} song moved to {to}.", "Deleted “{name}”. {n} songs moved to {to}.",
+                                n, name=name, to=psrc.source_label(move_to) if move_to else tr("no source")), 6000,
+                            dot="ACC")
+        return True
+
     def remove_music_folder(self, folder: str) -> None:
         """Settings › Library › Music folders ×: the songs under it leave the moum player library (files,
         and moum deck, are not touched). Undo in the toast."""
@@ -2134,7 +3102,7 @@ class MainWindow(QMainWindow):
         self.set_setting("import_types", [t for t in TYPES if t in types])
 
     def choose_import_dest(self) -> None:
-        d = QFileDialog.getExistingDirectory(self, "Copy to", self.import_dest())
+        d = QFileDialog.getExistingDirectory(self, tr("Library folder"), self.import_dest())
         if d:
             self.set_setting("import_dest", "" if Path(d) == paths.default_music_dir() else d)
             sp = self.settings_panel()
@@ -2153,6 +3121,7 @@ class MainWindow(QMainWindow):
         for ev in self.engine.drain_events():
             self._on_event(ev)
         self._update_position()
+        self._update_level_tip()
         self._reload_ticks += 1
         if self._reload_ticks >= 30:
             self._reload_ticks = 0
@@ -2164,8 +3133,8 @@ class MainWindow(QMainWindow):
         kind = ev[0]
         if kind == "track":
             # a new song started: an "unplayable" notice from before is no longer about now
-            if self.toast.kind == "unplayable" and self.toast.isVisible() and self._toast_batch < self._batch:
-                self.toast.hide()
+            if self.toast.kind == "unplayable" and self._toast_batch < self._batch and self._any_toast_visible():
+                self._hide_toasts()
             cur = self.engine.queue.current
             if cur is not None:
                 self.pdb.record_play(cur.path)
@@ -2188,6 +3157,11 @@ class MainWindow(QMainWindow):
                 self.show_unplayable(tr("“{name}” can’t be played. The file is missing or unreadable.", name=name))
             else:
                 self.show_toast(tr("Cannot open the audio output: {detail}", detail=detail))
+        elif kind == "exclusive_fallback":
+            why = ev[1] if len(ev) > 1 else ""
+            self.show_toast(tr("Exclusive mode could not be opened, so playback continues in shared mode."))
+            self._exclusive_note = why
+            self._refresh_playback_panel()
         elif kind == "device_fallback":
             self.show_toast(tr("The selected output device is not available, so the system default is used."))
 
@@ -2200,14 +3174,60 @@ class MainWindow(QMainWindow):
     def show_toast(self, text: str, timeout_ms: int = 7000, actions=(), dot: str = "WARN", kind: str = "") -> None:
         self._toast_src = text
         self._toast_batch = self._batch
+        actions = self._wrap_toast_actions(actions)
+        self._toast_args = (text, actions, dot, kind)
         self.toast.show_message(text, timeout_ms, actions, dot, kind)
+        sw = self._settings_win
+        if sw is not None and sw.isVisible() and sw.isActiveWindow():
+            # the Settings window is in front of this one: show the toast on it too (a button hides both)
+            self._mirror_toast(timeout_ms)
+        else:
+            self._hide_settings_toast()               # no stale copy of an older toast
+
+    def _wrap_toast_actions(self, actions) -> list:
+        """A button on either copy of the toast hides both, then runs the action (once)."""
+        return [(a, lambda cb=cb: (self._hide_toasts(), cb()), p) for a, cb, p in actions]
+
+    def _hide_settings_toast(self) -> None:
+        """Hide the Settings window's copy of the toast (looked up now: that window may be gone)."""
+        sw = self._settings_win
+        if sw is None:
+            return
+        try:
+            sw.toast.hide()
+        except RuntimeError:                          # the window was deleted
+            pass
+
+    def _any_toast_visible(self) -> bool:
+        if self.toast.isVisible():
+            return True
+        sw = self._settings_win
+        try:
+            return sw is not None and sw.toast.isVisible()
+        except RuntimeError:
+            return False
+
+    def _hide_toasts(self) -> None:
+        self.toast.hide()
+        self._hide_settings_toast()
+
+    def _mirror_toast(self, timeout_ms: int) -> None:
+        """Show the player's toast on the Settings window too (it would sit behind that window)."""
+        sw, args = self._settings_win, getattr(self, "_toast_args", None)
+        if sw is None or args is None or not self.toast.isVisible():
+            return
+        text, actions, dot, kind = args                # actions are already wrapped
+        try:
+            sw.toast.show_message(text, timeout_ms, actions, dot, kind)
+        except RuntimeError:
+            pass
 
     def show_unplayable(self, text: str, ffmpeg: bool = False) -> None:
         """README "Error toast": stays until Skip / Install ffmpeg, or until another song starts.
         Install ffmpeg opens the in-app installer (or, where moum player cannot install it, the
         download page)."""
-        acts = [("Install ffmpeg", self.install_ffmpeg_from_toast, True)] if ffmpeg else []
-        acts.append(("Skip", self.skip_unplayable, False))
+        acts = [(tr("Install ffmpeg"), self.install_ffmpeg_from_toast, True)] if ffmpeg else []
+        acts.append((tr("Skip"), self.skip_unplayable, False))
         self.show_toast(text, 0, acts, "WARN", "unplayable")
 
     def install_ffmpeg_from_toast(self) -> None:
@@ -2278,18 +3298,100 @@ class MainWindow(QMainWindow):
         t = self.cache.by_id.get(it.track_id)
         album = (t.album if t else it.album) or ""
         meta = album
-        if t is not None and t.bpm and self._db_state != lm.MISSING and self.settings.get("show_bpm_key"):
-            meta += f" · {t.bpm:.0f} BPM" + (f" · {t.key}" if t.key else "")
+        deck_ok = self._db_state != lm.MISSING
+        if t is not None and t.bpm and (t.bpm_prov or deck_ok) and self.settings.get("show_bpm_key"):
+            meta += f" · {t.bpm:.0f} BPM" + (f" · {t.key}" if t.key and (t.key_prov or deck_ok) else "")
         title, artist = (t.display_title, t.artist) if t is not None else (it.title, it.artist)
         return {"title": title, "artist": artist, "meta": meta, "art_name": album or title,
                 "art_path": self.cache.art_path(t) if t else None}
 
+    def _seek_sliders(self) -> list:
+        return [self.seek_slider] + ([self.mini.seek_slider] if self.mini is not None else [])
+
+    def _update_marks(self) -> None:
+        """moum deck's hot cues / loops of the current song on the seek bars (read once per song,
+        read-only; the player's own songs that deck does not have get none)."""
+        it = self.engine.queue.current
+        if self._resume is not None and self.engine.state == STOPPED:
+            it = self._resume[0]
+        elif self.engine.state == STOPPED:
+            it = None
+        t = self.cache.by_id.get(it.track_id) if it is not None else None
+        tid = t.id if (t is not None and t.id < OWN_ID_BASE and self._db_state == lm.OK
+                       and self.settings.get("show_cues")) else None
+        if tid != getattr(self, "_marks_tid", None) or getattr(self, "_marks", None) is None:
+            self._marks_tid = tid
+            self._marks = read_marks(self.deck_db_path(), tid) if tid is not None else TrackMarks()
+        m = self._marks
+        cues = [(sec, color, tr("Cue {i}", i=i) + (f" · {name}" if name else "") + f" · {fmt_time(sec)}")
+                for i, sec, color, name in m.cues]
+        loops = [(a, b) for a, b, _n in m.loops]
+        length = (t.duration if t is not None else 0.0) or 0.0
+        for sl in self._seek_sliders():
+            sl.set_marks(cues, loops)
+            if length and sl.mark_len <= 0:
+                sl.set_mark_length(length)
+
     def _update_now_playing(self) -> None:
+        self._update_marks()
         info = self.now_info()
         self.transport.set_now(info)
         self.queue_panel.set_now(info)
         if self.mini is not None:
             self.mini.set_now(info)
+
+    def exclusive_state(self) -> tuple[str, str]:
+        """(state, device label) for the Exclusive mode row: "unsupported" (not Windows) | "off" | "no_wasapi"
+        (the chosen output has no WASAPI device) | "fallback" (it was tried and shared mode is used) | "ok"."""
+        from ..audio.devices import exclusive_target
+
+        if not exclusive_available():
+            return "unsupported", ""
+        if not self.settings.get("exclusive_mode"):
+            return "off", ""
+        try:
+            devices = self.device_lister()
+        except Exception:  # noqa: BLE001
+            devices = []
+        from ..audio.devices import default_output_name
+
+        target = exclusive_target(self.engine.device, devices, default_output_name())
+        if target is None:
+            return "no_wasapi", ""
+        if self._exclusive_note:
+            return "fallback", target.label
+        return "ok", target.label
+
+    def _refresh_playback_panel(self) -> None:
+        sp = self.settings_panel()
+        if sp is not None and sp.section == "playback":
+            sp.show_section("playback")
+
+    def _update_level_tip(self) -> None:
+        """Unobtrusive: the applied levelling gain of the playing song, as the tooltip of the now-playing area."""
+        a = self.engine.current_level() if self.settings.get("volume_levelling") != "off" else None
+        if self.engine.state == STOPPED or a is None:
+            key = None
+        else:
+            key = (round(a.db, 1), a.source, a.limited, a.soft_limit)
+        if key == self._level_tip:
+            return
+        self._level_tip = key
+        self.transport.left.setToolTip("" if key is None else self.level_text(a))
+
+    @staticmethod
+    def level_text(a) -> str:
+        if not a.source:
+            return tr("Volume levelling: no gain data for this song, so it plays as it is.")
+        src = {"track": tr("track gain"), "album": tr("album gain"), "soundcheck": tr("iTunes Sound Check"),
+               "deck": tr("moum deck auto gain")}[a.source]
+        text = tr("Volume levelling: {db} dB ({source})", db=f"{a.db:+.1f}", source=src)
+        sep = "" if i18n.language() == "ja" else " "
+        if a.limited:
+            text += sep + tr("Lowered so the loudest peak does not clip.")
+        elif a.soft_limit:
+            text += sep + tr("A soft limiter guards against clipping.")
+        return text
 
     def _update_position(self) -> None:
         pos, dur = self.engine.position(), self.engine.duration()
@@ -2301,6 +3403,8 @@ class MainWindow(QMainWindow):
         if self.mini is not None:
             sets.append((self.mini.pos_label, self.mini.dur_label, self.mini.seek_slider))
         for pl, dl, sl in sets:
+            if dur:
+                sl.set_mark_length(dur)
             pl.setText(fmt_time(pos))
             dl.setText("−" + fmt_time(max(0, int(dur) - int(pos))) if dur else "0:00")
             if not sl.isSliderDown():
@@ -2316,53 +3420,127 @@ class MainWindow(QMainWindow):
         if key == "show_bpm_key":
             self._apply_cols()
             self._update_now_playing()
+        elif key == "show_cues":
+            self._marks = None
+            self._update_marks()
         elif key == "show_deck_playlists":
             self._refresh_sidebar()
         elif key == "gapless":
             self.engine.prefetch_sec = self._prefetch_default if value else 0.0
+        elif key == "exclusive_mode":
+            self._exclusive_note = ""
+            self.engine.set_exclusive(bool(value) and exclusive_available())     # reopens at the same position
+            self._refresh_playback_panel()
+        elif key == "crossfade_sec":
+            self.engine.set_crossfade(value)
+        elif key == "volume_levelling":
+            self.engine.set_levelling(value)                                      # applies to the song playing now
         elif key == "ffmpeg_path":
             ffmpeg_setup.set_custom_path(value or None)
+        elif key == "close_action":
+            self.tray.sync()
+        elif key == "watch_folders":
+            self.watch.sync()
+        elif key == "skip_folder_names":
+            from ..library import skip_folders
+
+            skip_folders.configure(value)
+            self._skip_off = False
+            self._own_changed_all()
+        elif key in ("artist_grouping", "artist_dont_split", "artist_also_split"):
+            if self._apply_artist_grouping():
+                self._refresh_sidebar()
+                self.refresh()
+        elif key.startswith("cd_import_") and self._cd_win is not None:
+            self._cd_win.sync_from_settings()         # the same options are in the Import CD window
+
+    # ---- Open at sign-in (platform/autostart.py) ----------------------------------------------------------------------
+    def set_autostart(self, on: bool) -> None:
+        """Settings > General > Open at sign-in: writes / removes the OS entry (the checkbox shows the OS state)."""
+        minimized = bool(self.settings.get("start_minimized_at_signin"))
+        ok = self.autostart.enable(minimized=minimized) if on else self.autostart.disable()
+        if not ok:
+            self.show_toast(tr("Could not change the sign-in setting. Your system did not allow it."))
+        sp = self.settings_panel()
+        if sp is not None and sp.section == "general":
+            sp.show_section("general")                 # shows what the system really says now
+
+    def set_autostart_minimized(self, on: bool) -> None:
+        self.settings.set("start_minimized_at_signin", bool(on))
+        self.settings.save()
+        if self.autostart.is_enabled() and not self.autostart.enable(minimized=bool(on)):
+            self.show_toast(tr("Could not change the sign-in setting. Your system did not allow it."))
+        sp = self.settings_panel()
+        if sp is not None and sp.section == "general":
+            sp.show_section("general")
+
+    @property
+    def _settings_sec(self) -> str | None:
+        """The tab of the Settings window while it is open (panels opened from Settings return to it)."""
+        w = getattr(self, "_settings_win", None)
+        if w is None or not w.isVisible():
+            return None
+        if self.isActiveWindow() and not w.isActiveWindow():     # started from the player's own window
+            return None
+        return w.panel.section
+
+    @_settings_sec.setter
+    def _settings_sec(self, _value) -> None:          # the window is the one source of truth
+        pass
 
     def open_settings(self, section: str | None = None) -> None:
-        """File › Settings… (Ctrl ,), the play bar's gear, Help › Keyboard shortcuts / About."""
+        """File › Settings… (Ctrl ,), the play bar's gear, Help › Keyboard shortcuts / About: the separate
+        Settings window - opened, or (when it is already open) brought to the front."""
         sec = section or self.settings.get("settings_section") or "general"
-        self.close_overlay()
-        if self.overlay is not None:                  # an ffmpeg download is running
-            return
-        panel = SettingsPanel(self, sec)
-        panel.done.connect(self.close_overlay)
-        panel.section_changed.connect(self._settings_section_changed)
-        self._open_overlay(panel, "Settings", bg="GROUND")
-        self._settings_sec = panel.section
-        panel.first_focus().setFocus(Qt.FocusReason.PopupFocusReason)
+        w = self._settings_win
+        if w is None:
+            w = SettingsWindow(self, sec)
+            w.panel.section_changed.connect(self._settings_section_changed)
+            w.closed.connect(self._settings_closed)
+            self._settings_win = w
+        else:
+            w.panel.show_section(sec if section else w.panel.section)   # state may have changed behind its back
+        w.bring_to_front()
+        w.panel.first_focus().setFocus(Qt.FocusReason.PopupFocusReason)
+        if self.toast.isVisible():                    # "nothing found" etc. shown just before
+            t = self.toast.timer                      # overdue (remainingTime 0) must not mean "stay"
+            self._mirror_toast(max(t.remainingTime(), 1) if t.isActive() else 0)
 
     def _settings_section_changed(self, sec: str) -> None:
-        self._settings_sec = sec
         self.settings.set("settings_section", sec)
+        self.settings.save()
+
+    def _settings_closed(self) -> None:
+        self._settings_win = None
+
+    def close_settings_window(self) -> None:
+        w = self._settings_win
+        self._settings_win = None
+        if w is not None:
+            w.closed.disconnect(self._settings_closed)
+            w.close()
 
     def settings_panel(self) -> SettingsPanel | None:
-        ov = self.overlay
-        return ov.panel if ov is not None and isinstance(ov.panel, SettingsPanel) else None
+        w = self._settings_win
+        return w.panel if w is not None else None
 
     def deck_status(self) -> tuple[str, str, str]:
         st = self._db_state
-        label, dot = {lm.OK: ("Connected", "ACC"), lm.MISSING: ("Not found", "WARN"),
-                      lm.LOCKED: ("In use by moum deck", "LOCKED")}.get(st, ("Cannot be read", "WARN"))
+        label, dot = {lm.OK: (tr("Connected"), "ACC"), lm.MISSING: (tr("Not found"), "WARN"),
+                      lm.LOCKED: (tr("In use by moum deck"), "LOCKED")}.get(st, (tr("Cannot be read"), "WARN"))
         return label, dot, str(self.deck_db_path())
 
     def last_read_text(self) -> str:
         t = self._last_read
         return t.strftime("%H:%M") if t is not None else "—"
 
-    def library_folders(self, limit: int = 6) -> list[str]:
-        """The top folders the library's songs are in (Settings › Library › Music folders)."""
-        seen: dict[str, int] = {}
-        for t in self.cache.tracks:
-            p = Path(t.path)
-            # <music folder>/<artist>/<album>/<file>: the folder above the artist folders
-            root = str(p.parents[2]) if len(p.parents) > 3 else str(p.parent)
-            seen[root] = seen.get(root, 0) + 1
-        return [k for k, _n in sorted(seen.items(), key=lambda kv: -kv[1])[:limit]]
+    def library_folders(self) -> list[str]:
+        """The folders moum deck scans (Settings › Library › moum deck folders): read from deck's own
+        list of library sources - not guessed from the songs' paths (that turned artist folders one
+        level deeper, e.g. Artist / Album / Disc 1, into "folders" that could not be removed)."""
+        from ..library.deck_link import deck_folders
+
+        return deck_folders(self.deck_db_path())
 
     def ffmpeg_status(self) -> dict:
         r = ffmpeg_setup.locate()
@@ -2379,8 +3557,11 @@ class MainWindow(QMainWindow):
 
     def open_ffmpeg_install(self, retry: bool = False, installer=None) -> None:
         """Install ffmpeg (toast "Install ffmpeg", Settings › Library › ffmpeg › Install…)."""
+        from .bg_job import refuse_if_busy
         from .ffmpeg_panel import FfmpegPanel
 
+        if refuse_if_busy(self):
+            return
         item = self._unplayable_item if retry else None
         back_to = self._settings_sec
         self.close_overlay()
@@ -2397,13 +3578,13 @@ class MainWindow(QMainWindow):
         panel.installed.connect(self._ffmpeg_installed)
         if item is not None:
             panel.retry.connect(lambda it=item: self.retry_unplayable(it))
-        self._open_overlay(panel, "Install ffmpeg")
+        self._open_overlay(panel, tr("Install ffmpeg"))
         (panel.buttons.get("Install") or panel.buttons.get("Cancel")).setFocus()
 
     def _ffmpeg_installed(self, _path: str) -> None:
         ffmpeg_setup.invalidate()
         if self.toast.kind == "unplayable":
-            self.toast.hide()
+            self._hide_toasts()
 
     def retry_unplayable(self, item=None) -> bool:
         """Play the song that could not be played again (after ffmpeg was installed)."""
@@ -2416,43 +3597,147 @@ class MainWindow(QMainWindow):
         self._unplayable_item = None
         self._resume = None
         if self.toast.kind == "unplayable":
-            self.toast.hide()
+            self._hide_toasts()
         self.engine.play_index(idx)
         self._after_transport_change()
         return True
 
     def locate_ffmpeg(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Locate ffmpeg", "", "ffmpeg (ffmpeg.exe ffmpeg);;All files (*)")
+        path, _ = QFileDialog.getOpenFileName(self, tr("Locate ffmpeg"), "", "ffmpeg (ffmpeg.exe ffmpeg);;" + tr("All files") + " (*)")
         if path:
             self.set_setting("ffmpeg_path", path)
             p = self.settings_panel()
             if p is not None:
                 p.show_section(p.section)
 
-    def open_export(self) -> None:
-        """File › Export library… (Ctrl E), Settings › Export › Export now…: the screens only (shell)."""
-        from .export_panel import ExportPanel, mounted_drives
+    def _export_drives(self) -> list[dict]:
+        from .export_panel import mounted_drives
 
         try:
-            drives = mounted_drives()
+            return mounted_drives()
         except Exception:  # noqa: BLE001
-            drives = [{"id": "folder", "name": "Choose folder…", "kind": "Folder", "fs": "", "cap": 0, "free": 0,
-                       "last": ""}]
+            return [{"id": "folder", "name": tr("Choose folder…"), "kind": "Folder", "fs": "", "cap": 0, "free": 0,
+                     "last": ""}]
+
+    def export_again_problem(self) -> str:
+        """Why File › Export again… cannot repeat the last export now ("" = it can)."""
+        from .export_panel import again_problem
+
+        run = dict(self.settings.get("export_last_run") or {})
+        need_drives = run.get("format") == "deck" and run.get("dest") != "folder"
+        return again_problem(run, self._export_drives() if need_drives else [])
+
+    def refresh_export_again(self) -> None:
+        """Enable File › Export again… only when there is a last export whose destination is still there; the
+        tooltip says why not."""
+        a = getattr(self, "actions_by_name", {}).get("export_again")
+        if a is None:
+            return
+        why = self.export_again_problem()
+        a.setEnabled(not why)
+        a.setToolTip(why or tr(EXPORT_AGAIN_TIP))
+
+    def open_export_again(self) -> None:
+        """File › Export again…: the last export's format, destination and options, shown as one summary with a
+        Start button (Change… opens the full panel with them filled in)."""
+        why = self.export_again_problem()
+        if why:                                       # e.g. the drive was unplugged since the menu was opened
+            self.show_toast(why, 7000)
+            return
+        panel = self.open_export(again=True)
+        if panel is not None and panel.export_btn is not None and panel.export_btn.isEnabled():
+            panel.export_btn.setFocus()
+
+    def open_export(self, again: bool = False):
+        """File › Export library… (Ctrl E), Settings › Export › Export now…: moum deck USB, moum deck on this
+        PC, rekordbox XML, Traktor NML (ui/export_panel.py). again=True: the last export's summary (Export again)."""
+        from .export_ctx import build_context
+        from .bg_job import refuse_if_busy
+        from .export_panel import ExportPanel
+
+        if refuse_if_busy(self):
+            return None
+        drives = self._export_drives()
+        self.close_overlay()
+        if self.overlay is not None:
+            return None
+        c = self.cache
+        ctx = build_context(self)
+        panel = ExportPanel(drives, len(c.tracks), sum(t.duration for t in c.tracks),
+                            [(p.name, len(c.playlist_tracks(p))) for p in self.playlists()], ctx=ctx)
+        panel.closed.connect(self.close_overlay)
+        self._open_overlay(panel, tr("Export again") if again else tr("Export library"), bg="GROUND")
+        if again:
+            why = panel.apply_run(ctx.last_run)
+            if why:                                   # the normal panel stays, with the reason
+                self.show_toast(why, 7000)
+        if panel.cancel_btn is not None:
+            panel.cancel_btn.setFocus()
+        return panel
+
+    def open_artist_exceptions(self) -> None:
+        """Settings > Library > Artist name exceptions: the two lists (settings.json only; display only)."""
+        from ..settings import clean_name_list
+        from .artist_exceptions_panel import ArtistExceptionsPanel
+        from .bg_job import refuse_if_busy
+
+        if refuse_if_busy(self):
+            return
+        back_to = self._settings_sec
         self.close_overlay()
         if self.overlay is not None:
             return
-        c = self.cache
-        panel = ExportPanel(drives, len(c.tracks), sum(t.duration for t in c.tracks),
-                            [(p.name, len(c.playlist_tracks(p))) for p in self.playlists()])
-        panel.closed.connect(self.close_overlay)
-        self._open_overlay(panel, "Export library", bg="GROUND")
-        if panel.cancel_btn is not None:
-            panel.cancel_btn.setFocus()
+        panel = ArtistExceptionsPanel(self.settings.get("artist_dont_split"), self.settings.get("artist_also_split"))
+
+        def closed():
+            self.close_overlay()
+            if back_to:
+                self.open_settings(back_to)
+
+        def saved(dont: list, also: list):
+            self.settings.set("artist_dont_split", clean_name_list(dont))
+            self.set_setting("artist_also_split", clean_name_list(also))      # applies both lists
+            closed()
+
+        panel.closed.connect(closed)
+        panel.saved.connect(saved)
+        self._open_overlay(panel, tr("Artist name exceptions"), bg="GROUND")
+        panel.dont_box.setFocus()
+
+    def open_skip_folders(self) -> None:
+        """Settings > Library > Folder names not to read: one name per line (settings.json "skip_folder_names")."""
+        from .bg_job import refuse_if_busy
+        from .skip_folders_panel import SkipFoldersPanel
+
+        if refuse_if_busy(self):
+            return
+        back_to = self._settings_sec
+        self.close_overlay()
+        if self.overlay is not None:
+            return
+        panel = SkipFoldersPanel(self.settings.get("skip_folder_names"))
+
+        def closed():
+            self.close_overlay()
+            if back_to:
+                self.open_settings(back_to)
+
+        def saved(names: list):
+            self.set_setting("skip_folder_names", names)          # applies at once: library read again
+            closed()
+
+        panel.closed.connect(closed)
+        panel.saved.connect(saved)
+        self._open_overlay(panel, tr("Folder names not to read"), bg="GROUND")
+        panel.box.setFocus()
 
     def open_notices(self) -> None:
         """Help › Third-party notices, Settings › About › Third-party notices."""
+        from .bg_job import refuse_if_busy
         from .notices_panel import NoticesPanel
 
+        if refuse_if_busy(self):
+            return
         back_to = self._settings_sec
         self.close_overlay()
         if self.overlay is not None:
@@ -2465,8 +3750,25 @@ class MainWindow(QMainWindow):
                 self.open_settings(back_to)
 
         panel.closed.connect(closed)
-        self._open_overlay(panel, "Third-party notices", bg="GROUND")
+        self._open_overlay(panel, tr("Third-party notices"), bg="GROUND")
         panel.done_btn.setFocus()
+
+    def open_startup_log_folder(self) -> None:
+        """Help › Open startup log folder (startup_log.jsonl: timings only, no paths or names)."""
+        from ..platform.reveal import reveal
+
+        try:
+            ok = reveal(str(startup_log.log_path()))
+        except Exception:  # noqa: BLE001
+            ok = False
+        if not ok:
+            self.show_toast(tr("The startup log folder could not be opened."))
+
+    def copy_startup_timings(self) -> None:
+        """Help › Copy last startup timings: a readable text on the clipboard."""
+        startup_log.flush_once()
+        QApplication.clipboard().setText(startup_log.summary(startup_log.last_launch()))
+        self.show_toast(tr("Copied the last startup timings."), 4000, dot="ACC")
 
     def copy_selection(self) -> None:
         """Edit › Copy: the selected songs as "Artist – Title" lines."""
@@ -2498,6 +3800,8 @@ class MainWindow(QMainWindow):
         mp.shuffle_btn.clicked.connect(lambda: self.set_shuffle(mp.shuffle_btn.isChecked()))
         mp.repeat_btn.clicked.connect(self._cycle_repeat)
         mp.seek_slider.sliderReleased.connect(lambda: self._seek_released(mp.seek_slider))
+        mp.seek_slider.set_marks(self.seek_slider.cues, self.seek_slider.loops)     # deck's cues, as on the play bar
+        mp.seek_slider.set_mark_length(self.seek_slider.mark_len)
         mp.volume_slider.setValue(int(round(self.engine.volume * 100)))
         mp.volume_slider.valueChanged.connect(self._volume_changed)
         mp.shortcuts = []
@@ -2531,6 +3835,10 @@ class MainWindow(QMainWindow):
 
     def show_mini(self) -> None:
         """Ctrl M, View › Mini player, the menu bar / play bar buttons: the main window hides."""
+        from .bg_job import refuse_if_busy
+
+        if refuse_if_busy(self):
+            return
         self.close_overlay()
         if self.mini is None:
             self.mini = self._make_mini()
@@ -2602,8 +3910,12 @@ class MainWindow(QMainWindow):
         need = {path_key(p) for p in [cur, *up] if p}
         if not need:
             return False
+        # only songs with one of the file names are keyed (a cheap string test first, not 50,000 path_keys)
+        names = {p.replace("\\", "/").rsplit("/", 1)[-1].casefold() for p in [cur, *up] if p}
         by_key: dict[str, lm.Track] = {}
         for t in self.cache.tracks:
+            if t.path.replace("\\", "/").rsplit("/", 1)[-1].casefold() not in names:
+                continue
             k = self._key(t)
             if k in need:
                 by_key[k] = t
@@ -2654,6 +3966,103 @@ class MainWindow(QMainWindow):
 
     # ==== shutdown =====================================================================================================
     def closeEvent(self, e) -> None:
+        if (not self._quitting and not self._shutdown_done and self.settings.get("close_action") == "tray"
+                and self.tray.active and not self._saving_session()):
+            e.ignore()                                # the close button: keep playing in the tray
+            self.hide_to_tray()
+            return
+        if self._shutdown_done:                       # a second close (tray Exit after the window was closed ...)
+            super().closeEvent(e)
+            return
+        self._shutdown_done = True
+        try:
+            self._shutdown_steps()
+        finally:
+            from . import artwork_cache as _ac
+            _ac.reset()                               # stop + wait for the cover loader threads, whatever failed above
+        super().closeEvent(e)
+
+    @staticmethod
+    def _saving_session() -> bool:
+        """The OS is logging off / shutting down: the window must close then, whatever the close setting says."""
+        app = QGuiApplication.instance()
+        return bool(app is not None and app.isSavingSession())
+
+    # ---- tray (Settings > General > Close button) ---------------------------------------------------------------------
+    def _about_to_quit(self) -> None:
+        """The application ends (logoff, last window closed while hidden): the shutdown steps still run, once."""
+        if not self._shutdown_done:
+            self._shutdown_done = True
+            try:
+                self._shutdown_steps()
+            except Exception:  # noqa: BLE001
+                logger.warning("shutdown at quit failed", exc_info=True)
+
+    def quit_app(self) -> None:
+        """A real quit: File > Exit, the tray's Exit. Runs the shutdown steps (once) whatever the close setting is."""
+        hidden = not self.isVisible() or self.tray.icon is not None
+        self._quitting = True
+        self.close()
+        if hidden:                                    # nothing visible was closed, so Qt will not stop by itself
+            from .tray import quit_application
+
+            QTimer.singleShot(0, quit_application)
+
+    def announce(self, text: str, timeout_ms: int = 7000, actions=(), dot: str = "WARN", kind: str = "") -> bool:
+        """A toast - or, while moum player sits in the tray, a tray balloon (nobody sees a toast on a hidden
+        window). True when it was a toast."""
+        if self.tray.active and not self.is_window_shown():
+            self.tray.icon.showMessage(tr("moum player"), text, icons.app_icon(), timeout_ms)
+            return False
+        self.show_toast(text, timeout_ms, actions, dot, kind)
+        return True
+
+    def is_window_shown(self) -> bool:
+        mini = self.mini is not None and self.mini.isVisible()
+        return mini or (self.isVisible() and not self.isMinimized())
+
+    def hide_to_tray(self) -> None:
+        """The window (or the mini player) goes to the tray; playback continues."""
+        if self.isVisible():
+            self._tray_max = bool(self.windowState() & (Qt.WindowState.WindowMaximized | Qt.WindowState.WindowFullScreen))
+        if self.mini is not None and self.mini.isVisible():
+            self._save_mini_pos()
+            self.mini.hide()
+        self.close_settings_window()
+        self.hide()
+        if not self.settings.get("tray_hint_shown"):
+            self.settings.set("tray_hint_shown", True)
+            self.settings.save()
+            self.tray.balloon()
+
+    def restore_from_tray(self) -> None:
+        """Tray double click / "Show window": the window comes back as it was (maximized stays maximized)."""
+        if self.mini is not None and self.mini.isVisible():
+            self.show_full()
+            return
+        self._tray_max = None
+        self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
+        self.show()
+        self.raise_()
+        self.activateWindow()
+
+    def start_in_tray(self) -> bool:
+        """Started with --minimized (sign-in): stay in the tray when there is one. False: nothing was done."""
+        if not self.tray.active:
+            return False
+        self._tray_max = bool(self.settings.get("start_maximized"))
+        if self._tray_max:
+            self.setWindowState(Qt.WindowState.WindowMaximized)      # comes back maximized
+        return True
+
+    def _shutdown_steps(self) -> None:
+        if self.isVisible() and not self.isMinimized():
+            self.settings.set("start_maximized", bool(self.isMaximized() or self.isFullScreen()))
+        elif not self.isVisible() and self._tray_max is not None:
+            self.settings.set("start_maximized", self._tray_max)    # it was hidden in the tray
+        if self.tray is not None:
+            self.tray.close()
+        self.watch._timer.stop()
         if self.mini is not None:
             self._save_mini_pos()
             self.mini.close()
@@ -2663,6 +4072,10 @@ class MainWindow(QMainWindow):
         if ov is not None and getattr(ov.panel, "busy", lambda: False)():
             ov.panel.cancel()
             ov.panel.wait(5)
+            QApplication.processEvents()                  # a stopped job's result (files moved so far) is stored
+        self.close_settings_window()
+        self.close_convert_window(wait=True)          # a running conversion is stopped and its result stored first
+        self.close_cd_import_window(force=True)       # a running rip is stopped; the finished tracks are registered
         self._closing = True                          # results arriving from now on are not stored
         for job in list(self._jobs):
             job.cancel.set()
@@ -2674,11 +4087,12 @@ class MainWindow(QMainWindow):
         self.close_overlay()
         if self._deck_watch is not None:
             self._deck_watch.close()
+        self.deck_relink.timer.stop()
+        self.deck_relink.on_shutdown()                # moves still waiting for moum deck: quickly, never for long
         self._save_session()
         self.pdb.close()
         self.settings.save()
         if self.media_keys is not None:
             self.media_keys.stop()
         self.engine.close()
-        super().closeEvent(e)
 

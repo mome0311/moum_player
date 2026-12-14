@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWi
 
 from .. import __version__
 from . import theme
+from .i18n import tr
 from .theme import px
 from .widgets import Heading, PillButton, Tile
 
@@ -34,15 +35,15 @@ class NoticesPanel(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setAccessibleName("Third-party notices")
+        self.setAccessibleName(tr("Third-party notices"))
         self.setMinimumSize(px(560), px(360))
         lay = QVBoxLayout(self)
         lay.setContentsMargins(px(28), px(26), px(28), px(24))
         lay.setSpacing(px(16))
         head = QHBoxLayout()
-        head.addWidget(Heading("Third-party notices", f"moum player v{__version__}", 30, 1.02, -0.025), 1,
+        head.addWidget(Heading(tr("Third-party notices"), f"moum player v{__version__}", 30, 1.02, -0.025), 1,
                        Qt.AlignmentFlag.AlignTop)
-        self.done_btn = PillButton("Done", 40, (20, 20), "INK", "PAPER", hover="bright", size=14, weight=700)
+        self.done_btn = PillButton(tr("Done"), 40, (20, 20), "INK", "PAPER", hover="bright", size=14, weight=700)
         self.done_btn.clicked.connect(self.closed)
         head.addWidget(self.done_btn, 0, Qt.AlignmentFlag.AlignTop)
         lay.addLayout(head)
@@ -65,7 +66,7 @@ class NoticesPanel(QWidget):
         self.text.setStyleSheet(f"color: {theme.INK}; background: transparent; padding-right: {px(12)}px;")
         self.text.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
         self.text.setFocusPolicy(Qt.FocusPolicy.TabFocus)
-        self.text.setAccessibleName("Third-party notices text")
+        self.text.setAccessibleName(tr("Third-party notices text"))
         scroll.setWidget(self.text)
         tl.addWidget(scroll)
         lay.addWidget(tile, 1)

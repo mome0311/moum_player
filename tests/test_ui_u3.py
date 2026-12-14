@@ -13,9 +13,10 @@ from moum_player import ffmpeg_setup
 from moum_player.audio.engine import PLAYING, STOPPED, PlayerEngine
 from moum_player.audio.output import NullOutput
 from moum_player.settings import Settings
-from moum_player.ui import i18n, theme
+from moum_player.ui import i18n, mini_player, theme
 from moum_player.ui.main_window import MainWindow
 from moum_player.ui.settings_panel import SECTIONS, SettingsPanel
+from p2_helpers import deck_sources
 from synth import make_deck_db, random_tracks, write_audio
 
 
@@ -58,24 +59,25 @@ def panel(win) -> SettingsPanel:
 
 
 # ---- Settings ---------------------------------------------------------------------------------------------------
-def test_settings_opens_from_menu_shortcut_and_gear_and_lists_seven_sections(qtbot, lib):
+def test_settings_opens_from_menu_shortcut_and_gear_and_lists_the_tabs(qtbot, lib):
     win = build(qtbot)
     win.actions_by_name["settings"].trigger()
     p = panel(win)
-    assert [k for k, _l in SECTIONS] == ["general", "library", "deck", "playback", "export", "keys", "about"]
-    assert win.overlay.bg == "GROUND" and win.overlay.accessibleName() == "Settings"
-    titles = {}
+    assert [k for k, _l in SECTIONS] == ["general", "playback", "library", "deck", "tags", "online", "export",
+                                         "advanced"]
+    sw = win._settings_win
+    assert sw.isWindow() and sw.isVisible() and win.overlay is None        # a separate window, not an overlay
     for k, _l in SECTIONS:
         p.nav[k].click()
-        titles[k] = p.heading.lines()
-        assert p.rows, k
-    assert titles["general"] == ("General", "Language, look and startup")
-    assert titles["keys"] == ("Shortcuts", "Keyboard") and titles["about"][0] == "moum player"
+        assert p.section == k and p._rows[k], k
+    p.show_section("keys")                                                  # Help › Keyboard shortcuts
+    assert p.section == "advanced"
     p.done_btn.click()
-    assert win.overlay is None
+    QApplication.processEvents()
+    assert win._settings_win is None
     win.transport.settings_btn.click()
-    assert win.settings_panel() is not None and win.settings_panel().section == "about"   # remembers the section
-    win.close_overlay()
+    assert win.settings_panel() is not None and win.settings_panel().section == "advanced"   # remembers the tab
+    win.close_settings_window()
     assert win.actions_by_name["settings"].shortcut().toString() == "Ctrl+,"
 
 
@@ -91,9 +93,10 @@ def test_theme_language_size_apply_at_once_saved_and_settings_stays_open(qtbot, 
     panel(win).controls["Language"].changed.emit("ja")
     assert i18n.language() == "ja" and Settings().get("language") == "ja"
     p = panel(win)
-    assert p.heading.lines() == ("General", "言語・表示・起動")              # D9: the 2nd line is translated
-    assert p.row("Language").label.text() == "Language"                     # labels stay English
-    assert "ラベルは英語" in p.row("Language").hint.text()
+    assert p.nav["general"].text() == "一般"                                 # Y: tab labels are Japanese too
+    assert p.note.text() == "変更はすぐに反映されます。"                       # hints are translated
+    assert p.row("言語").label.text() == "言語"                              # labels are Japanese too
+    assert "メニュー・ラベル・メッセージの言語" in p.row("言語").hint.text()
     panel(win).controls["Show splash screen"].setChecked(False)
     assert Settings().get("show_splash") is False
 
@@ -102,24 +105,23 @@ def test_items_moum_player_cannot_do_yet_are_disabled_with_a_reason(qtbot, lib):
     win = build(qtbot)
     win.open_settings("general")
     p = panel(win)
-    t = p.controls["Open at sign-in"]
-    assert not t.isEnabled() and "later stage" in t.toolTip()
-    assert "tray" in p.controls["Close button"].disabled and p.controls["Close button"].current == "quit"
+    assert p.controls["Open at sign-in"].isEnabled()                    # works now (fake backend in conftest)
+    assert "tray" in p.controls["Close button"].disabled and p.controls["Close button"].current == "quit"   # no tray offscreen
     p.show_section("playback")
-    for name in ("Exclusive mode",):
-        assert not p.controls[name].isEnabled() and p.controls[name].toolTip()
-    assert not p.controls["Crossfade"].isEnabled()
-    assert set(p.controls["Volume levelling"].disabled) == {"track", "album"}
+    from moum_player.audio.devices import exclusive_available
+    assert p.controls["Exclusive mode"].isEnabled() == exclusive_available()   # works now on Windows (test_playback_settings)
+    assert p.controls["Crossfade"].isEnabled() and not p.controls["Volume levelling"].disabled   # work now
     p.show_section("library")
-    assert not p.controls["Watch folders"].isEnabled() and p.controls["Watch folders"].toolTip()
+    assert p.controls["Watch folders"].isEnabled()                        # works now
     for name in ("Add folder", "Rescan now", "Import iTunes"):               # P2: these work now
         assert p.controls[name].isEnabled(), name
-    p.show_section("about")
-    for name in ("Check for updates", "Check now"):
-        assert not p.controls[name].isEnabled() and "online" in p.controls[name].toolTip()
+    p.show_section("online")
+    assert "Check for updates" not in p.controls                      # no automatic check (user request)
+    assert p.controls["Open GitHub"].isEnabled()                      # opens the project page only
     p.show_section("export")
     assert p.controls["Export now"].isEnabled()                   # opens the shell
-    assert not p.controls["Default destination"].isEnabled()
+    for name in ("Default destination", "Default purpose", "Verify files after copying", "Eject when finished"):
+        assert p.controls[name].isEnabled(), name                 # work now (test_export_settings)
 
 
 def test_show_bpm_key_playlists_gapless_and_deck_refresh(qtbot, lib):
@@ -154,22 +156,42 @@ def test_refresh_now_reads_deck_again_and_never_writes_it(qtbot, lib, deck_db_pa
     panel(win).controls["Refresh now"].click()
     assert win._last_read is not None
     win.open_settings("library")
-    assert any("music_copy" in f for f in win.library_folders())
+    assert win.library_folders() == [f for _k, f in deck_sources(deck_db_path)]     # deck's own list, only read
     win.close()
     assert sha(deck_db_path) == before
 
 
 # ---- Export (shell) ----------------------------------------------------------------------------------------------
-def test_export_is_a_shell_with_three_screens(qtbot, lib, deck_db_path):
+def test_export_panel_screens_and_real_export(qtbot, lib, deck_db_path, tmp_path, monkeypatch):
+    from moum_player.library import deck_sync
     from moum_player.ui.export_panel import ExportPanel
+
+    monkeypatch.setattr(deck_sync, "deck_running", lambda *a, **k: False)     # never look at the real machine's processes
 
     before = sha(deck_db_path)
     win = build(qtbot)
     win.actions_by_name["export"].trigger()
     p = win.overlay.panel
     assert isinstance(p, ExportPanel) and win.overlay.bg == "GROUND"
-    assert not p.export_btn.isEnabled() and "Coming soon" in p.export_btn.toolTip()
+    assert p.state["format"] == "deck"
+    p.state["dest"], p.state["folder"] = "folder", ""            # whatever drives this machine has
+    p.rebuild()
+    ok, why = p.can_export()
+    assert not ok and p.export_btn is not None and not p.export_btn.isEnabled() and why   # no folder yet
     assert p.song_count() == len(win.cache.tracks)
+    dest = tmp_path / "usb"
+    p.state["folder"] = str(dest)
+    p.rebuild()
+    assert p.wait_plan()                                         # the files are checked on a worker thread
+    assert p.can_export()[0] and p.export_btn.isEnabled()
+    p.start()
+    assert p.wait()
+    qtbot.waitUntil(lambda: p.state["step"] == "done", timeout=10000)
+    assert (dest / ".moum_deck" / "library.db").is_file() and p.state["result"].copied > 0
+    p.show_step("setup")
+    p.set_value("format", "rekordbox")
+    assert p.can_export()[0]                                    # the file is asked for when Export is pressed
+    p.set_value("format", "deck")
     p.set_value("preset", "backup")
     assert p.state["incl"]["db"] and p.state["mode"] == "mirror"
     p.show_step("running", 0.5)
@@ -178,7 +200,7 @@ def test_export_is_a_shell_with_three_screens(qtbot, lib, deck_db_path):
     assert p.done_btn is not None
     p.done_btn.click()
     assert win.overlay is None
-    assert not win.actions_by_name["export_again"].isEnabled()
+    assert win.actions_by_name["export_again"].isEnabled()
     win.close()
     assert sha(deck_db_path) == before
 
@@ -202,7 +224,7 @@ def test_mini_player_toggle_pin_and_controls(qtbot, lib):
     mp.volume_slider.setValue(30)
     assert abs(win.engine.volume - 0.3) < 1e-6 and win.volume_slider.value() == 30
     win.step_zoom(1)                                             # the display size applies to the mini player
-    assert win.mini is not mp and win.mini.isVisible() and win.mini.width() == theme.px(440) + 2 * theme.px(44)
+    assert win.mini is not mp and win.mini.isVisible() and win.mini.width() == theme.px(440) + 2 * theme.px(mini_player.M_SIDE)
     win.mini.expand_btn.click()
     assert win.isVisible() and not win.mini.isVisible()
     win.toggle_mini()
@@ -353,18 +375,16 @@ def test_help_menu_items(qtbot, lib):
     A = win.actions_by_name
     assert all(A[k].isEnabled() for k in ("keys", "notices", "about"))
     A["keys"].trigger()
-    assert panel(win).section == "keys"
-    A["about"].trigger()                                       # nothing behind an open dialog reacts
-    assert panel(win).section == "keys"
-    win.close_overlay()
-    A["about"].trigger()
-    assert panel(win).section == "about"
+    assert panel(win).section == "advanced" and win._settings_win.isVisible()   # Keyboard / About live in Advanced
+    A["about"].trigger()                                       # the same window, not a second one
+    sw = win._settings_win
+    assert sw is not None and panel(win).section == "advanced"
     panel(win).controls["Third-party notices"].click()
     p = win.overlay.panel
     assert isinstance(p, NoticesPanel) and "Inter Tight" in p.text.text()
     p.done_btn.click()
-    assert panel(win).section == "about"                      # back to where it was opened from
-    win.close_overlay()
+    assert win._settings_win is sw and panel(win).section == "advanced"       # back to where it was opened from
+    win.close_settings_window()
     A["notices"].trigger()
     assert isinstance(win.overlay.panel, NoticesPanel)
     win.overlay.panel.done_btn.click()
@@ -389,9 +409,11 @@ def test_settings_controls_have_accessible_names_and_keyboard(qtbot, lib):
         assert c.accessibleName(), name
     seg = p.controls["Theme"]
     seg.setFocus(Qt.FocusReason.TabFocusReason)
-    from PySide6.QtTest import QTest
+    from PySide6.QtCore import QEvent
+    from PySide6.QtGui import QKeyEvent
 
-    QTest.keyClick(seg, Qt.Key.Key_Right)
+    # the Settings window is a window of its own (not always the "active" one offscreen): hand the key over
+    seg.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Right, Qt.KeyboardModifier.NoModifier))
     assert theme.is_dark()
     assert all(r.accessibleName() for r in panel(win).rows)
 

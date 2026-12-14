@@ -76,6 +76,27 @@ class WinFrame:
         self.installed = False
         self.snap_layouts = is_windows_11()
         self._ctypes = None
+        self._hwnd = None
+        self._dark = False
+
+    def set_dark(self, dark: bool) -> None:
+        """Tell DWM the window is dark (DWMWA_USE_IMMERSIVE_DARK_MODE = 20; 19 on early Windows 10 builds), so the
+        thin frame / border Windows still draws matches the theme instead of showing a light edge. Never raises."""
+        self._dark = bool(dark)
+        if self._hwnd is None or sys.platform != "win32":
+            return
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            val = ctypes.c_int(1 if self._dark else 0)
+            dwm = ctypes.windll.dwmapi
+            for attr in (20, 19):
+                if dwm.DwmSetWindowAttribute(wintypes.HWND(self._hwnd), attr, ctypes.byref(val),
+                                             ctypes.sizeof(val)) == 0:
+                    break
+        except Exception:  # noqa: BLE001
+            logger.debug("could not set the dark window frame", exc_info=True)
 
     @staticmethod
     def supported() -> bool:
@@ -107,7 +128,12 @@ class WinFrame:
             class MARGINS(ctypes.Structure):
                 _fields_ = [("l", ctypes.c_int), ("r", ctypes.c_int), ("t", ctypes.c_int), ("b", ctypes.c_int)]
 
-            ctypes.windll.dwmapi.DwmExtendFrameIntoClientArea(wintypes.HWND(hwnd), ctypes.byref(MARGINS(1, 1, 1, 1)))
+            # Only the BOTTOM edge is extended into the client area: that keeps the DWM drop shadow, but no glass
+            # strip is drawn along the TOP (with a top margin, a restored window showed a white band above the
+            # menu bar - the caption colour of the light Windows theme).
+            ctypes.windll.dwmapi.DwmExtendFrameIntoClientArea(wintypes.HWND(hwnd), ctypes.byref(MARGINS(0, 0, 0, 1)))
+            self._hwnd = hwnd
+            self.set_dark(self._dark)
             user32.SetWindowPos(wintypes.HWND(hwnd), None, 0, 0, 0, 0, SWP_FLAGS)
             self.installed = True
             return True

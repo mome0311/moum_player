@@ -21,6 +21,7 @@ This is a project decision, not legal advice.
 | soundfile | BSD-3-Clause (uses libsndfile, LGPL-2.1+; the wheel bundles libsndfile) |
 | numpy | BSD-3-Clause |
 | mutagen (https://github.com/quodlibet/mutagen) | GPL-2.0-or-later. Reads embedded album artwork (`library/artwork.py`); nothing is written to files |
+| truststore (https://github.com/sethmlarson/truststore) | MIT. Lets the online lookups (MusicBrainz, Cover Art Archive) verify HTTPS certificates with the operating system's certificate store (`library/online_lookup.py`) |
 | pytest, pytest-qt | MIT |
 
 Licenses are listed from knowledge of these projects, not re-verified against each release; check

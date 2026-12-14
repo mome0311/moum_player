@@ -3,3 +3,11 @@ __pycache__/
 *.pyc
 .pytest_cache/
 mock/*.zip
+_dev/sandbox*/
+_dev/perf_sandbox/
+_dev/screens/
+# local test logs, the audit's sandbox copy and bulky dev screenshots (may hold local paths / large media)
+_dev/audit/
+_dev/*.txt
+_dev/sandbox_*.json
+docs/screenshots/

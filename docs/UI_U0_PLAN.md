@@ -26,9 +26,9 @@
   - `*_x1.5.png`: `QT_SCALE_FACTOR=1.5` での参考（light / en のみ。実機の 150% DPI の代わりにはならない）
 
 撮影スクリプト（リポジトリには入れていない）:
-`C:\Users\marim\AppData\Local\Temp\claude\f--02-claude-moum-player\036068d6-9b3e-46fe-8c81-5674210038fd\scratchpad\mock\shoot_mock.py`（＋同フォルダの `dcmini.js`）、
-`C:\Users\marim\AppData\Local\Temp\claude\f--02-claude-moum-player\036068d6-9b3e-46fe-8c81-5674210038fd\scratchpad\current\shoot_current.py`。
-U1 以降の比較撮影にも使うので、`tools/` に入れるかは決めてください（§9 D17）。
+当時のセッションの scratchpad 内 `mock/shoot_mock.py`（＋同フォルダの `dcmini.js`）、
+`current/shoot_current.py`。
+U1 以降の比較撮影にも使うので、`_tools/` に入れるかは決めてください（§9 D17）。
 
 ### 撮影で分かったこと
 
@@ -479,7 +479,7 @@ CREATE TABLE session (               -- Resume where I left off: 前回のキュ
 | D6 | アルバム単位の編集の保存方法と Album artist の既定 | 収録曲全部に曲単位の上書きを書く（アルバムのキーは持たない）。Album artist の既定は artist（ファイルのタグは読まない。読むなら起動が重くなる） |
 | D7 | 現状の Year・Added 列と並べ替えコンボ | モックどおり列は `# / Title / Artist / Album / Time / BPM / Key / Source` にし、Year・Added 列とコンボは廃止（並べ替えは見出しクリック）。Added 順が欲しければ Columns に追加を検討 |
 | D8 | ショートカット | モックに合わせる（Ctrl Q = キュー、Ctrl D = ダーク、終了は Alt F4。Ctrl R は Refresh として残す） |
-| D9 | 日本語: 設定の見出し 2 行目（「言語・表示・起動」「キーボード」等） | モックどおり訳す（見出しの補足文は説明文扱い）。1 行目・ボタン・メニュー・列名は英語のまま |
+| D9 | 日本語: 設定の見出し 2 行目（「言語・表示・起動」「キーボード」等） | モックどおり訳す（見出しの補足文は説明文扱い）。1 行目・ボタン・メニュー・列名は英語のまま → **のちの Y で撤回: 日本語モードでは全ラベルを日本語化（固有名詞・形式名を除く）** |
 | D10 | アイコン | モックの SVG パスをそのまま使う（デザインの一部なので新たな第三者ライセンスなし）。足りない分は同じ線幅で自作 |
 | D11 | スプラッシュの「Checking N files」 | 段の名前は残し、中身は「上書き値の適用とキャッシュ構築」に充てる。ファイルの存在確認は起動後に裏で行う |
 | D12 | 「Also write tags to file」 | 保存時に確認（対象ファイル数・形式・取り消せない旨）を出す。失敗した曲は player.db には保存しトーストで件数を出す。mutagen を依存に追加（GPL、D3 決定済み） |
@@ -487,5 +487,5 @@ CREATE TABLE session (               -- Resume where I left off: 前回のキュ
 | D14 | 最小ウィンドウサイズ | 100% で 1100×700 程度。幅が足りないときはキューを自動で閉じる |
 | D15 | ミニプレイヤーの × と Close button の既定 | × = メインに戻る。Close button の既定は Quit（トレイは P2 まで無効） |
 | D16 | 曲の複数選択 | 複数選択は残す（Play next / Add to queue / Source の一括設定に使う）。Edit properties は 1 曲のときだけ有効 |
-| D17 | 撮影スクリプトの扱い | `tools/screenshots/` に入れる（mock 用の代替ランタイム `dcmini.js` を含む。モックの描画にネットワーク不要になる） |
+| D17 | 撮影スクリプトの扱い | `_tools/screenshots/` に入れる（mock 用の代替ランタイム `dcmini.js` を含む。モックの描画にネットワーク不要になる） |
 | D18 | アルバム詳細のスクロール | 上部固定・曲一覧だけスクロール（大きなアルバムでも操作ボタンが隠れない） |

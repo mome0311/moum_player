@@ -12,12 +12,13 @@ missing translation is never an error (`missing()` lists what was asked for but 
 so widgets built with it can be re-translated in place when the language changes
 (`retranslate_widgets()`); text set at run time is simply produced again by the next refresh.
 
-Scope of the Japanese UI: only DESCRIPTIVE text is translated - explanations, help text,
-tooltips, instructions, status / progress messages and dialogs. Buttons, menus, headings,
-column headers, option names and other short labels stay English, like the hardware and
-most DJ software (same policy as moum deck). `is_descriptive()` decides: a sentence
-(ends with . ! ? :, or contains one), five or more words, or one of the short messages in
-`_SHORT_MESSAGES`. The dictionary keeps the label translations anyway (unused for now).
+Scope of the Japanese UI: EVERYTHING the user reads is Japanese when the language is 日本語 -
+menus, buttons, headings, column headers, tab names, option names, tooltips, messages. (Until
+decision D9 only descriptive text was translated; the user asked for the full Japanese UI.)
+Only proper nouns and format names stay as they are (`SAME`: moum player, moum deck,
+rekordbox, Traktor, iTunes, MusicBrainz, AIFF / WAV / FLAC / ALAC / MP3 / AAC / M4A, BPM,
+USB, XML / NML, Ctrl shortcuts ...). `is_descriptive()` is kept only as a helper for tools; it
+no longer decides anything. English mode is untouched.
 """
 from __future__ import annotations
 
@@ -96,11 +97,24 @@ def is_descriptive(text: str) -> bool:
     return len(re.findall(r"[A-Za-z0-9']+", core)) >= 5
 
 
+# proper nouns / format names / symbols that read the same in Japanese: need no dictionary entry
+SAME = frozenset({
+    "moum player", "moum deck", "rekordbox", "Traktor", "iTunes", "MusicBrainz", "BPM", "USB", "XML", "NML",
+    "AIFF", "WAV", "FLAC", "ALAC", "MP3", "AAC", "M4A", "OGG", "ffmpeg", "CD", "English", "日本語",
+    "Bandcamp", "Beatport", "GitHub", "iTunes Store", "Deezer", "Enter", "Esc", "Del", "F1", "Tab", "kbps", "moum deck USB", "MOUM DECK", "Windows", "macOS", "ReplayGain", "exFAT", "NTFS", "FAT32",
+})
+
+
 def _ja_text(text: str) -> str | None:
-    """The Japanese text for a descriptive `text`; None for labels / missing entries."""
-    if not is_descriptive(text):
-        return None
+    """The Japanese text for `text`; None when there is no entry (the English text is shown)."""
     return _ja().get(text)
+
+
+def _needs_entry(text: str) -> bool:
+    """False for texts that read the same in Japanese (proper nouns, symbols, numbers)."""
+    if text in SAME or re.match(r"(Ctrl|Alt|Shift|Cmd)\b", text):          # shortcuts: Ctrl F, Alt / F10
+        return False
+    return re.search(r"[A-Za-z]{2}", re.sub(r"\{[^}]*\}", "", text)) is not None
 
 
 def _ja() -> dict[str, str]:
@@ -116,7 +130,7 @@ def translate(text: str) -> str:
     if _language == "ja":
         out = _ja_text(text)
         if out is None:
-            if is_descriptive(text) and text not in _ja():
+            if _needs_entry(text):
                 _missing.add(text)
             return text
         return out
@@ -135,6 +149,8 @@ def platform_shortcut_text(s: str, platform: str | None = None) -> str:
 
 
 def tr(text: str, **kw) -> TrStr:
+    if isinstance(text, TrStr) and not kw:         # already translated (a tr() text handed on to a widget)
+        return text
     s = translate(text)
     if kw:
         try:
@@ -146,14 +162,8 @@ def tr(text: str, **kw) -> TrStr:
 
 def tr_heading(text: str, **kw) -> TrStr:
     """The second line of a Settings heading ("Language, look and startup", "Keyboard"): translated
-    even though it is short (decision D9, as the mock-up)."""
-    s = (_ja().get(text) or text) if _language == "ja" else text
-    if kw:
-        try:
-            s = s.format(**kw)
-        except (KeyError, IndexError, ValueError):
-            pass
-    return TrStr(s, text, kw)
+    (kept for old callers: every text is translated now)."""
+    return tr(text, **kw)
 
 
 def trn(singular: str, plural: str, n: int, **kw) -> TrStr:
@@ -249,9 +259,7 @@ def apply_qt_translator() -> bool:
         if _qt_translator is not None:
             app.removeTranslator(_qt_translator)
             _qt_translator = None
-        if True:
-            # standard dialog buttons (OK / Cancel / Yes / No) are buttons: they stay English
-            # (the loading code below is kept for when that changes)
+        if language() != "ja":
             return False
         translator = QTranslator(app)
         folder = Path(PySide6.__file__).parent / "translations"

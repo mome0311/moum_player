@@ -11,6 +11,7 @@ from collections import deque
 
 import numpy as np
 
+from .levelling import soft_limit
 from .resample import StreamResampler
 from .sources import SourceError, open_source
 
@@ -50,6 +51,13 @@ class TrackStream:
         self._threaded = threaded
         self._thread: threading.Thread | None = None
         self._seek_to: int | None = None
+        # volume levelling (audio/levelling.py): the engine sets the target; `read_leveled` ramps to it
+        self.item = None
+        self.level_target = 1.0
+        self.level_soft = False
+        self._level_cur = 1.0
+        self.applied = None
+        self.level_mode = ""
         self._do_seek(start_sec)
         if threaded:
             self._thread = threading.Thread(target=self._run, name="moum-reader", daemon=True)
@@ -137,6 +145,46 @@ class TrackStream:
             if self._threaded:
                 self._lock.notify_all()
         return out[:got]
+
+    @property
+    def has_data(self) -> bool:
+        """Something to play now (an unthreaded stream decodes inside `read`, so it always can)."""
+        return self._buffered > 0 or self._eof or not self._threaded
+
+    @property
+    def fresh(self) -> bool:
+        """Nothing handed to the output yet."""
+        return self._delivered == 0
+
+    def set_level(self, gain: float, soft: bool = False, immediate: bool = False) -> None:
+        self.level_target, self.level_soft = float(gain), soft
+        if immediate:
+            self._level_cur = self.level_target
+
+    def read_leveled(self, n: int) -> np.ndarray:
+        """`read` with this song's levelling gain (smoothed over the block when it just changed)."""
+        out = self.read(n)
+        g0, g1 = self._level_cur, self.level_target
+        if out.shape[0]:
+            if g0 == g1:
+                if g1 != 1.0:
+                    out = out * np.float32(g1)
+            else:
+                out = out * np.linspace(g0, g1, out.shape[0], dtype=np.float32)[:, None]
+                self._level_cur = g1
+            if self.level_soft:
+                soft_limit(out)
+        return out
+
+    def remaining_frames(self) -> int | None:
+        """Output frames still to come; None when the length is not known yet."""
+        with self._lock:
+            if self._eof:
+                return self._buffered
+            if self.duration:
+                total = int(round(self.duration * self.out_rate))
+                return max(self._buffered, total - (self._start_frame + self._delivered))
+        return None
 
     @property
     def finished(self) -> bool:

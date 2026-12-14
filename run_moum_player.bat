@@ -31,10 +31,10 @@ if errorlevel 1 (
     goto :end
 )
 
-python -c "import PySide6, sounddevice, soundfile, numpy, mutagen" >nul 2>nul
+python -c "import PySide6, sounddevice, soundfile, numpy, mutagen, truststore" >nul 2>nul
 if errorlevel 1 (
     echo [moum player] Installing dependencies from requirements.txt...
-    pip install -r requirements.txt
+    python -m pip install -r requirements.txt
     if errorlevel 1 (
         echo [moum player] ERROR: Dependency install failed. See the messages above.
         goto :end

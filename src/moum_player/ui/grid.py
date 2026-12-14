@@ -6,7 +6,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from PySide6.QtCore import QAbstractListModel, QModelIndex, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QFontMetricsF, QPainter
+from PySide6.QtGui import QFontMetricsF, QPainter, QPen
 from PySide6.QtWidgets import QAbstractItemView, QListView, QStyle, QStyledItemDelegate
 
 from . import theme
@@ -105,15 +105,19 @@ class CardDelegate(QStyledItemDelegate):
         rect = QRectF(self.view.card_x(rect.x()), rect.y(), cw, rect.height())
         art = QRectF(rect.x(), rect.y(), cw, cw)
         radius = pxf(18)
-        if hover or sel:
-            ring = pxf(4)
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(qc("ACC"))
-            if c.circle:
-                p.drawEllipse(art.adjusted(-ring, -ring, ring, ring))
-            else:
-                p.drawRoundedRect(art.adjusted(-ring, -ring, ring, ring), radius + ring, radius + ring)
         self._art(p, c, art, radius, True)
+        if hover or sel:
+            # the ring is drawn inside the card: Qt repaints only the item's rect, so a ring
+            # outside it was clipped by the neighbours and left traces when the hover moved on
+            ring = pxf(3)
+            pen = QPen(qc("ACC"), ring)
+            p.setPen(pen)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            r = art.adjusted(ring / 2, ring / 2, -ring / 2, -ring / 2)
+            if c.circle:
+                p.drawEllipse(r)
+            else:
+                p.drawRoundedRect(r, radius - ring / 2, radius - ring / 2)
         tf, sf = _title_font(), _sub_font()
         y = art.bottom() + pxf(10)
         align = Qt.AlignmentFlag.AlignHCenter if c.circle else Qt.AlignmentFlag.AlignLeft
@@ -158,9 +162,10 @@ class CardDelegate(QStyledItemDelegate):
 
 
 class GridView(QListView):
-    """`activated(card)` on click / Enter."""
+    """`activated(card)` on click / Enter; `menu_card(card, global pos)` on right-click."""
 
     activated_card = Signal(object)
+    menu_card = Signal(object, object)
 
     def __init__(self, mode: str = "grid", parent=None):
         super().__init__(parent)
@@ -268,6 +273,15 @@ class GridView(QListView):
     def _clicked(self, index) -> None:
         if index.isValid() and index.row() < len(self.cmodel.cards):
             self.activated_card.emit(self.cmodel.cards[index.row()])
+
+    def contextMenuEvent(self, e):
+        index = self.indexAt(e.pos())
+        if index.isValid() and index.row() < len(self.cmodel.cards):
+            self.setCurrentIndex(index)
+            self.menu_card.emit(self.cmodel.cards[index.row()], e.globalPos())
+            e.accept()
+            return
+        super().contextMenuEvent(e)
 
     def event(self, e):
         # arrows move between the cards here (elsewhere ← → seek, see MainWindow)

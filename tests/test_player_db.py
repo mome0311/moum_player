@@ -21,8 +21,8 @@ def test_created_in_app_data_with_wal_and_version():
     db = PlayerDB()
     assert db.path == db_file() and db.path.is_file()
     assert db.conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
-    assert db.conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 2      # 2: P2 import
-    assert {"tracks", "artwork", "play_state", "session", "meta", "library", "folders", "deck_pending"} <= {
+    assert db.conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 9      # 2: P2 import, 3: provisional BPM / key, 4: added date, 5: purchase, 6: moves, 7: sources, 8: source icons, 9: disc number / total
+    assert {"tracks", "artwork", "play_state", "session", "meta", "library", "folders", "deck_pending", "sources"} <= {
         r[0] for r in db.conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert db.writable and not db.read_only and not db.unavailable and db.recovered_from is None
     db.close()
@@ -42,6 +42,25 @@ def test_values_survive_reopen():
     assert db2.play_state("C:/Music/A/01 x.flac") == (12.5, 1, db2.play_state("C:/Music/A/01 x.flac")[2])
     assert db2.session("current") == "C:/Music/A/01 x.flac"
     db2.close()
+
+
+def test_added_date_override_shows_instead_of_decks_and_reverts():
+    db = PlayerDB()
+    db.save_overrides([Override(path="C:/a.flac", added_at="2019-04-02T10:00:00")])
+    db.close()
+    db = PlayerDB()
+    ov = db.load_overrides()
+    assert ov[path_key("C:/a.flac")].added_at == "2019-04-02T10:00:00"
+    t = Track(id=1, path="C:/a.flac", title="A", added_at="2026-11-12T03:00:00")
+    overrides.apply([t], ov)
+    assert t.added_at == "2019-04-02T10:00:00"
+    overrides.apply([t], {})                                      # override gone: deck's date again
+    assert t.added_at == "2026-11-12T03:00:00"
+    o = ov[path_key("C:/a.flac")].copy()
+    o.title = "Edited"                                            # an edit keeps the date
+    db.save_overrides([o])
+    assert db.load_overrides()[path_key("C:/a.flac")].added_at == "2019-04-02T10:00:00"
+    db.close()
 
 
 def test_empty_row_is_deleted_and_bad_source_refused():

@@ -17,7 +17,7 @@ from moum_player import paths
 from moum_player.audio.engine import PlayerEngine
 from moum_player.audio.output import NullOutput
 from moum_player.library import deck_link, importer
-from moum_player.library.player_db import PlayerDB, path_key
+from moum_player.library.player_db import LibRow, PlayerDB, path_key
 from moum_player.settings import Settings
 from moum_player.ui import i18n
 from moum_player.ui.import_panel import ImportPanel
@@ -76,7 +76,7 @@ def titles(win) -> set[str]:
 
 
 # ---- the whole flow ---------------------------------------------------------------------------------------------------
-def test_add_folder_keep_in_place_shows_songs_and_registers_the_folder_with_deck(qtbot, lib, deck_db_path):
+def test_add_folder_saves_into_the_library_folder_and_registers_it_with_deck(qtbot, lib, deck_db_path):
     before_deck = deck_fingerprint(deck_db_path)
     before_files = {p: sha(p) for p in lib["inc"].rglob("*") if p.is_file()}
     dup = lib["inc"] / "k0.flac"
@@ -86,7 +86,8 @@ def test_add_folder_keep_in_place_shows_songs_and_registers_the_folder_with_deck
     p = scanned(qtbot, win.start_import([str(lib["inc"])]))
     assert p.step == "review" and win.overlay is not None and win.overlay.accessibleName() == "Import"
     assert len(p.scan_res.items) == 5 and [Path(i.path).name for i in p.scan_res.duplicates] == ["k0.flac"]
-    assert p.controls["Files"].current == "link" and p.controls["Duplicates"].current == "skip"
+    assert "Files" not in p.controls and p.controls["Duplicates"].current == "skip"     # no "Keep in place"
+    assert p.controls["Change…"].isEnabled() and p.opts["mode"] == "copy"
     assert p.import_btn.text() == "Import 4 songs" and p.controls["Add to moum deck"].isChecked()
     win.grab()
     finish(qtbot, p)
@@ -96,10 +97,12 @@ def test_add_folder_keep_in_place_shows_songs_and_registers_the_folder_with_deck
     own = [t for t in win.cache.tracks if t.own]
     assert len(own) == 4 and all(t.id >= OWN_ID_BASE for t in own)
     assert len(win.cache.tracks) == 7                                       # deck's 3 + 4 new (no doubles)
-    assert deck_sources(deck_db_path) == [("folder", str(lib["inc"]))]
+    dest = paths.default_music_dir()
+    assert all(Path(t.path).is_relative_to(dest) for t in own)            # saved into the library folder
+    assert deck_sources(deck_db_path) == [("folder", str(dest))]
     assert deck_fingerprint(deck_db_path) == before_deck                   # only library_sources changed
     assert {p: sha(p) for p in lib["inc"].rglob("*") if p.is_file() and p.name != "k0.flac"} == before_files
-    assert win.music_folders() == [(str(lib["inc"]), "link")]
+    assert win.music_folders() == [(str(dest), "copy")]
     p.buttons["Done"].click()
     assert win.overlay is None
     win.close()
@@ -150,14 +153,15 @@ def test_import_without_deck_database_keeps_pending_and_registers_later(qtbot, l
     assert p.controls["Add to moum deck"].isChecked()
     finish(qtbot, p)
     assert p.link.status == deck_link.LOCKED and "busy" in p.deck_text()
-    assert win.deck_pending() == [str(other)]
+    dest = str(paths.default_music_dir())
+    assert win.deck_pending() == [dest]
     locker.execute("ROLLBACK")
     locker.close()
     job = win.retry_deck_pending(force=True)
     assert job is not None
     win.wait_jobs()
     qtbot.waitUntil(lambda: win.deck_pending() == [], timeout=5000)
-    assert deck_sources(deck_db_path) == [("folder", str(other))]
+    assert deck_sources(deck_db_path) == [("folder", dest)]
 
 
 def test_add_imported_folders_to_deck_can_be_turned_off(qtbot, lib, deck_db_path):
@@ -234,7 +238,9 @@ def test_itunes_library_from_the_file_menu(qtbot, lib, tmp_path, monkeypatch):
     assert p.itunes_xml == str(xml) and len(p.scan_res.items) == 1
     finish(qtbot, p)
     assert "From iTunes" in titles(win)
-    assert win.music_folders() == [(str(media.resolve()), "link")]
+    dest = paths.default_music_dir()
+    assert win.music_folders() == [(str(dest), "copy")]
+    assert (dest / "XA" / "XB" / "From iTunes.flac").is_file() and a.is_file()    # copied; the original stays
 
 
 def test_menu_entries_and_empty_state_open_the_import(qtbot, lib, tmp_path, deck_db_path, monkeypatch):
@@ -359,7 +365,8 @@ def test_edit_several_songs_together(qtbot, lib, deck_db_path):
     win.actions_by_name["edit"].trigger()
     p = win.overlay.panel
     assert p.kind == "multi" and p.heading.lines() == ("Edit properties", "3 songs")
-    assert list(p.fields) == ["artist", "album_artist", "album", "genre", "year"]
+    assert list(p.fields) == ["artist", "album_artist", "album", "genre", "year", "disc_total", "disc_no",
+                              "label", "catalog_no", "purchase_date", "price"]       # + purchase details (E)
     assert p.fields["artist"].text() == "" and p.fields["artist"].placeholderText() == "Mixed"
     assert "artist" in p.mixed and p.art_btn is not None
     p.fields["genre"].setText("Ambient")
@@ -390,7 +397,6 @@ def test_edit_several_songs_can_write_tags_to_copies(qtbot, lib, tmp_path):
     p.fields["album"].setText("Album N (Deluxe)")
     p.tags.setChecked(True)
     p.save_btn.click()
-    win.overlay.panel.ok_btn.click()                                              # "Write tags to files?"
     for t in own:
         tags = read_tags(t.path)
         assert tags["album"] == "Album N (Deluxe)" and tags["title"].startswith("New ")
@@ -399,13 +405,19 @@ def test_edit_several_songs_can_write_tags_to_copies(qtbot, lib, tmp_path):
 
 # ---- Settings › Library -------------------------------------------------------------------------------------------------
 def test_settings_library_folders_rescan_and_file_types(qtbot, lib, monkeypatch):
+    s = Settings()
+    s.set("import_dest", str(lib["inc"]))       # songs already inside the library folder are not copied again
+    s.save()
     win = build(qtbot)
-    finish(qtbot, scanned(qtbot, win.start_import([str(lib["inc"])])))
+    p = finish(qtbot, scanned(qtbot, win.start_import([str(lib["inc"])])))
+    assert p.run_res.reused == 4 and {Path(t.path).parent for t in win.cache.tracks if t.own} == {
+        lib["inc"], lib["inc"] / "Album N"}
     win.open_settings("library")
     sp = win.settings_panel()
-    assert sp.controls["Add folder"].isEnabled() and sp.controls["Rescan now"].isEnabled()
+    assert sp.controls["Add folder"].isEnabled() and sp.controls["Add files"].isEnabled()
+    assert sp.controls["Rescan now"].isEnabled() and sp.controls["Change library folder"].isEnabled()
     rows = [r for r in sp.folder_rows if r.accessibleName() == str(lib["inc"])]
-    assert rows and rows[0].x.isEnabled()
+    assert len(rows) == 1 and not rows[0].x.isVisibleTo(sp)              # the library folder: shown, not removable
     assert sp.controls["type:flac"].isEnabled() and not sp.controls["type:ogg"].isEnabled()
     # File types: off -> not imported next time
     sp.controls["type:wav"].click()
@@ -426,14 +438,21 @@ def test_settings_library_folders_rescan_and_file_types(qtbot, lib, monkeypatch)
     assert "New 1 (edit)" in titles(win)
     assert next(t for t in win.cache.tracks if t.display_title == "Single").missing
     assert Settings().get("last_rescan")
-    # remove the music folder: its songs leave the library (files stay); Undo brings them back
+    # a folder added before imports were copied: listed apart; removing it takes its songs out (files stay),
+    # Undo brings them back
+    old = lib["inc"].parent / "old_music"
+    f = make_song(old / "O" / "P" / "1.flac", "Old one", "O", "P", value=0.7)
+    win.pdb.add_library([LibRow(path=str(f), title="Old one", artist="O", album="P")])
+    win.pdb.add_folders([(str(old), "link")])
+    win._own_changed()
+    win.open_settings("library")
     sp = win.settings_panel()
-    r = next(r for r in sp.folder_rows if r.accessibleName() == str(lib["inc"]))
+    r = next(r for r in sp.folder_rows if r.accessibleName() == str(old))
+    assert r.x.isEnabled()
     r.x.click()
-    assert not [t for t in win.cache.tracks if t.own] and win.music_folders() == []
-    assert (lib["inc"] / "Album N" / "2.flac").is_file()
+    assert "Old one" not in titles(win) and f.is_file()
     win.toast.button("Undo").click()
-    assert len([t for t in win.cache.tracks if t.own]) == 4 and win.music_folders()
+    assert "Old one" in titles(win)
 
 
 def test_m4a_type_needs_ffmpeg(qtbot, lib, monkeypatch):
@@ -496,3 +515,26 @@ def test_import_screens_in_japanese_have_every_text(qtbot, lib, tmp_path):
     assert i18n.missing() == set()
     win.set_language("en")
     assert g.exists()
+
+
+def test_settings_library_lists_deck_folders_from_deck_not_from_song_paths(qtbot, tmp_path, deck_db_path):
+    """Songs one level deeper (Artist / Album / Disc 1 / file) used to turn their artist folders into
+    "moum deck folders" that could not be removed. The list is deck's own library sources now."""
+    music = tmp_path / "Music"
+    tracks = []
+    for i, rel in enumerate(("A/Al/1.flac", "B/Bl/Disc 1/1.flac", "C/Cl/Disc 2/2.flac")):
+        f = make_song(music / rel, f"T{i}", rel[0], rel[2:4], value=0.1 + i / 20)
+        tracks.append({"rel_path": str(f), "title": f"T{i}", "artist": rel[0], "album": rel[2:4],
+                       "duration_sec": 1.0, "file_format": "flac"})
+    make_deck_db(deck_db_path, tracks)
+    deck_link.register_folders(deck_db_path, [str(music)])
+    s = Settings()
+    s.set("import_dest", str(music))
+    s.save()
+    win = build(qtbot)
+    assert win.library_folders() == [deck_link.deck_notation(music)] or len(win.library_folders()) == 1
+    win.open_settings("library")
+    sp = win.settings_panel()
+    shown = [r.accessibleName() for r in sp.folder_rows]
+    assert shown == [str(music)]                     # just the library folder: deck's folder is the same one
+    assert not any(n.endswith(("\\B", "\\C", "/B", "/C")) for n in shown)

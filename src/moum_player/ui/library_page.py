@@ -16,6 +16,10 @@ from .theme import px, pxf
 from .widgets import Banner, Chip, Heading, IconButton, PillButton, SearchBox, Segmented, Text, Tile, painter
 
 
+# Albums grid order: key -> label
+ALBUM_SORTS = {"new": "Newest first", "old": "Oldest first", "az": "Name (A–Z)"}   # English keys: shown via tr()
+
+
 class AlbumHero(QWidget):
     """Album detail top: 232 px cover (radius 20, shadow) | kicker, 48 px two-line title, meta,
     Play / Shuffle / … (grid 232 | 1fr, gap 32, padding 28 28 16)."""
@@ -40,8 +44,8 @@ class AlbumHero(QWidget):
         btns = QHBoxLayout()
         btns.setSpacing(px(8))
         btns.setContentsMargins(0, px(4), 0, 0)
-        self.play_btn = PillButton("Play", 44, (18, 22), "ACC", "ACC_INK", hover="bright", size=14, glyph="play")
-        self.shuffle_btn = PillButton("Shuffle", 44, (16, 20), "TILE", "INK", hover="RAISED", size=14,
+        self.play_btn = PillButton(tr("Play"), 44, (18, 22), "ACC", "ACC_INK", hover="bright", size=14, glyph="play")
+        self.shuffle_btn = PillButton(tr("Shuffle"), 44, (16, 20), "TILE", "INK", hover="RAISED", size=14,
                                       glyph="shuffle")
         self.more_btn = _MoreButton()
         btns.addWidget(self.play_btn)
@@ -63,7 +67,7 @@ class _MoreButton(IconButton):
     """44 px --tile circle with three 4 px dots."""
 
     def __init__(self):
-        super().__init__("", 44, 0, "tile", "More")
+        super().__init__("", 44, 0, "tile", tr("More"))
 
     def paintEvent(self, e):
         super().paintEvent(e)
@@ -111,15 +115,15 @@ class EmptyState(QWidget):
         lay.addStretch(1)
         disc = _Disc()
         lay.addWidget(disc)
-        lay.addWidget(Heading("No music yet", "Your library is empty", 36, 1.02, -0.025))
+        lay.addWidget(Heading(tr("No music yet"), tr("Your library is empty"), 36, 1.02, -0.025))
         self.text = _para(tr("Add a folder or import from moum deck to start listening."))
         lay.addWidget(self.text)
         row = QHBoxLayout()
         row.setSpacing(px(8))
-        self.add_btn = PillButton("Add folder…", 44, (22, 22), "ACC", "ACC_INK", hover="bright", size=14)
-        self.add_btn.setAccessibleName("Add folder…")
+        self.add_btn = PillButton(tr("Add folder…"), 44, (22, 22), "ACC", "ACC_INK", hover="bright", size=14)
+        self.add_btn.setAccessibleName(tr("Add folder…"))
         self.add_btn.setToolTip(tr("Choose a folder of music, or drop folders and files on the window."))
-        self.import_btn = PillButton("Import from moum deck", 44, (22, 22), "TILE", "INK", hover="RAISED", size=14)
+        self.import_btn = PillButton(tr("Import from moum deck"), 44, (22, 22), "TILE", "INK", hover="RAISED", size=14)
         self.import_btn.setEnabled(False)
         self.import_btn.setToolTip(tr("Not available yet: importing from moum deck comes in a later stage of "
                                       "moum player."))
@@ -164,18 +168,18 @@ class ZeroState(QWidget):
         lay.setContentsMargins(px(64), 0, px(64), 0)
         lay.setSpacing(px(14))
         lay.addStretch(1)
-        self.heading = Heading("No results", "", 32, 1.02, -0.025)
+        self.heading = Heading(tr("No results"), "", 32, 1.02, -0.025)
         lay.addWidget(self.heading)
         lay.addWidget(_para(tr("Check the spelling, or search by artist, album or key.")))
         row = QHBoxLayout()
-        self.clear_btn = PillButton("Clear search", 40, (20, 20), "INK", "PAPER", hover=None, size=14)
+        self.clear_btn = PillButton(tr("Clear search"), 40, (20, 20), "INK", "PAPER", hover=None, size=14)
         row.addWidget(self.clear_btn)
         row.addStretch(1)
         lay.addLayout(row)
         lay.addStretch(1)
 
     def set_query(self, q: str) -> None:
-        self.heading.set_lines("No results", f"“{q}”")
+        self.heading.set_lines(tr("No results"), f"“{q}”")
 
 
 class LibraryPage(QWidget):
@@ -183,6 +187,8 @@ class LibraryPage(QWidget):
     columns_clicked = Signal()
     grid_mode_changed = Signal(str)
     chip_closed = Signal()
+    scope_changed = Signal(str)
+    album_sort_clicked = Signal()
 
     PAGES = ("songs", "grid", "album", "empty", "zero")
 
@@ -196,20 +202,31 @@ class LibraryPage(QWidget):
         hl = QHBoxLayout(head)
         hl.setContentsMargins(px(4), px(4), px(4), 0)
         hl.setSpacing(px(12))
-        self.back_btn = IconButton("back", 40, 18, "tile", "Back to albums")
+        self.back_btn = IconButton("back", 40, 18, "tile", tr("Back to albums"))
         hl.addWidget(self.back_btn)
-        self.heading = Heading("Songs", "", 30, 1.02, -0.025)
+        self.heading = Heading(tr("Songs"), "", 30, 1.02, -0.025)
         self.heading.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        self.heading.keep_px = 260        # the title and count stay readable; the controls beside it shrink first
         hl.addWidget(self.heading, 0)
         hl.addStretch(1)
         self.chip = Chip("")
         hl.addWidget(self.chip)
-        self.search_box = SearchBox(tr("Search songs, artists, albums, key"))
+        self.search_box = SearchBox(tr("Search songs, artists, albums, key"), short_placeholder=tr("Search"))
         self.search_box.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         hl.addWidget(self.search_box, 0)
-        self.columns_btn = PillButton("Columns", 40, (16, 16), "TILE", "INK", hover="RAISED", size=13)
+        # SOURCES: what the source's songs are shown as (Songs / Albums / Artists)
+        self.scope_seg = Segmented([("songs", tr("Songs")), ("albums", tr("Albums")), ("artists", tr("Artists"))], "songs")
+        self.scope_seg.hide()
+        hl.addWidget(self.scope_seg)
+        # Albums grid order (newest added / oldest added / name): a pill opening a small menu
+        self.album_sort_btn = PillButton(tr(ALBUM_SORTS["new"]), 40, (16, 14), "TILE", "INK", hover="RAISED",
+                                         size=13)
+        self.album_sort_btn.setToolTip(tr("Order of the albums: by date added (newest or oldest first) or by name"))
+        self.album_sort_btn.hide()
+        hl.addWidget(self.album_sort_btn)
+        self.columns_btn = PillButton(tr("Columns"), 40, (16, 16), "TILE", "INK", hover="RAISED", size=13)
         hl.addWidget(self.columns_btn)
-        self.seg = Segmented([("grid", "Grid"), ("list", "List")], grid_mode)
+        self.seg = Segmented([("grid", tr("Grid")), ("list", tr("List"))], grid_mode)
         hl.addWidget(self.seg)
         lay.addWidget(head)
         self.head = head
@@ -236,6 +253,8 @@ class LibraryPage(QWidget):
         self.back_btn.clicked.connect(self.back_clicked)
         self.columns_btn.clicked.connect(self.columns_clicked)
         self.seg.changed.connect(self.grid_mode_changed)
+        self.scope_seg.changed.connect(self.scope_changed)
+        self.album_sort_btn.clicked.connect(self.album_sort_clicked)
         self.chip.clicked.connect(self.chip_closed)
 
     def show_page(self, name: str) -> None:
@@ -253,4 +272,17 @@ class LibraryPage(QWidget):
             self.chip.updateGeometry()
         self.columns_btn.setVisible(songs_like)
         self.seg.setVisible(grid_like)
+
+    def set_album_sort(self, order: str | None) -> None:
+        """The album order button: shown (saying `order`) while albums are shown as cards."""
+        self.album_sort_btn.setVisible(order is not None)
+        if order is not None:
+            self.album_sort_btn.setText(tr(ALBUM_SORTS[order]))
+            self.album_sort_btn.updateGeometry()
+
+    def set_scope(self, view: str | None) -> None:
+        """The Songs / Albums / Artists switch: shown (with `view` picked) on a SOURCES page only."""
+        self.scope_seg.setVisible(view is not None)
+        if view is not None and self.scope_seg.current != view:
+            self.scope_seg.set_current(view)
 

@@ -12,6 +12,8 @@ moum deck のライブラリ（`local_library.db`）を**読み取り専用**で
 - ライブラリ表示（曲 / アルバム / アーティスト / プレイリスト / キュー）、検索、並べ替え。
 - 再生: ギャップレス（次曲を先読みして同じ出力ストリームに連結）、シャッフル、リピート（なし / 全曲 / 1曲）、
   シーク、音量、出力デバイス選択（名前＋ホスト API の組で保存）。出力デバイスのサンプルレートに合わせて再サンプリング。
+  排他モード（WASAPI exclusive。開けないときは共有モードへ）、クロスフェード（同じアルバムの続きの曲は除く。等電力カーブ）、
+  音量の均一化（ReplayGain → iTunNORM → deck の auto gain。audio/levelling.py）。
 - 形式: aiff / wav / flac / mp3（libsndfile）。m4a / alac は ffmpeg で再生。ffmpeg は「player の専用コピー →
   moum deck の専用コピー（読むだけ）→ PATH」の順に探し、無ければ「再生不可」のお知らせから **Install ffmpeg**
   （または Settings › Library › ffmpeg › Install…）でアプリ内に入れられます（Windows）。
@@ -76,3 +78,18 @@ tests/
 ## ライセンス
 
 GPL-3.0-or-later（`LICENSE`）。第三者ソフトウェアは `THIRD_PARTY_NOTICE.md`（Inter Tight は SIL OFL 1.1）。
+
+## 検証用サンドボックス(実際のライブラリを使わずに動作確認)
+
+```
+run_sandbox.bat          サンドボックスで起動(初回は自動で作成)
+run_sandbox.bat reset    サンドボックスを作り直してから起動
+```
+
+`_dev/make_sandbox.py` が `_dev/sandbox/` に検証用の音源とデータ一式を作ります(Git 管理外)。設定・player.db・moum deck の DB・ライブラリフォルダーはすべてこの中を使い、`%APPDATA%` や実際の音楽フォルダーには触れません。
+
+- `library/Music/` ライブラリフォルダー(複数ディスク `Disc 1/Disc 2`、コンピレーション、日本語タグ)
+- `deck_data/` moum deck の DB(このフォルダーを読み込み元に登録。解析済み/未解析の曲、プレイリスト)
+- `incoming/` 取り込み用(文字化けタグ、BPM/キーのタグ、重複、アーティスト名の表記揺れ、タグなし、MP3)
+- `old_music/` 以前「その場のまま」追加された曲(ライブラリフォルダーの外)と、場所が変わったファイル
+- `itunes/` iTunes の Library.xml

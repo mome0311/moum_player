@@ -17,8 +17,32 @@ from pathlib import Path
 
 FONT_DIR = Path(__file__).resolve().parent / "fonts"
 FONT_FAMILY = "Inter Tight"
-CJK_FALLBACKS = ["Yu Gothic UI", "Yu Gothic", "Meiryo UI", "Meiryo", "Hiragino Sans", "Hiragino Kaku Gothic ProN",
-                 "Noto Sans CJK JP", "Noto Sans JP", "MS Gothic"]
+
+# CJK fallbacks per platform. A family that is NOT installed is expensive: Qt then scans every installed font
+# for an alias (seconds on a PC with thousands of fonts), so on Windows only the installed ones are listed -
+# found by their files, which costs nothing (asking Qt's font database would itself load every font).
+_WIN_CJK = (("Yu Gothic UI", ("YuGothR.ttc", "YuGothM.ttc", "YuGothB.ttc")), ("Yu Gothic", ("YuGothR.ttc",)),
+            ("Meiryo UI", ("meiryo.ttc",)), ("Meiryo", ("meiryo.ttc",)), ("MS Gothic", ("msgothic.ttc",)))
+_MAC_CJK = ["Hiragino Sans", "Hiragino Kaku Gothic ProN"]
+_OTHER_CJK = ["Noto Sans CJK JP", "Noto Sans JP"]
+
+
+def _cjk_fallbacks() -> list[str]:
+    import os
+    import sys
+
+    if sys.platform == "win32":
+        dirs = [Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts"]
+        if os.environ.get("LOCALAPPDATA"):
+            dirs.append(Path(os.environ["LOCALAPPDATA"]) / "Microsoft" / "Windows" / "Fonts")
+        out = [fam for fam, files in _WIN_CJK if any((d / f).is_file() for d in dirs for f in files)]
+        return out or ["Yu Gothic UI", "Meiryo UI"]
+    if sys.platform == "darwin":
+        return list(_MAC_CJK)
+    return list(_OTHER_CJK)
+
+
+CJK_FALLBACKS = _cjk_fallbacks()
 
 # README "Colors". LOCKED is the same in both themes.
 LIGHT = {
@@ -123,7 +147,8 @@ _qcolors: dict = {}
 
 
 def qc(token: str, alpha: float | None = None):
-    """QColor of a token name ("INK") or a literal "#rrggbb"."""
+    """QColor of a token name ("INK") or a literal "#rrggbb". A copy: the cache must never be changed by a
+    caller (a setAlphaF on a shared colour once made every accent in the app translucent)."""
     from PySide6.QtGui import QColor
 
     key = (token, alpha)
@@ -133,7 +158,7 @@ def qc(token: str, alpha: float | None = None):
         if alpha is not None:
             c.setAlphaF(alpha)
         _qcolors[key] = c
-    return c
+    return QColor(c)
 
 
 def art_color(name: str) -> str:
@@ -200,6 +225,43 @@ def font(size: float, weight: int = 500, spacing_em: float = 0.0, tnum: bool = F
             pass
     _fonts[key] = f
     return QFont(f)
+
+
+# ---- start-up: the system font list ----------------------------------------------------------------------
+# On Windows the first text drawn makes Qt read the list of every installed font, and the first Japanese
+# text makes it look through all of them for fallbacks. On a PC with thousands of fonts that is several
+# seconds, whatever the library size (measured: 5,800 families -> ~10 s with Qt's default DirectWrite
+# font database, ~6 s with the GDI one). So:
+#  * WINDOWS_PLATFORM: Qt's GDI font database, which draws the bundled Inter Tight / Yu Gothic the same
+#    (main.py sets it before the QApplication; an explicit QT_QPA_PLATFORM wins);
+#  * only installed CJK fallbacks are listed (CJK_FALLBACKS above);
+#  * main.py shows a kept picture of the splash before any text is drawn (ui/splash.py, CachedSplash).
+# A worker thread does not help: PySide6 keeps the Python lock during these Qt calls.
+WINDOWS_PLATFORM = "windows:fontengine=gdi"
+
+
+def platform_default() -> str | None:
+    """The QT_QPA_PLATFORM value moum player starts with (None: Qt's own default)."""
+    import os
+    import sys
+
+    if sys.platform == "win32" and not os.environ.get("QT_QPA_PLATFORM"):
+        return WINDOWS_PLATFORM
+    return None
+
+
+def no_ghosting() -> None:
+    """Windows: while the font list loads, the kept splash picture is not repainted for a few seconds;
+    do not let Windows grey it out as "Not responding" (DisableProcessWindowsGhosting)."""
+    import sys
+
+    if sys.platform == "win32":
+        try:
+            import ctypes
+
+            ctypes.windll.user32.DisableProcessWindowsGhosting()
+        except Exception:  # noqa: BLE001
+            pass
 
 
 # ---- stylesheet ------------------------------------------------------------------------------------------

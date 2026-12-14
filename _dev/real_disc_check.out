@@ -1,0 +1,341 @@
+panel size 840 1008
+{
+ "before_discs": [
+  1,
+  2
+ ],
+ "candidates": [
+  {
+   "title": "Brat and it’s completely different but also still brat",
+   "date": "2024-10-11",
+   "country": "XE",
+   "label": "Atlantic",
+   "catalog_no": "",
+   "barcode": "075678604133",
+   "format": "CD",
+   "disc_tracks": [
+    16,
+    18
+   ],
+   "status": "Official",
+   "mbid": "52722a6c-fd32-496d-8cbe-189896c54e06",
+   "identical_collapsed": 0,
+   "score": 8.44
+  },
+  {
+   "title": "Brat and it’s completely different but also still brat",
+   "date": "2024-10-11",
+   "country": "US",
+   "label": "Atlantic",
+   "catalog_no": "",
+   "barcode": "075678603488",
+   "format": "CD",
+   "disc_tracks": [
+    16,
+    18
+   ],
+   "status": "Official",
+   "mbid": "2150ed79-8a2c-42f2-8faf-fdc35e4b8942",
+   "identical_collapsed": 0,
+   "score": 8.44
+  },
+  {
+   "title": "Brat and it’s completely different but also still brat",
+   "date": "2024-10-11",
+   "country": "",
+   "label": "Atlantic",
+   "catalog_no": "",
+   "barcode": "075679630414",
+   "format": "Digital Media",
+   "disc_tracks": [
+    16,
+    18
+   ],
+   "status": "Official",
+   "mbid": "19fff237-837a-4144-baea-fdda7e4e29a9",
+   "identical_collapsed": 0,
+   "score": 8.42
+  },
+  {
+   "title": "Brat and it’s completely different but also still brat",
+   "date": "2024-10-11",
+   "country": "XW",
+   "label": "Atlantic",
+   "catalog_no": "",
+   "barcode": "075679626998",
+   "format": "Digital Media",
+   "disc_tracks": [
+    17,
+    18
+   ],
+   "status": "Official",
+   "mbid": "8a98ce5a-fac7-4e43-9ccd-73f83b21cbbb",
+   "identical_collapsed": 0,
+   "score": 8.37
+  },
+  {
+   "title": "Brat and it’s completely different but also still brat",
+   "date": "2024-10-11",
+   "country": "US",
+   "label": "Atlantic",
+   "catalog_no": "",
+   "barcode": "075678603198",
+   "format": "12\" Vinyl",
+   "disc_tracks": [
+    11,
+    11,
+    12
+   ],
+   "status": "Official",
+   "mbid": "458a2369-fb1a-41bb-9641-4c08f677c0f2",
+   "identical_collapsed": 0,
+   "score": 5.81
+  }
+ ],
+ "lookup_status": "5件のリリースが見つかりました。最有力のものを確認して、取り込む項目を選んでください。",
+ "diff_disc_fields": [
+  [
+   "01 360 featuring robyn & yung lean.aiff",
+   "disc_no",
+   "(1, 0)",
+   "(1, 2)",
+   true
+  ],
+  [
+   "02 Club classics featuring bb trickz.aiff",
+   "disc_no",
+   "(1, 0)",
+   "(1, 2)",
+   true
+  ],
+  [
+   "03 Sympathy is a knife featuring ariana grande.aiff",
+   "disc_no",
+   "(1, 0)",
+   "(1, 2)",
+   true
+  ],
+  [
+   "04 I might say something stupid featuring the 1975 & jon hopkins.aiff",
+   "disc_no",
+   "(1, 0)",
+   "(1, 2)",
+   true
+  ]
+ ],
+ "catalog_proposal": [],
+ "after_apply_discs": [
+  1,
+  2
+ ]
+}
+edit fields: {'disc_total': '2', 'disc_no': '2'}
+edit panel size 640 900
+cover panel size 640 519
+{
+ "before_discs": [
+  1,
+  2
+ ],
+ "candidates": [
+  {
+   "title": "Brat and it’s completely different but also still brat",
+   "date": "2024-10-11",
+   "country": "XE",
+   "label": "Atlantic",
+   "catalog_no": "",
+   "barcode": "075678604133",
+   "format": "CD",
+   "disc_tracks": [
+    16,
+    18
+   ],
+   "status": "Official",
+   "mbid": "52722a6c-fd32-496d-8cbe-189896c54e06",
+   "identical_collapsed": 0,
+   "score": 8.44
+  },
+  {
+   "title": "Brat and it’s completely different but also still brat",
+   "date": "2024-10-11",
+   "country": "US",
+   "label": "Atlantic",
+   "catalog_no": "",
+   "barcode": "075678603488",
+   "format": "CD",
+   "disc_tracks": [
+    16,
+    18
+   ],
+   "status": "Official",
+   "mbid": "2150ed79-8a2c-42f2-8faf-fdc35e4b8942",
+   "identical_collapsed": 0,
+   "score": 8.44
+  },
+  {
+   "title": "Brat and it’s completely different but also still brat",
+   "date": "2024-10-11",
+   "country": "",
+   "label": "Atlantic",
+   "catalog_no": "",
+   "barcode": "075679630414",
+   "format": "Digital Media",
+   "disc_tracks": [
+    16,
+    18
+   ],
+   "status": "Official",
+   "mbid": "19fff237-837a-4144-baea-fdda7e4e29a9",
+   "identical_collapsed": 0,
+   "score": 8.42
+  },
+  {
+   "title": "Brat and it’s completely different but also still brat",
+   "date": "2024-10-11",
+   "country": "XW",
+   "label": "Atlantic",
+   "catalog_no": "",
+   "barcode": "075679626998",
+   "format": "Digital Media",
+   "disc_tracks": [
+    17,
+    18
+   ],
+   "status": "Official",
+   "mbid": "8a98ce5a-fac7-4e43-9ccd-73f83b21cbbb",
+   "identical_collapsed": 0,
+   "score": 8.37
+  },
+  {
+   "title": "Brat and it’s completely different but also still brat",
+   "date": "2024-10-11",
+   "country": "US",
+   "label": "Atlantic",
+   "catalog_no": "",
+   "barcode": "075678603198",
+   "format": "12\" Vinyl",
+   "disc_tracks": [
+    11,
+    11,
+    12
+   ],
+   "status": "Official",
+   "mbid": "458a2369-fb1a-41bb-9641-4c08f677c0f2",
+   "identical_collapsed": 0,
+   "score": 5.81
+  }
+ ],
+ "lookup_status": "5件のリリースが見つかりました。最有力のものを確認して、取り込む項目を選んでください。",
+ "diff_disc_fields": [
+  [
+   "01 360 featuring robyn & yung lean.aiff",
+   "disc_no",
+   "(1, 0)",
+   "(1, 2)",
+   true
+  ],
+  [
+   "02 Club classics featuring bb trickz.aiff",
+   "disc_no",
+   "(1, 0)",
+   "(1, 2)",
+   true
+  ],
+  [
+   "03 Sympathy is a knife featuring ariana grande.aiff",
+   "disc_no",
+   "(1, 0)",
+   "(1, 2)",
+   true
+  ],
+  [
+   "04 I might say something stupid featuring the 1975 & jon hopkins.aiff",
+   "disc_no",
+   "(1, 0)",
+   "(1, 2)",
+   true
+  ]
+ ],
+ "catalog_proposal": [],
+ "after_apply_discs": [
+  1,
+  2
+ ],
+ "disc2_song": "360",
+ "section_move": {
+  "disc1_songs": [
+   15,
+   16
+  ],
+  "heads": [
+   {
+    "0": 1,
+    "15": 2
+   },
+   {
+    "0": 1,
+    "16": 2
+   }
+  ],
+  "file_disc_no": 1,
+  "song_disc": 1
+ },
+ "undo": {
+  "disc1_songs": 15,
+  "song_disc": 2,
+  "file_disc_no": 2,
+  "heads": {
+   "0": 1,
+   "15": 2
+  }
+ },
+ "hero_meta": "2024 · Pop · Atlantic · 2枚組 · 33曲、95分",
+ "covers": {
+  "current_size": [
+   1000,
+   1000
+  ],
+  "better": "",
+  "candidates": [
+   {
+    "kind": "itunes_upc",
+    "source": "itunes",
+    "title": "Brat and it’s completely different but also still brat",
+    "size": [
+     1000,
+     1000
+    ],
+    "approx": false,
+    "better": false,
+    "picked": false
+   },
+   {
+    "kind": "itunes_upc",
+    "source": "itunes",
+    "title": "Brat and it’s completely different but also still brat",
+    "size": [
+     1000,
+     1000
+    ],
+    "approx": false,
+    "better": false,
+    "picked": false
+   },
+   {
+    "kind": "release",
+    "source": "musicbrainz",
+    "title": "Brat and it’s completely different but also still brat",
+    "size": [
+     1200,
+     1200
+    ],
+    "approx": false,
+    "better": false,
+    "picked": false
+   }
+  ],
+  "skip_checked": true,
+  "status": "1件中 1件のアルバムでジャケットが見つかりました。"
+ }
+}
+done

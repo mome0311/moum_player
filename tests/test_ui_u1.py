@@ -1,11 +1,14 @@
-"""U1: layout of the mock-up (sizes at 100 % and other display sizes), song list columns, grid / list,
+﻿"""U1: layout of the mock-up (sizes at 100 % and other display sizes), song list columns, grid / list,
 album detail, filters, empty / no-results pages, menus, Up next panel, artwork, frame hit-testing.
 Offscreen Qt, synthetic data in tmp, NullOutput."""
+import json
+
 import pytest
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QImage
 
 from conftest import register_cjk_fonts
+from moum_player import paths
 from moum_player.audio.engine import PlayerEngine
 from moum_player.audio.output import NullOutput
 from moum_player.library.models import OK, LibraryData, Track
@@ -33,9 +36,22 @@ def lib(tmp_path, deck_db_path):
     return music
 
 
+def _settings_with_queue_open():
+    """The UI tests were written with Up next shown; the app now starts with it hidden. Unless a test saved
+    its own choice, show it."""
+    settings = Settings()
+    saved_file = paths.settings_path()
+    saved_keys = json.loads(saved_file.read_text(encoding="utf-8")) if saved_file.exists() else {}
+    if "queue_open" not in saved_keys:
+        settings.set("queue_open", True)
+    return settings
+
+
 def build(qtbot, settings=None, size=(1440, 900)):
     register_cjk_fonts()
-    win = MainWindow(settings or Settings(), PlayerEngine(output_factory=lambda: NullOutput(8000), threaded=False),
+    if settings is None:
+        settings = _settings_with_queue_open()
+    win = MainWindow(settings, PlayerEngine(output_factory=lambda: NullOutput(8000), threaded=False),
                      device_lister=lambda: [])
     qtbot.addWidget(win)
     win.setMinimumSize(0, 0)
@@ -108,7 +124,7 @@ def test_queue_panel_toggle_and_auto_hide_when_narrow(qtbot, lib):
 # ---- song list ------------------------------------------------------------------------------------------------
 def test_column_grid_like_css():
     theme.set_zoom(100)
-    cols = visible_columns({"album": True, "bpm": True, "key": True, "src": False})
+    cols = visible_columns({"album": True, "bpm": True, "key": True, "src": False, "added": False})
     assert [c[0] for c in cols] == ["n", "title", "artist", "album", "time", "bpm", "key"]
     lay = layout_columns(cols, 1000)
     fixed = 36 + 52 + 48 + 40
@@ -118,7 +134,8 @@ def test_column_grid_like_css():
     assert abs(widths["title"] - free * 2.2 / 5.0) < 1e-6 and abs(widths["album"] - free * 1.4 / 5.0) < 1e-6
     assert abs(lay[-1][1] + lay[-1][2] - 1000) < 1e-6                 # fills the row exactly
     assert "album" not in [c[0] for c in visible_columns({"album": True}, album_mode=True)]     # M1
-    assert [c[1] for c in COLUMNS] == ["#", "TITLE", "ARTIST", "ALBUM", "TIME", "BPM", "KEY", "SOURCE"]
+    assert [c[1] for c in COLUMNS] == ["#", "TITLE", "ARTIST", "ALBUM", "TIME", "BPM", "KEY", "SOURCE", "ADDED",
+                                       "LABEL", "CAT#", "PURCHASED", "PRICE"]
 
 
 def test_columns_popover_toggles_and_persists(qtbot, lib):
@@ -126,8 +143,9 @@ def test_columns_popover_toggles_and_persists(qtbot, lib):
     win._columns_menu()
     menu = win._open_popup
     labels = [a.text() for a in menu.actions()]
-    assert labels == ["Album", "BPM", "Key", "Source"]
-    assert [a.isChecked() for a in menu.actions()] == [True, True, True, False]     # Source off by default
+    assert labels == ["Album", "BPM", "Key", "Source", "Added", "Label", "Catalog #", "Purchased", "Price"]
+    assert [a.isChecked() for a in menu.actions()] == [True, True, True, False, True,
+                                                        False, False, False, False]     # Source / purchase off
     menu.actions()[3].trigger()
     assert win.cols["src"] and win.settings.get("columns")["src"] is True
     assert "src" in [c[0] for c in win.songs_pane.columns()]
@@ -191,7 +209,9 @@ def test_album_detail_hero_order_and_back(qtbot, lib):
     assert win.engine.queue.current.track_id == v.tmodel.tracks[0].id
     win._album_menu()
     assert [a.text() for a in win._open_popup.actions() if not a.isSeparator()] == \
-        ["Play", "Play next", "Add to queue", "Edit album info…", "Change artwork…", "Show in folder"]
+        ["Play", "Play next", "Add to queue", "Edit album info…", "Change artwork…", "Find cover online…",
+         "Look up album info online…",
+         "Show in folder"]
     win._open_popup.close()
     win.grab()
     win.page.back_btn.click()
@@ -237,16 +257,17 @@ def test_menu_bar_items_and_states(qtbot, lib):
     win = build(qtbot)
     names = {n: [a.text().split("\t")[0] for a in m.actions() if not a.isSeparator()]
              for n, m in win.menubar.menus.items()}
-    assert names["File"] == ["Add folder…", "Add files…", "Import iTunes library…", "Import from moum deck…",
-                             "Export library…", "Export again to MOUM_USB",
+    assert names["File"] == ["Add folder…", "Add files…", "Import iTunes library…", "Import CD…",
+                             "Export library…", "Export again…",
                              "Show in folder", "Settings…", "Exit"]
-    assert names["Edit"] == ["Edit properties…", "Find", "Select all", "Copy", "Remove from library"]
+    assert names["Edit"][:5] == ["Edit properties…", "Find", "Select all", "Copy", "Remove from library"]
+    assert {"Merge artist names…", "Organise files…", "Find duplicates…", "Find missing files…"} <= set(names["Edit"])
     assert names["View"][:4] == ["Songs", "Albums", "Artists", "Playlists"] and names["View"][-1] == "Mini player"
     assert names["Controls"][:3] == ["Play", "Next", "Previous"] and "Repeat one" in names["Controls"]
-    assert names["Help"] == ["Keyboard shortcuts", "Third-party notices", "About moum player"]
+    assert names["Help"] == ["Keyboard shortcuts", "Third-party notices", "Copy last startup timings",
+                             "Open startup log folder", "About moum player"]
     A = win.actions_by_name
-    # U3: Export library… opens the shell (its Export button is disabled); Export again stays disabled, says why
-    assert A["export"].isEnabled() and not A["export_again"].isEnabled() and "Coming soon" in A["export_again"].toolTip()
+    assert A["export"].isEnabled() and A["export_again"].isEnabled()      # both open the Export panel
     assert A["play"].shortcut().toString() == "Space" and A["show_queue"].shortcut().toString() == "Ctrl+Q"
     assert A["dark"].shortcut().toString() == "Ctrl+D"
     win.menubar.open_menu("View")
@@ -278,14 +299,14 @@ def QApplicationFocusUnavailable():      # offscreen windows may not take focus 
 
 
 # ---- language / theme ------------------------------------------------------------------------------------------------
-def test_japanese_translates_only_descriptions(qtbot, lib):
+def test_japanese_translates_descriptions_and_labels(qtbot, lib):
     win = build(qtbot)
     win.set_language("ja")
     assert win.search.placeholderText() == "曲・アーティスト・アルバム・キーで検索"
     win.clear_up_next()
     assert "キューは空です" in win.queue_panel.empty.text()
-    assert win.page.heading.lines()[0] == "Songs" and win.page.columns_btn.text() == "Columns"
-    assert [a.text().split("\t")[0] for a in win.menubar.menus["File"].actions()][0] == "Add folder…"
+    assert win.page.heading.lines()[0] == "曲" and win.page.columns_btn.text() == "表示項目"
+    assert [a.text().split("\t")[0] for a in win.menubar.menus["File"].actions()][0] == "フォルダーを追加…"
     img = win.grab()
     assert not img.isNull()
     assert i18n.missing() == set()
@@ -296,7 +317,8 @@ def test_dark_theme_paints_tokens(qtbot, lib):
     win = build(qtbot)
     win.set_theme("dark")
     img = win.grab().toImage()
-    sb = win.sidebar.mapTo(win, QPoint(win.sidebar.width() // 2, win.sidebar.height() - 60))
+    # right of the foot pills (deck DB, Library check), on the sidebar's own surface
+    sb = win.sidebar.mapTo(win, QPoint(win.sidebar.width() - 12, win.sidebar.height() - 60))
     assert img.pixelColor(sb).name() == theme.DARK["TILE"]
     panel = win.page.panel
     pp = panel.mapTo(win, QPoint(panel.width() // 2, panel.height() - 4))
@@ -433,8 +455,37 @@ def test_new_settings_validated(tmp_path):
          "queue_open": False}), encoding="utf-8")
     s = Settings()
     assert s.get("display_scale") == 100 and s.get("grid_mode") == "grid" and s.get("queue_open") is False
-    assert s.get("columns") == {"album": False, "bpm": True, "key": True, "src": False}
+    assert s.get("columns") == {"album": False, "bpm": True, "key": True, "src": False, "added": True,
+                                "label": False, "cat": False, "bought": False, "price": False}
     assert DEFAULTS["columns"]["album"] is True                          # defaults not mutated
+
+
+def test_start_maximized_is_default_and_remembered(qtbot, lib):
+    assert DEFAULTS["start_maximized"] is True
+    win = build(qtbot)
+    win.showMaximized()
+    _process_events()
+    win.close()                                                          # maximized at close: stays on
+    assert Settings().get("start_maximized") is True
+    win2 = build(qtbot)
+    win2.showNormal()
+    _process_events()
+    win2.close()                                                         # restored at close: remembered
+    assert Settings().get("start_maximized") is False
+
+
+def _process_events():
+    from PySide6.QtWidgets import QApplication
+    QApplication.processEvents()
+
+
+def test_up_next_hidden_on_first_start(qtbot, lib):
+    assert DEFAULTS["queue_open"] is False
+    win = build(qtbot, Settings())                                       # a fresh settings file: the app default
+    assert not win.queue_open and not win.queue_panel.isVisible()
+    assert not win.transport.queue_btn.isChecked()
+    win.set_queue_open(True)                                             # opening it is remembered
+    assert win.queue_panel.isVisible() and win.settings.get("queue_open") is True
 
 
 def test_cache_sort_keys_follow_mockup():
@@ -449,3 +500,38 @@ def test_cache_sort_keys_follow_mockup():
     assert [t.id for t in c.sort(c.tracks, "key")] == [3, 1, 2]          # no key last
     assert [t.id for t in c.search("8a")] == [1]                         # search includes the key
 
+
+
+def test_artwork_cache_shutdown_waits_for_inflight_loads(qtbot, tmp_path):
+    """Destroying the cache while loads are in flight must not let a worker emit on a dead QObject
+    (that was an intermittent access violation at test teardown)."""
+    import threading
+    import time
+
+    started = threading.Event()
+    release = threading.Event()
+    finished = []
+
+    def loader(path):
+        started.set()
+        release.wait(5)
+        finished.append(path)
+        return _jpeg("#123456", 300)
+
+    files = []
+    for n in "abcd":
+        files.append(str(write_audio(tmp_path / f"{n}.wav", 800, 8000, subtype="PCM_16")))
+    cache = ac.ArtworkCache(cache_dir=tmp_path / "c", loader=loader)
+    for f in files:
+        cache.image(f)                       # 2 run, 2 queued
+    assert started.wait(3)
+    threading.Timer(0.2, release.set).start()
+    t0 = time.monotonic()
+    cache.shutdown()                         # blocks until the running loads are done
+    assert time.monotonic() - t0 >= 0.1
+    assert len(finished) == 2 and not cache._pending
+    assert cache.image(files[0]) is None     # disabled: no new load
+    del cache                                # no worker is left to touch the deleted object
+    import gc
+    gc.collect()
+    qtbot.wait(20)

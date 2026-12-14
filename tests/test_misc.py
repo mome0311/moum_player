@@ -39,8 +39,19 @@ def test_settings_validates_types_and_ignores_unknown(tmp_path):
         {"volume": 7, "repeat": "banana", "theme": 5, "output_device": "x", "mystery": 1, "shuffle": "yes"}),
         encoding="utf-8")
     s = Settings()
-    assert s.get("volume") == 1.0 and s.get("repeat") == "off" and s.get("theme") == "light"
+    assert s.get("volume") == 1.0 and s.get("repeat") == "off" and s.get("theme") == "dark"
     assert s.get("output_device") is None and s.get("shuffle") is False and "mystery" not in s.data
+
+
+def test_dark_is_the_default_and_older_light_files_move_once(tmp_path):
+    f = paths.app_data_dir() / "settings.json"
+    assert Settings().get("theme") == "dark"                                  # no file yet
+    f.write_text(json.dumps({"theme": "light", "volume": 0.5}), encoding="utf-8")   # an older version's file
+    s = Settings()
+    assert s.get("theme") == "dark" and s.get("dark_default_done") is True and s.get("volume") == 0.5
+    s.set("theme", "light")                                                   # picked light afterwards: kept
+    s.save()
+    assert Settings().get("theme") == "light"
 
 
 def test_settings_set_unknown_key_rejected():
@@ -59,16 +70,20 @@ def test_tr_english_default_and_placeholders():
     assert i18n.trn("{n} track", "{n} tracks", 1) == "1 track"
 
 
-def test_japanese_translates_descriptions_not_labels():
+def test_japanese_translates_descriptions_and_labels():
     i18n.set_language("ja")
     assert i18n.tr("Nothing is playing") == "再生中の曲はありません"
     assert i18n.tr("Loaded {n} tracks", n=5) == "5曲を読み込みました"
-    assert i18n.tr("Add to queue") == "Add to queue"          # label: stays English
-    assert i18n.tr("Songs") == "Songs"
+    assert i18n.tr("Add to queue") == "キューに追加"          # labels are Japanese too (decision Y)
+    assert i18n.tr("Songs") == "曲"
+    assert i18n.tr("moum player") == "moum player"           # proper nouns stay
     assert i18n.missing() == set()
+    i18n.tr("A label nobody translated")
+    assert "A label nobody translated" in i18n.missing()
+    assert i18n.tr(i18n.tr("Songs")) == "曲"                 # a tr() text handed on is not translated twice
 
 
-def test_every_descriptive_string_in_source_has_a_japanese_entry():
+def test_every_translated_string_in_source_has_a_japanese_entry():
     from moum_player.ui.i18n_ja import JA
     missing = []
     for f in SRC.rglob("*.py"):
@@ -78,7 +93,7 @@ def test_every_descriptive_string_in_source_has_a_japanese_entry():
             if isinstance(node, ast.Call) and getattr(node.func, "id", "") in ("tr", "trn") and node.args \
                     and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
                 text = node.args[0].value
-                if i18n.is_descriptive(text) and text not in JA:
+                if text not in JA and i18n._needs_entry(text):
                     missing.append((f.name, text))
     assert missing == []
 
@@ -87,7 +102,7 @@ def test_japanese_placeholders_match_english():
     import re
     from moum_player.ui.i18n_ja import JA
     for en, ja in JA.items():
-        assert sorted(re.findall(r"\{\w+\}", en)) == sorted(re.findall(r"\{\w+\}", ja)), en
+        assert sorted(re.findall(r"\{[^}]*\}", en)) == sorted(re.findall(r"\{[^}]*\}", ja)), en
 
 
 # ---- theme -------------------------------------------------------------------------------------

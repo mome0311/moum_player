@@ -158,8 +158,12 @@ class ArtworkCache(QObject):
         self._placeholders.clear()
 
     def shutdown(self) -> None:
+        """Stop accepting loads, drop the queued ones and WAIT for the (at most two) running ones.
+        Workers emit `_loaded` on this QObject, so the object must not be destroyed (tests: reset();
+        app: quit) while one is still running - that was an access violation at teardown."""
         self.enabled = False
-        self._pool.shutdown(wait=False, cancel_futures=True)
+        self._pool.shutdown(wait=True, cancel_futures=True)
+        self._pending.clear()
 
     def wait_idle(self, timeout: float = 5.0) -> bool:
         """Tests / screenshots: block until queued loads finished (their results still arrive
@@ -187,7 +191,7 @@ class ArtworkCache(QObject):
         try:
             key = self._disk_key(path)
             if key is None:
-                self._loaded.emit(path, None)
+                self._emit_loaded(path, None)
                 return
             jpg = self.cache_dir / f"{key}.jpg"
             none_marker = self.cache_dir / f"{key}.none"
@@ -213,9 +217,19 @@ class ArtworkCache(QObject):
                         pass  # the cache is an optimisation only
         except Exception:  # noqa: BLE001 - a broken cover must never break the UI
             img = None
-        self._loaded.emit(path, img if img is not None and not img.isNull() else None)
+        self._emit_loaded(path, img if img is not None and not img.isNull() else None)
+
+    def _emit_loaded(self, path: str, img) -> None:
+        if not self.enabled:                # shut down: nobody is listening any more
+            return
+        try:
+            self._loaded.emit(path, img)
+        except RuntimeError:                # the C++ object is already gone
+            pass
 
     def _on_loaded(self, path: str, img) -> None:
+        if not self.enabled:
+            return
         self._pending.discard(path)
         self._images[path] = img
         while len(self._images) > MAX_IMAGES:

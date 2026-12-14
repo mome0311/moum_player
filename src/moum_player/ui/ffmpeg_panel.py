@@ -47,7 +47,7 @@ class _InfoBox(QWidget):
         for k, v in items:
             col = QVBoxLayout()
             col.setSpacing(px(3))
-            col.addWidget(Text(k, 11, 700, "MUTE", spacing_em=0.06))
+            col.addWidget(Text(tr(k), 11, 700, "MUTE", spacing_em=0.06))
             col.addWidget(_wrap(v, 13, 600, "INK"))
             lay.addLayout(col)
 
@@ -84,7 +84,7 @@ class FfmpegPanel(_Panel):
         self.bridge.progress.connect(self._on_progress)
         self.bridge.finished.connect(self._on_finished)
         self.bridge.failed.connect(self._on_failed)
-        self.setAccessibleName("Install ffmpeg")
+        self.setAccessibleName(tr("Install ffmpeg"))
         self.lay = QVBoxLayout(self)
         self.lay.setContentsMargins(px(28), px(28), px(28), px(28))
         self.lay.setSpacing(px(18))
@@ -107,10 +107,9 @@ class FfmpegPanel(_Panel):
         QCoreApplication.sendPostedEvents(None, QEvent.Type.MetaCall)
         self.layout().activate()
         self.updateGeometry()
-        par = self.parentWidget()
-        if par is not None and hasattr(par, "_place"):
-            par._place()
-            par.update()
+        from .widgets import relayout_overlay
+
+        relayout_overlay(self)
 
     def _foot(self, buttons: list[tuple[str, str, object]], text: str = "") -> None:
         row = QHBoxLayout()
@@ -121,19 +120,19 @@ class FfmpegPanel(_Panel):
             row.addStretch(1)
         for name, kind, slot in buttons:
             if kind == "acc":
-                b = PillButton(name, 44, (26, 26), "ACC", "ACC_INK", hover="bright", size=14, weight=700)
+                b = PillButton(tr(name), 44, (26, 26), "ACC", "ACC_INK", hover="bright", size=14, weight=700)
             elif kind == "ink":
-                b = PillButton(name, 44, (26, 26), "INK", "PAPER", hover="bright", size=14, weight=700)
+                b = PillButton(tr(name), 44, (26, 26), "INK", "PAPER", hover="bright", size=14, weight=700)
             else:
-                b = PillButton(name, 44, (20, 20), "RAISED", "INK", hover="WELL", size=14, weight=700)
-            b.setAccessibleName(name)
+                b = PillButton(tr(name), 44, (20, 20), "RAISED", "INK", hover="WELL", size=14, weight=700)
+            b.setAccessibleName(tr(name))
             b.clicked.connect(slot)
             row.addWidget(b)
             self.buttons[name] = b
         self.lay.addLayout(row)
 
     def _confirm(self) -> None:
-        self.lay.addWidget(Heading("Install ffmpeg", "for M4A and ALAC files", 26, 1.05, -0.02))
+        self.lay.addWidget(Heading(tr("Install ffmpeg"), tr("for M4A and ALAC files"), 26, 1.05, -0.02))
         self.lay.addWidget(_wrap(tr("moum player needs ffmpeg to play M4A and ALAC files. It is downloaded once and "
                                     "kept for moum player."), 14, 500, "INK"))
         can = ffmpeg_setup.can_install()
@@ -154,7 +153,7 @@ class FfmpegPanel(_Panel):
         self.buttons["Install"].setEnabled(can)
 
     def _running(self) -> None:
-        self.lay.addWidget(Heading("Installing ffmpeg", "Downloading…", 26, 1.05, -0.02))
+        self.lay.addWidget(Heading(tr("Installing ffmpeg"), tr("Downloading…"), 26, 1.05, -0.02))
         self.bar = ProgressBar(10, "ACC")
         self.lay.addWidget(self.bar)
         self.count = Text("", 14, 700, "INK", tnum=True)
@@ -163,16 +162,16 @@ class FfmpegPanel(_Panel):
         self._foot([("Cancel", "", self.cancel)], tr("You can keep listening while ffmpeg downloads."))
 
     def _done(self) -> None:
-        self.lay.addWidget(Heading("ffmpeg is ready", "M4A and ALAC files can be played", 26, 1.05, -0.02))
+        self.lay.addWidget(Heading(tr("ffmpeg is ready"), tr("M4A and ALAC files can be played"), 26, 1.05, -0.02))
         self.lay.addWidget(_wrap(tr("Saved to {path}.", path=str(ffmpeg_setup.managed_dir())), 13))
         btns = [("Done", "ink" if not self.retry_title else "", self.closed)]
         if self.retry_title:
-            btns.append((f"Play “{self.retry_title}”", "acc", self._retry))
+            btns.append((tr("Play “{title}”", title=self.retry_title), "acc", self._retry))
         self._foot(btns)
 
     def _failed(self) -> None:
         cancelled = self.error == "cancelled"
-        self.lay.addWidget(Heading("ffmpeg was not installed", "Cancelled" if cancelled else "Something went wrong",
+        self.lay.addWidget(Heading(tr("ffmpeg was not installed"), tr("Cancelled") if cancelled else tr("Something went wrong"),
                                    26, 1.05, -0.02, color2="WARN" if not cancelled else "SOFT"))
         if cancelled:
             self.lay.addWidget(_wrap(tr("The download was cancelled. Nothing was installed."), 14, 500, "INK"))
@@ -226,7 +225,7 @@ class FfmpegPanel(_Panel):
         if self.bar is not None:
             self.bar.set_frac(done / total if total else 0.0)
         if self.count is not None and not self._cancel.is_set():
-            self.count.setText(f"{_mb(done)} of {_mb(total)}" if total else _mb(done))
+            self.count.setText(tr("{done} of {total}", done=_mb(done), total=_mb(total)) if total else _mb(done))
 
     def _on_finished(self, path: str) -> None:
         self.step = "done"

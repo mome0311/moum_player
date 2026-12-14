@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWi
 
 from . import theme
 from .edit_dialog import _Panel
-from .i18n import tr
+from .i18n import tr, trn
 from .theme import px
 from .widgets import CheckBox, Heading, PillButton, Text
 
@@ -28,11 +28,11 @@ class _FixRow(QWidget):
         self.check = CheckBox("")
         self.check.setChecked(True)
         self.check.setFixedWidth(px(22))
-        self.check.setAccessibleName(f"{FIELD_LABELS.get(field, field)}: {fixed}")
+        self.check.setAccessibleName(f"{tr(FIELD_LABELS.get(field, field))}: {fixed}")
         lay.addWidget(self.check, 0, Qt.AlignmentFlag.AlignTop)
         col = QVBoxLayout()
         col.setSpacing(px(2))
-        col.addWidget(Text(f"{FIELD_LABELS.get(field, field)} · {track.path.replace(chr(92), '/').rsplit('/', 1)[-1]}",
+        col.addWidget(Text(f"{tr(FIELD_LABELS.get(field, field))} · {track.path.replace(chr(92), '/').rsplit('/', 1)[-1]}",
                            11, 700, "MUTE", spacing_em=0.04))
         from ..library.mojibake import printable
 
@@ -54,12 +54,12 @@ class FixGarbledPanel(_Panel):
     def __init__(self, found: list[tuple], read_only_reason: str = "", parent=None):
         super().__init__(640, parent)
         self.found = found
-        self.setAccessibleName("Fix garbled tags")
+        self.setAccessibleName(tr("Fix garbled tags"))
         lay = QVBoxLayout(self)
         lay.setContentsMargins(px(28), px(28), px(28), px(28))
         lay.setSpacing(px(16))
         n = len(found)
-        self.heading = Heading("Fix garbled tags", f"{n:,} song{'s' if n != 1 else ''}", 26, 1.05, -0.02)
+        self.heading = Heading(tr("Fix garbled tags"), trn("{n:,} song", "{n:,} songs", n), 26, 1.05, -0.02)
         lay.addWidget(self.heading)
         intro = QLabel(tr("These tags look like Japanese (or accented) text read with the wrong encoding. The "
                           "suggestion is the same bytes read the right way. Untick what should stay as it is."))
@@ -99,9 +99,9 @@ class FixGarbledPanel(_Panel):
         note.setFont(theme.font(12, 500))
         note.setStyleSheet(f"color: {theme.MUTE}; background: transparent;")
         foot.addWidget(note, 1)
-        self.cancel_btn = PillButton("Cancel", 44, (20, 20), "RAISED", "INK", hover="WELL", size=14)
-        self.fix_btn = PillButton("Fix", 44, (24, 24), "ACC", "ACC_INK", hover="bright", size=14)
-        self.cancel_btn.setAccessibleName("Cancel")
+        self.cancel_btn = PillButton(tr("Cancel"), 44, (20, 20), "RAISED", "INK", hover="WELL", size=14)
+        self.fix_btn = PillButton(tr("Fix"), 44, (24, 24), "ACC", "ACC_INK", hover="bright", size=14)
+        self.cancel_btn.setAccessibleName(tr("Cancel"))
         foot.addWidget(self.cancel_btn)
         foot.addWidget(self.fix_btn)
         lay.addLayout(foot)
@@ -129,7 +129,7 @@ class FixGarbledPanel(_Panel):
     def _sync(self, *_a) -> None:
         n = sum(1 for r in self.rows if r.check.isChecked()) + sum(
             len(fx) for _t, fx in self.found) - len(self.rows)
-        self.fix_btn.setText(f"Fix {n:,}" if n else "Fix")
+        self.fix_btn.setText(tr("Fix {n}", n=f"{n:,}") if n else tr("Fix"))
         self.fix_btn.updateGeometry()
         self.fix_btn.setEnabled(n > 0 and not self.read_only_reason)
 

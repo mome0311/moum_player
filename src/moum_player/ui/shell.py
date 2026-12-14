@@ -7,15 +7,17 @@ import time
 
 from PySide6.QtCore import QAbstractListModel, QEvent, QModelIndex, QPoint, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QFontMetricsF, QPainter, QPainterPath
-from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QLabel, QListView, QScrollArea, QSizePolicy,
+from PySide6.QtWidgets import (QAbstractItemView, QGridLayout, QHBoxLayout, QLabel, QListView, QScrollArea, QSizePolicy,
                                QStyle, QStyledItemDelegate, QVBoxLayout, QWidget)
 
-from . import theme
+from ..library import purchase_sources as psrc
+from . import icons, theme
 from .artwork_cache import artwork_cache
-from .i18n import tr
+from .i18n import tr, trn
+from .panel_handle import QUEUE_DEFAULT, SIDEBAR_DEFAULT
 from .song_list import fmt_time
 from .theme import px, pxf, qc
-from .widgets import (DbPill, Dot, Heading, IconButton, PillButton, PopupMenu, Slider, Text, Tile, WindowButton,
+from .widgets import (DbPill, add_action, Dot, Heading, IconButton, LogoMark, PillButton, PopupMenu, Slider, Text, Tile, WindowButton,
                       _Button, _Glyph, elide, painter, text_width)
 
 
@@ -82,6 +84,7 @@ class MenuTitle(_Button):
     def __init__(self, text: str, parent=None):
         super().__init__(parent)
         self.setText(text)
+        self.key = str(text)               # the English name, set by the menu bar (the text is Japanese in ja)
         self.open = False
         self.setFixedHeight(px(28))
         self.setCursor(Qt.CursorShape.ArrowCursor)
@@ -109,7 +112,7 @@ class ZoomPill(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.pct = 100
-        self.setToolTip("Display size (Ctrl + / Ctrl − / Ctrl 0)")
+        self.setToolTip(tr("Display size (Ctrl + / Ctrl − / Ctrl 0)"))
         lay = QHBoxLayout(self)
         lay.setContentsMargins(px(2), px(2), px(2), px(2))
         lay.setSpacing(px(2))
@@ -121,9 +124,9 @@ class ZoomPill(QWidget):
         self.minus.clicked.connect(lambda: self.step.emit(-1))
         self.plus.clicked.connect(lambda: self.step.emit(1))
         self.label.clicked.connect(lambda: self.step.emit(0))
-        self.minus.setAccessibleName("Zoom out")
-        self.plus.setAccessibleName("Zoom in")
-        self.label.setAccessibleName("Actual size")
+        self.minus.setAccessibleName(tr("Zoom out"))
+        self.plus.setAccessibleName(tr("Zoom in"))
+        self.label.setAccessibleName(tr("Actual size"))
 
     def set_pct(self, pct: int) -> None:
         self.pct = pct
@@ -161,7 +164,7 @@ class _RoundText(_Button):
 
 
 class MenuBar(QWidget):
-    """Logo dot, File / Edit / View / Controls / Help, display size, "moum player", mini player
+    """Logo mark, File / Edit / View / Controls / Help, display size, "moum player", mini player
     and the window controls. Clicking a title opens its menu; while one is open, hovering
     another title switches to it; Esc / a click outside closes (QMenu)."""
 
@@ -172,13 +175,14 @@ class MenuBar(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(px(2))
         lay.addSpacing(px(6) - px(2))
-        self.logo = Dot(16, "ACC", 6, "GROUND")
+        self.logo = LogoMark(16)
         lay.addWidget(self.logo)
         lay.addSpacing(px(10) - px(2))
         self.titles: list[MenuTitle] = []
         self.menus: dict[str, PopupMenu] = {}
         for name, menu in menus:
-            t = MenuTitle(name)
+            t = MenuTitle(tr(name))
+            t.key = name                       # the English name is the key (the text is Japanese in ja)
             t.pressed.connect(lambda n=name: self._title_pressed(n))
             lay.addWidget(t)
             self.titles.append(t)
@@ -189,10 +193,10 @@ class MenuBar(QWidget):
         self.zoom = ZoomPill()
         lay.addWidget(self.zoom)
         lay.addSpacing(px(14))
-        self.app_label = Text("moum player", 12, 600, "MUTE")
+        self.app_label = Text(tr("moum player"), 12, 600, "MUTE")
         lay.addWidget(self.app_label)
         lay.addSpacing(px(12))
-        self.mini_btn = IconButton("mini", icon_size=14, square=(40, 28, 8), tooltip="Mini player (Ctrl M)")
+        self.mini_btn = IconButton("mini", icon_size=14, square=(40, 28, 8), tooltip=tr("Mini player (Ctrl M)"))
         self.mini_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         lay.addWidget(self.mini_btn)
         self.min_btn, self.max_btn, self.close_btn = WindowButton("min"), WindowButton("max"), WindowButton("close")
@@ -204,7 +208,7 @@ class MenuBar(QWidget):
 
     # ---- menus -------------------------------------------------------------------------------------
     def title(self, name: str) -> MenuTitle:
-        return next(t for t in self.titles if t.text() == name)
+        return next(t for t in self.titles if t.key == name)
 
     def _title_pressed(self, name: str) -> None:
         last, when = self._closed_at
@@ -241,7 +245,7 @@ class MenuBar(QWidget):
     def eventFilter(self, obj, e):
         if (e.type() == QEvent.Type.KeyPress and self._open and obj is self.menus.get(self._open)
                 and e.key() in (Qt.Key.Key_Left, Qt.Key.Key_Right)):
-            names = [t.text() for t in self.titles]
+            names = [t.key for t in self.titles]
             i = names.index(self._open) + (1 if e.key() == Qt.Key.Key_Right else -1)
             nxt = names[i % len(names)]
             QTimer.singleShot(0, lambda n=nxt: self._open_by_key(n))
@@ -249,8 +253,8 @@ class MenuBar(QWidget):
         if e.type() == QEvent.Type.MouseMove and self._open and obj is self.menus.get(self._open):
             gp = e.globalPosition().toPoint()
             for t in self.titles:
-                if t.text() != self._open and t.rect().contains(t.mapFromGlobal(gp)):
-                    QTimer.singleShot(0, lambda n=t.text(): self.open_menu(n))
+                if t.key != self._open and t.rect().contains(t.mapFromGlobal(gp)):
+                    QTimer.singleShot(0, lambda n=t.key: self.open_menu(n))
                     break
         return False
 
@@ -273,18 +277,33 @@ class MenuBar(QWidget):
 
 
 # ---- sidebar ------------------------------------------------------------------------------------------------
-class NavRow(_Button):
-    """Sidebar row: label + count (12/500 --mute, tabular). Selected = --paper + 700."""
+NAV_ICONS = {"songs": "nav_songs", "albums": "nav_albums", "artists": "nav_artists", "playlists": "nav_playlists"}
+ICON_PX = 18                # the icon of a full row
+RAIL_ICON_PX = 20           # ... and of a rail row
+RAIL_ROW = 40               # a rail row is a 40 px square
 
-    def __init__(self, text: str, count: str = "", vpad: float = 8, parent=None, enabled: bool = True):
+
+class NavRow(_Button):
+    """Sidebar row: icon + label + count (12/500 --mute, tabular). Selected = --paper + 700. In the rail (the
+    narrow icon-only sidebar) it is the icon alone on a 40 px square, with the label as its tooltip.
+
+    `icon`: ("glyph", icons.SHAPES name) or ("source", purchase source key) - a source shows its built-in shape
+    or the user's image (icons.source_pixmap); None = no icon."""
+
+    def __init__(self, text: str, count: str = "", vpad: float = 8, parent=None, enabled: bool = True,
+                 icon: tuple[str, str] | None = None):
         super().__init__(parent)
         self.setText(text)
         self.count = count
         self.selected = False
         self.vpad = vpad
+        self.icon = icon
+        self.rail = False
+        self.full_tip = ""
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         f = theme.font(14, 500)
-        self.setFixedHeight(int(round(QFontMetricsF(f).height() + 2 * pxf(vpad))))
+        self._full_h = int(round(QFontMetricsF(f).height() + 2 * pxf(vpad)))
+        self.setFixedHeight(self._full_h)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setEnabled(enabled)
         self.setAccessibleName(text)
@@ -299,6 +318,37 @@ class NavRow(_Button):
             self.count = c
             self.update()
 
+    def set_icon(self, icon: tuple[str, str] | None) -> None:
+        if icon != self.icon:
+            self.icon = icon
+            self.update()
+
+    def set_full_tip(self, tip: str) -> None:
+        """The tooltip of the full sidebar (the rail always shows the label)."""
+        self.full_tip = tip
+        self._sync_tip()
+
+    def set_rail(self, on: bool) -> None:
+        if on != self.rail:
+            self.rail = on
+            self.setFixedHeight(px(RAIL_ROW) if on else self._full_h)
+            self._sync_tip()
+            self.update()
+
+    def _sync_tip(self) -> None:
+        self.setToolTip(self.text() if self.rail else self.full_tip)
+
+    def _draw_icon(self, p: QPainter, r: QRectF, size: int) -> None:
+        if self.icon is None:
+            return
+        dpr = self.devicePixelRatioF()
+        kind, what = self.icon
+        if kind == "source":
+            pm = icons.source_pixmap(what, theme.INK, size, dpr)
+        else:
+            pm = icons.pixmap(what, theme.INK, size, dpr)
+        icons.draw_pixmap_centered(p, pm, r)
+
     def paintEvent(self, e):
         p = painter(self)
         r = QRectF(self.rect())
@@ -308,14 +358,26 @@ class NavRow(_Button):
             p.drawRoundedRect(r, pxf(12), pxf(12))
         if not self.isEnabled():
             p.setOpacity(0.5)
+        if self.rail:
+            self._draw_icon(p, r, px(RAIL_ICON_PX))
+            p.setOpacity(1.0)
+            ring = QPainterPath()
+            ring.addRoundedRect(r.adjusted(pxf(1), pxf(1), -pxf(1), -pxf(1)), pxf(11), pxf(11))
+            self._focus_ring(p, ring)
+            return
         cf = theme.font(12, 500, tnum=True)
         cw = text_width(self.count, cf) if self.count else 0
         f = theme.font(14, 700 if self.selected else 500)
         p.setFont(f)
         p.setPen(qc("INK"))
         x = pxf(10)
-        avail = r.width() - 2 * x - (cw + pxf(10) if cw else 0)
-        p.drawText(QRectF(x, 0, avail, r.height()), int(Qt.AlignmentFlag.AlignVCenter), elide(self.text(), f, avail))
+        tx = x
+        if self.icon is not None:
+            isz = px(ICON_PX)
+            self._draw_icon(p, QRectF(x, 0, isz, r.height()), isz)
+            tx = x + isz + pxf(9)
+        avail = r.width() - x - tx - (cw + pxf(10) if cw else 0)
+        p.drawText(QRectF(tx, 0, avail, r.height()), int(Qt.AlignmentFlag.AlignVCenter), elide(self.text(), f, avail))
         if self.count:
             p.setFont(cf)
             p.setPen(qc("MUTE"))
@@ -345,39 +407,62 @@ def _paint_section(w: Text, top: float) -> None:
                int(Qt.AlignmentFlag.AlignVCenter), elide(w.text(), f, w.width() - pxf(20)))
 
 
+class _RailRule(QWidget):
+    """The rail's stand-in for a section header: a thin line between the groups."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedHeight(px(13))
+        self.hide()
+
+    def paintEvent(self, e):
+        p = painter(self)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(qc("GROOVE"))
+        h = max(1.0, pxf(1.5))
+        p.drawRoundedRect(QRectF(pxf(10), (self.height() - h) / 2, self.width() - pxf(20), h), h / 2, h / 2)
+
+
 class Sidebar(Tile):
-    """Logo, LIBRARY (Songs / Albums / Artists / Playlists + counts), PLAYLISTS · FROM DECK,
-    SOURCES (purchase sources from the player's own library, player.db) and the deck DB pill at
-    the foot. Overflow is hidden (README); the pill stays outside the scrolled part."""
+    """Logo + collapse button, LIBRARY (Songs / Albums / Artists / Playlists + counts), PLAYLISTS · FROM DECK,
+    SOURCES (purchase sources from the player's own library, player.db) and the status pills at the foot.
+    Every row has an icon. Overflow scrolls (a thin bar shows when there is more); the pills stay outside the scrolled part.
+
+    Collapsed (`set_rail(True)`), it is a narrow icon-only rail: the logo mark and the toggle, one icon per row
+    (the label is its tooltip, no counts), a thin line instead of each section header, and the pills as dots."""
 
     view_clicked = Signal(str)
     playlist_clicked = Signal(int)
     source_clicked = Signal(str)
-
-    SOURCES = (("bandcamp", "Bandcamp"), ("beatport", "Beatport"), ("itunes", "iTunes Store"), ("cd", "CD"),
-               ("other", "Other"))
+    manage_sources_requested = Signal()
+    toggle_requested = Signal()
 
     def __init__(self, parent=None):
         super().__init__("TILE", 24, parent)
-        self.setFixedWidth(px(232))
+        self.rail = False
+        self.setFixedWidth(px(SIDEBAR_DEFAULT))      # MainWindow sets the user's width (drag the border)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(px(12), px(20), px(12), px(12))
         outer.setSpacing(0)
-        logo = QWidget()
-        ll = QHBoxLayout(logo)
-        ll.setContentsMargins(px(8), 0, px(8), px(16))
-        ll.setSpacing(px(10))
-        ll.addWidget(Dot(30, "ACC", 10, "TILE"))
-        self.logo_text = Heading("moum", "player", 20, 1.0, -0.02)
-        ll.addWidget(self.logo_text, 1)
-        outer.addWidget(logo)
+        self.head = QWidget()
+        self.head_lay = QGridLayout(self.head)
+        self.head_lay.setSpacing(0)
+        self.logo_mark = LogoMark(40)               # the mark only, no wordmark
+        self.logo_mark.setAccessibleName(tr("moum player"))
+        self.toggle_btn = IconButton("sidebar_toggle", 34, 18, "plain", tr("Collapse sidebar (Ctrl B)"))
+        self.toggle_btn.setAccessibleName(tr("Collapse sidebar"))
+        self.toggle_btn.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.toggle_btn.clicked.connect(self.toggle_requested)
+        self._arrange_head()
+        outer.addWidget(self.head)
 
         self.scroll = QScrollArea()
         self.scroll.setObjectName("bare")
         self.scroll.setWidgetResizable(True)
         self.scroll.setFrameShape(QScrollArea.Shape.NoFrame)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        # a short window (or a big display size) cuts the list: a thin bar shows there is more; the pills stay below
+        self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         body = QWidget()
         body.setObjectName("sidebarBody")
         body.setAutoFillBackground(False)
@@ -389,31 +474,147 @@ class Sidebar(Tile):
         body.setStyleSheet("#sidebarBody { background: transparent; }")
         outer.addWidget(self.scroll, 1)
 
-        self.body.addWidget(_section("LIBRARY", 8))
+        self.lib_header = _section(tr("LIBRARY"), 8)
+        self.body.addWidget(self.lib_header)
         self.nav: dict[str, NavRow] = {}
-        for key, label in (("songs", "Songs"), ("albums", "Albums"), ("artists", "Artists"), ("playlists", "Playlists")):
-            row = NavRow(label)
+        for key, label in (("songs", tr("Songs")), ("albums", tr("Albums")), ("artists", tr("Artists")),
+                           ("playlists", tr("Playlists"))):
+            row = NavRow(label, icon=("glyph", NAV_ICONS[key]))
             row.clicked.connect(lambda _c=False, k=key: self.view_clicked.emit(k))
             self.body.addWidget(row)
             self.nav[key] = row
-        self.pl_header = _section("PLAYLISTS · FROM DECK", 16)
+        self.pl_header = _section(tr("PLAYLISTS · FROM DECK"), 16)
         self.body.addWidget(self.pl_header)
+        self.pl_rule = _RailRule()
+        self.body.addWidget(self.pl_rule)
         self.pl_box = QVBoxLayout()
         self.pl_box.setSpacing(px(2))
         self.body.addLayout(self.pl_box)
         self.playlist_rows: dict[int, NavRow] = {}
-        self.body.addWidget(_section("SOURCES", 16))
+        self.src_header = _section(tr("SOURCES"), 16)
+        self.body.addWidget(self.src_header)
+        self._ctx_menu(self.src_header)
+        self.src_rule = _RailRule()
+        self.body.addWidget(self.src_rule)
+        self.src_box = QVBoxLayout()
+        self.src_box.setSpacing(px(2))
+        self.body.addLayout(self.src_box)
         self.src_rows: dict[str, NavRow] = {}
-        for key, name in self.SOURCES:
-            row = NavRow(name, "0", 7)
-            row.setToolTip(tr("Songs bought from {source}. Set the source in Edit properties.", source=name))
-            row.clicked.connect(lambda _c=False, k=key: self.source_clicked.emit(k))
-            self.body.addWidget(row)
-            self.src_rows[key] = row
+        self._sources_on = True
+        self._pl_on = True
+        self.set_sources(psrc.visible_sources())
         self.body.addStretch(1)
         self.db = DbPill()
+        self.pills: list[DbPill] = [self.db]
         outer.addSpacing(px(8))
         outer.addWidget(self.db, 0, Qt.AlignmentFlag.AlignLeft)
+
+    # ---- the rail ----------------------------------------------------------------------------------
+    def _arrange_head(self) -> None:
+        """Full: the logo on the left, the toggle on the right. Rail: the logo, the toggle under it."""
+        g = self.head_lay
+        for w in (self.logo_mark, self.toggle_btn):
+            g.removeWidget(w)
+        A = Qt.AlignmentFlag
+        if self.rail:
+            g.setContentsMargins(0, 0, 0, px(12))
+            g.setVerticalSpacing(px(10))
+            g.setColumnStretch(0, 0)
+            g.setColumnStretch(1, 0)
+            g.addWidget(self.logo_mark, 0, 0, A.AlignHCenter | A.AlignVCenter)
+            g.addWidget(self.toggle_btn, 1, 0, A.AlignHCenter | A.AlignVCenter)
+        else:
+            g.setContentsMargins(px(8), 0, px(2), px(16))
+            g.setVerticalSpacing(0)
+            g.setColumnStretch(0, 1)
+            g.setColumnStretch(1, 0)
+            g.addWidget(self.logo_mark, 0, 0, A.AlignLeft | A.AlignVCenter)
+            g.addWidget(self.toggle_btn, 0, 1, A.AlignRight | A.AlignVCenter)
+
+    def set_rail(self, on: bool) -> None:
+        """Show the narrow icon-only rail (True) or the full sidebar (False). The width is MainWindow's."""
+        on = bool(on)
+        if on == self.rail:
+            return
+        self.rail = on
+        self._arrange_head()
+        tip = tr("Expand sidebar (Ctrl B)") if on else tr("Collapse sidebar (Ctrl B)")
+        self.toggle_btn.setToolTip(tip)
+        self.toggle_btn.setAccessibleName(tr("Expand sidebar") if on else tr("Collapse sidebar"))
+        for r in self._all_rows():
+            r.set_rail(on)
+        outer = self.layout()
+        for pill in self.pills:
+            pill.set_compact(on)
+            outer.setAlignment(pill, Qt.AlignmentFlag.AlignHCenter if on else Qt.AlignmentFlag.AlignLeft)
+        self._sync_sections()
+        self.update()
+
+    def _all_rows(self):
+        yield from self.nav.values()
+        yield from self.playlist_rows.values()
+        yield from self.src_rows.values()
+
+    def _sync_sections(self) -> None:
+        """Headers (full) or thin lines (rail) and which rows show."""
+        full = not self.rail
+        self.lib_header.setVisible(full)
+        self.pl_header.setVisible(self._pl_on and full)
+        self.pl_rule.setVisible(self._pl_on and self.rail and bool(self.playlist_rows))
+        self.src_header.setVisible(full)
+        self.src_rule.setVisible(self._sources_on and self.rail and bool(self.src_rows))
+        for r in self.playlist_rows.values():
+            r.setVisible(self._pl_on)
+        for r in self.src_rows.values():
+            r.setVisible(self._sources_on)
+
+    def add_pill(self, pill: DbPill) -> None:
+        """Another status pill under the last one (the library check)."""
+        outer = self.layout()
+        idx = outer.indexOf(self.pills[-1])
+        outer.insertSpacing(idx + 1, px(6))
+        outer.insertWidget(idx + 2, pill, 0, Qt.AlignmentFlag.AlignHCenter if self.rail else Qt.AlignmentFlag.AlignLeft)
+        self.pills.append(pill)
+        pill.set_compact(self.rail)
+
+    def _ctx_menu(self, w: QWidget) -> None:
+        """Right-click on the SOURCES header / a source: Manage sources... (Settings > Library)."""
+        w.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        w.customContextMenuRequested.connect(lambda pos, w=w: self._sources_menu(w.mapToGlobal(pos)))
+
+    def _sources_menu(self, global_pos) -> None:
+        m = PopupMenu("context", self, min_width=200)
+        add_action(m, tr("Manage sources…"), lambda: self.manage_sources_requested.emit())
+        m.adjustSize()
+        m.popup_at(global_pos)
+        self._menu = m
+
+    @staticmethod
+    def source_signature(sources) -> tuple:
+        """What the rows show of each source (key, label, icon): MainWindow rebuilds them when it changes."""
+        return tuple((s.key, psrc.source_label(s.key), s.icon) for s in sources)
+
+    def set_sources(self, sources) -> None:
+        """The visible purchase sources in their order (purchase_sources.visible_sources()); counts are set by
+        set_source_counts. A source the user typed is shown as typed."""
+        while self.src_box.count():
+            it = self.src_box.takeAt(0)
+            if it.widget():
+                it.widget().hide()
+                it.widget().deleteLater()
+        self.src_rows = {}
+        self.src_sig = self.source_signature(sources)
+        for s in sources:
+            name = psrc.source_label(s.key)
+            row = NavRow(name, "0", 7, icon=("source", s.key))
+            row.set_full_tip(tr("Songs bought from {source}. Set the source in Edit properties.", source=name))
+            row.clicked.connect(lambda _c=False, k=s.key: self.source_clicked.emit(k))
+            self._ctx_menu(row)
+            row.set_rail(self.rail)
+            row.setVisible(self._sources_on)
+            self.src_box.addWidget(row)
+            self.src_rows[s.key] = row
+        self._sync_sections()
 
     def set_counts(self, counts: dict[str, int]) -> None:
         for k, row in self.nav.items():
@@ -423,23 +624,26 @@ class Sidebar(Tile):
         while self.pl_box.count():
             it = self.pl_box.takeAt(0)
             if it.widget():
+                it.widget().hide()          # deleteLater alone leaves it painted until the event loop runs
                 it.widget().deleteLater()
         self.playlist_rows = {}
         for pid, name, n in rows:
-            row = NavRow(name, f"{n:,}", 7)
+            row = NavRow(name, f"{n:,}", 7, icon=("glyph", "nav_deck_playlist"))
             row.clicked.connect(lambda _c=False, i=pid: self.playlist_clicked.emit(i))
+            row.set_rail(self.rail)
+            row.setVisible(self._pl_on)
             self.pl_box.addWidget(row)
             self.playlist_rows[pid] = row
+        self._sync_sections()
 
     def set_playlists_visible(self, on: bool) -> None:
         """Settings › moum deck › Show deck playlists."""
-        self.pl_header.setVisible(on)
-        for r in self.playlist_rows.values():
-            r.setVisible(on)
+        self._pl_on = bool(on)
+        self._sync_sections()
 
     def set_sources_visible(self, on: bool) -> None:
-        for r in self.src_rows.values():
-            r.setVisible(on)
+        self._sources_on = bool(on)
+        self._sync_sections()
 
     def set_source_counts(self, counts: dict[str, int]) -> None:
         for k, row in self.src_rows.items():
@@ -455,8 +659,35 @@ class Sidebar(Tile):
 
 
 # ---- play bar ------------------------------------------------------------------------------------------------
+class _Side(QWidget):
+    """A side column of the play bar: wants `want` px, may shrink to `least` (never a hard minimum that
+    would stop the window from getting narrower)."""
+
+    def __init__(self, least: int):
+        super().__init__()
+        self.least = self.want = least
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
+
+    def set_want(self, w: int) -> None:
+        if w != self.want:
+            self.want = w
+            self.updateGeometry()
+
+    def sizeHint(self):
+        return QSize(self.want, super().sizeHint().height())
+
+    def minimumSizeHint(self):
+        return QSize(self.least, 0)
+
+
 class Transport(Tile):
-    """Play bar (height 104, --tile, grid 340 | 1fr | 340)."""
+    """Play bar (height 104, --tile, grid side | 1fr | side). The two side columns are equally wide
+    (so the buttons stay centred): 340 at the least, more - up to what the right column needs with the
+    output device name in full - when the window has room. Nothing in the right column is drawn over
+    its neighbour: the device pill gives up width first (its name is elided)."""
+
+    SIDE_MIN = 340
+    CENTER_PREF = 520         # the middle column keeps at least this much before the sides grow past SIDE_MIN
 
     def __init__(self, parent=None):
         super().__init__("TILE", 24, parent)
@@ -465,8 +696,8 @@ class Transport(Tile):
         lay.setContentsMargins(px(20), 0, px(24), 0)
         lay.setSpacing(px(28))
 
-        left = QWidget()
-        left.setFixedWidth(px(340))
+        self._lay = lay
+        left = self.left = _Side(px(self.SIDE_MIN))
         ll = QHBoxLayout(left)
         ll.setContentsMargins(0, 0, 0, 0)
         ll.setSpacing(px(14))
@@ -493,11 +724,11 @@ class Transport(Tile):
         btns = QHBoxLayout()
         btns.setSpacing(px(14))
         btns.addStretch(1)
-        self.shuffle_btn = IconButton("shuffle", 38, 18, "toggle_acc", "Shuffle")
-        self.prev_btn = IconButton("prev", 42, 20, "plain", "Previous")
-        self.play_btn = IconButton("play", 54, 22, "acc", "Play / Pause (Space)")
-        self.next_btn = IconButton("next", 42, 20, "plain", "Next")
-        self.repeat_btn = IconButton("repeat", 38, 18, "toggle_acc", "Repeat")
+        self.shuffle_btn = IconButton("shuffle", 38, 18, "toggle_acc", tr("Shuffle"))
+        self.prev_btn = IconButton("prev", 42, 20, "plain", tr("Previous"))
+        self.play_btn = IconButton("play", 54, 22, "acc", tr("Play / Pause (Space)"))
+        self.next_btn = IconButton("next", 42, 20, "plain", tr("Next"))
+        self.repeat_btn = IconButton("repeat", 38, 18, "toggle_acc", tr("Repeat"))
         for b in (self.shuffle_btn, self.prev_btn, self.play_btn, self.next_btn, self.repeat_btn):
             btns.addWidget(b)
         btns.addStretch(1)
@@ -509,9 +740,9 @@ class Transport(Tile):
         sl.setSpacing(px(12))
         self.pos_label = Text("0:00", 12, 600, "MUTE", Qt.AlignmentFlag.AlignRight, tnum=True)
         self.pos_label.setFixedWidth(px(44))
-        self.seek_slider = Slider(5, 13, "TILE")
+        self.seek_slider = Slider(5, 13, "TILE", inset=9.5)   # room for the knob (6.5 + 3 ring) at 0 / end
         self.seek_slider.setRange(0, 1000)
-        self.seek_slider.setToolTip("Seek (← →)")
+        self.seek_slider.setToolTip(tr("Seek (← →)"))
         self.dur_label = Text("0:00", 12, 600, "MUTE", tnum=True)
         self.dur_label.setFixedWidth(px(44))
         sl.addWidget(self.pos_label)
@@ -523,35 +754,61 @@ class Transport(Tile):
         cl.addStretch(1)
         lay.addWidget(center, 1)
 
-        right = QWidget()
-        right.setFixedWidth(px(340))
-        rl = QHBoxLayout(right)
+        right = self.right = _Side(px(self.SIDE_MIN))
+        rl = self._rl = QHBoxLayout(right)
         rl.setContentsMargins(0, 0, 0, 0)
-        rl.setSpacing(px(12))
+        rl.setSpacing(px(8))
         rl.addStretch(1)
         rl.addWidget(_Glyph("volume", 18, "INK"))
-        self.volume_slider = Slider(5, 13, "TILE")
+        self.volume_slider = Slider(5, 13, "TILE", inset=9.5)
         self.volume_slider.setRange(0, 100)
-        self.volume_slider.setFixedWidth(px(96))
-        self.volume_slider.setToolTip("Volume")
+        self.volume_slider.setFixedWidth(px(88))
+        self.volume_slider.setToolTip(tr("Volume"))
         rl.addWidget(self.volume_slider)
-        self.settings_btn = IconButton("gear", 38, 18, "plain", "Settings (Ctrl ,)")
+        self.settings_btn = IconButton("gear", 38, 18, "plain", tr("Settings (Ctrl ,)"))
         rl.addWidget(self.settings_btn)
-        self.device_btn = PillButton("System default", 34, (12, 12), "RAISED", "INK", hover=None, size=12,
+        self.device_btn = PillButton(tr("System default"), 34, (12, 12), "RAISED", "INK", hover=None, size=12,
                                      weight=700, glyph="device", glyph_size=14, gap=6, max_width=130)
-        self.device_btn.setToolTip("Output device")
+        self.device_btn.setToolTip(tr("Output device"))
+        # the one item that may get narrower (name elided) - never drawn under the buttons beside it
+        self.device_btn.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        self.device_btn.setMinimumWidth(px(64))
         rl.addWidget(self.device_btn)
-        self.mini_btn = IconButton("mini", 38, 18, "plain", "Mini player (Ctrl M)")
+        self.mini_btn = IconButton("mini", 38, 18, "plain", tr("Mini player (Ctrl M)"))
         rl.addWidget(self.mini_btn)
-        self.queue_btn = IconButton("queue", 38, 18, "toggle_ink", "Queue")
+        self.queue_btn = IconButton("queue", 38, 18, "toggle_ink", tr("Queue"))
         rl.addWidget(self.queue_btn)
         lay.addWidget(right)
         self.set_now(None)
 
+    def _right_need(self) -> int:
+        """Width the right column needs with every item at its natural size."""
+        rl = self._rl
+        items = [rl.itemAt(i).widget() for i in range(rl.count()) if rl.itemAt(i).widget() is not None]
+        w = sum(max(x.sizeHint().width(), x.minimumWidth()) for x in items)
+        return int(w + rl.spacing() * len(items))          # the gaps, the one after the stretch included
+
+    def fit_sides(self) -> None:
+        m = self._lay.contentsMargins()
+        avail = self.width() - m.left() - m.right() - 2 * self._lay.spacing()
+        grow = max(0, (avail - px(self.CENTER_PREF)) // 2)
+        side = max(px(self.SIDE_MIN), min(self._right_need(), grow))
+        self.left.set_want(side)
+        self.right.set_want(side)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self.fit_sides()
+
+    def set_device_text(self, text: str) -> None:
+        self.device_btn.setText(text)
+        self.device_btn.updateGeometry()
+        self.fit_sides()
+
     def set_now(self, info: dict | None) -> None:
         """info: title, artist, meta, art_name, art_path - or None for "Nothing playing"."""
         if info is None:
-            self.heading.set_lines("Nothing playing", "—")
+            self.heading.set_lines(tr("Nothing playing"), "—")
             self.meta.setText("")
             self.art.set_art(None, None)
         else:
@@ -573,6 +830,7 @@ class NowCard(QWidget):
         self.art = ArtView(44, 10, 13, parent=self)
         f1, f2, f3 = theme.font(11, 700, 0.06), theme.font(14, 700), theme.font(12, 500)
         self._lh = [QFontMetricsF(f).height() for f in (f1, f2, f3)]
+        self._now_label = tr("NOW PLAYING")
         self.setFixedHeight(int(round(max(pxf(44), sum(self._lh)) + 2 * pxf(10))))
         self.art.move(px(10), int((self.height() - self.art.height()) / 2))
 
@@ -590,7 +848,7 @@ class NowCard(QWidget):
         x = pxf(10) + pxf(44) + pxf(12)
         w = r.width() - x - pxf(10)
         y = (r.height() - sum(self._lh)) / 2
-        for (txt, f, tok), lh in zip((("NOW PLAYING", theme.font(11, 700, 0.06), "MUTE"),
+        for (txt, f, tok), lh in zip(((self._now_label, theme.font(11, 700, 0.06), "MUTE"),
                                       (self.title, theme.font(14, 700), "INK"),
                                       (self.artist, theme.font(12, 500), "MUTE")), self._lh):
             p.setFont(f)
@@ -720,8 +978,8 @@ class QueueList(QListView):
         self._press: tuple[int, QPoint] | None = None
         self.doubleClicked.connect(lambda i: self.play_row.emit(i.row()))
         artwork_cache().ready.connect(lambda _p: self.viewport().update())
-        self.setAccessibleName("Up next")
-        self.setAccessibleDescription("Drag to reorder. Alt Up / Alt Down moves, Delete removes, Enter plays.")
+        self.setAccessibleName(tr("Up next"))
+        self.setAccessibleDescription(tr("Drag to reorder. Alt Up / Alt Down moves, Delete removes, Enter plays."))
 
     def _x_hit(self, pos) -> int:
         idx = self.indexAt(pos)
@@ -821,10 +1079,19 @@ class QueueList(QListView):
 
 
 class QueuePanel(Tile):
-    """Up next (width 320): 2-line 22 px heading + Clear, Now playing card, rows, empty text."""
+    """Up next (default width 320, 240-480 by dragging the border): 2-line 22 px heading + Clear, Now
+    playing card, rows, empty text."""
 
     def sizeHint(self):
-        return QSize(px(320), super().sizeHint().height())
+        return QSize(self._want, super().sizeHint().height())
+
+    def set_width(self, w: int) -> None:
+        """The width MainWindow wants (the user's, within limits). Only a maximum: the panel may be squeezed
+        narrower when the window is, it never widens the window's minimum."""
+        if w != self._want or self.maximumWidth() != w:
+            self._want = w
+            self.setMaximumWidth(w)
+            self.updateGeometry()
 
     def minimumSizeHint(self):
         return QSize(0, 0)
@@ -833,9 +1100,10 @@ class QueuePanel(Tile):
 
     def __init__(self, parent=None):
         super().__init__("TILE", 24, parent)
-        # 320 wide, but not part of the window's minimum width: MainWindow hides the panel when
+        # not part of the window's minimum width: MainWindow sets the width and hides the panel when
         # the window gets too narrow for it (decision D14)
-        self.setMaximumWidth(px(320))
+        self._want = px(QUEUE_DEFAULT)
+        self.setMaximumWidth(self._want)
         self.setMinimumWidth(0)
         self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Preferred)
         lay = QVBoxLayout(self)
@@ -843,9 +1111,9 @@ class QueuePanel(Tile):
         lay.setSpacing(px(12))
         head = QHBoxLayout()
         head.setContentsMargins(px(8), 0, px(8), 0)
-        self.heading = Heading("Up next", "0 songs · 0:00", 22, 1.02, -0.02)
+        self.heading = Heading(tr("Up next"), f"{trn('{n} song', '{n} songs', 0)} · 0:00", 22, 1.02, -0.02)
         head.addWidget(self.heading, 1, Qt.AlignmentFlag.AlignBottom)
-        self.clear_btn = PillButton("Clear", 30, (12, 12), "RAISED", "INK", hover="WELL", size=12, weight=700)
+        self.clear_btn = PillButton(tr("Clear"), 30, (12, 12), "RAISED", "INK", hover="WELL", size=12, weight=700)
         head.addWidget(self.clear_btn, 0, Qt.AlignmentFlag.AlignBottom)
         lay.addLayout(head)
         self.now = NowCard()
@@ -857,8 +1125,46 @@ class QueuePanel(Tile):
         self.empty.setFont(theme.font(13, 500))
         self.empty.setStyleSheet(f"color: {theme.MUTE}; background: transparent; padding: {px(12)}px {px(10)}px;")
         self.empty.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
-        lay.addWidget(self.empty, 1)
+        lay.addWidget(self.empty, 0)
+        # "Then playing": what follows on its own (the rest of the song list), apart from the songs added here
+        self.after = QWidget()
+        self.after_lay = QVBoxLayout(self.after)
+        self.after_lay.setContentsMargins(px(10), 0, px(10), 0)
+        self.after_lay.setSpacing(px(4))
+        self.after_head = Text("", 11, 700, "MUTE", spacing_em=0.06)
+        self.after_lay.addWidget(self.after_head)
+        self.after_rows: list[Text] = []
+        self.after_more = Text("", 12, 600, "MUTE")
+        self.after.hide()
+        lay.addWidget(self.after, 0)
+        self.fill = QWidget()                              # takes the room under the text when there is no list
+        lay.addWidget(self.fill, 1)
         self.clear_btn.clicked.connect(self.clear_clicked)
+
+    AFTER_ROWS = 5
+
+    def set_after(self, rows: list[str], count: int, total_sec: float) -> None:
+        """The songs that follow the added ones on their own: up to AFTER_ROWS lines + the real count / time."""
+        for w in self.after_rows:
+            self.after_lay.removeWidget(w)
+            w.hide()
+            w.deleteLater()
+        self.after_rows = []
+        self.after_lay.removeWidget(self.after_more)
+        self.after_more.hide()
+        self.after.setVisible(count > 0)
+        if count <= 0:
+            return
+        self.after_head.setText(f"{tr('Then playing')} · {trn('{n} song', '{n} songs', count)} · {fmt_time(total_sec)}")
+        for t in rows[:self.AFTER_ROWS]:
+            w = Text(t, 13, 500, "INK")
+            w.setToolTip(t)
+            self.after_rows.append(w)
+            self.after_lay.addWidget(w)
+        if count > len(self.after_rows):
+            self.after_more.setText(tr("…and {n} more.", n=f"{count - len(self.after_rows):,}"))
+            self.after_lay.addWidget(self.after_more)
+            self.after_more.show()
 
     def set_rows(self, rows: list[dict], total_sec: float) -> None:
         cur = self.list.currentIndex().row()
@@ -866,10 +1172,11 @@ class QueuePanel(Tile):
         if 0 <= cur < len(rows):
             self.list.setCurrentIndex(self.list.qmodel.index(cur))
         n = len(rows)
-        self.heading.set_lines("Up next", f"{n} song{'s' if n != 1 else ''} · {fmt_time(total_sec)}")
+        self.heading.set_lines(tr("Up next"), f"{trn('{n} song', '{n} songs', n)} · {fmt_time(total_sec)}")
         self.clear_btn.setVisible(n > 0)
         self.list.setVisible(n > 0)
         self.empty.setVisible(n == 0)
+        self.fill.setVisible(n == 0)
         if n == 0:
             self.empty.setText(tr("The queue is empty. Right-click a song and choose Play next or Add to queue."))
 

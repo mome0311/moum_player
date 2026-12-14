@@ -20,15 +20,29 @@ class Track:
     file_format: str = ""
     track_number: int | None = None
     disc_number: int | None = None
+    disc_total: int = 0       # the number of discs (the player's own value; the files' totals are read on demand)
     # moum player's own library (player.db, library/overrides.py); never from / to the deck DB
     album_artist: str = ""    # "" = not set (the artist stands in)
     source: str = ""          # purchase source key: bandcamp / beatport / itunes / cd / other
     art_file: str = ""        # replacement cover (an image file in the player's app data)
     deck: tuple | None = field(default=None, repr=False)   # deck's own values while overridden
+    deck_added: str | None = field(default=None, repr=False)   # deck's added_at while the player's date shows
     # the player's own songs (P2 import, player.db `library`): not in moum deck's database
     own: bool = False
     tag_album_artist: str = ""   # the file's album artist tag (own songs; deck has no such column)
     missing: bool = False        # own song whose file the last Rescan did not find
+    # bpm / key are the player's provisional values (file tag, own analysis), not
+    # moum deck's analysis: shown fainter, and replaced as soon as deck has a value
+    bpm_prov: bool = False
+    key_prov: bool = False
+    # purchase details and label / catalog number (player.db only; label / cat# default to the file's tags)
+    purchase_date: str = ""      # ISO date
+    price: float | None = None
+    currency: str = ""           # "" = JPY
+    label: str = ""
+    catalog_no: str = ""
+    tag_label: str = ""          # the file's label tag (own songs)
+    tag_catalog_no: str = ""     # the file's catalog number tag (own songs)
     # derived in LibraryCache (search haystack and sort keys)
     hay: str = field(default="", repr=False)
     sk: tuple = field(default=(), repr=False)
@@ -61,8 +75,8 @@ class AlbumInfo:
 @dataclass(slots=True)
 class ArtistInfo:
     name: str
-    tracks: list[Track]
-    album_count: int = 0
+    tracks: list[Track]            # the artist's own songs
+    album_count: int = 0           # albums of the own songs
 
 
 # status of reading the deck database
@@ -76,3 +90,5 @@ class LibraryData:
     tracks: list[Track] = field(default_factory=list)
     playlists: list[Playlist] = field(default_factory=list)
     db_path: str = ""
+    hidden: int = 0               # deck songs left out because they sit in a skipped folder ("_original")
+    hidden_paths: list[str] = field(default_factory=list)   # their paths (to count a file once if player.db has it too)

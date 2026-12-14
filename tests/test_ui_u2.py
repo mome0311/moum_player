@@ -44,7 +44,10 @@ def lib(tmp_path, deck_db_path):
 
 def build(qtbot, settings=None, size=(1440, 900)):
     register_cjk_fonts()
-    win = MainWindow(settings or Settings(), PlayerEngine(output_factory=lambda: NullOutput(8000), threaded=False),
+    if settings is None:
+        from test_ui_u1 import _settings_with_queue_open
+        settings = _settings_with_queue_open()
+    win = MainWindow(settings, PlayerEngine(output_factory=lambda: NullOutput(8000), threaded=False),
                      device_lister=lambda: [])
     qtbot.addWidget(win)
     win.setMinimumSize(0, 0)
@@ -281,7 +284,7 @@ def test_context_menu_items_and_actions(qtbot, lib, monkeypatch):
     win = build(qtbot)
     m = open_song_menu(win, "Song 4")
     assert labels(m) == ["Play", "Play next", "Add to queue", "Go to album", "Go to artist", "Edit properties…",
-                         "Show in folder"]
+                         "Look up album info online…", "Convert…", "Show in folder"]
     assert m.actions()[0].text() == "Play\tEnter" and "Ctrl I" in [a.text().split("\t")[-1] for a in m.actions()]
     win.grab()
     m.close()
@@ -325,7 +328,8 @@ def test_album_more_menu_opens_edit_album(qtbot, lib):
     acts["Edit album info…"].trigger()
     p = win.overlay.panel
     assert p.kind == "album" and p.heading.lines() == ("Edit album", "First Album")
-    assert list(p.fields) == ["album", "album_artist", "year", "genre"]
+    assert list(p.fields) == ["album", "album_artist", "year", "genre",
+                              "label", "catalog_no", "purchase_date", "price"]       # + purchase details (E)
     assert p.fields["album_artist"].text() == "Alpha" and p.fields["year"].text() == "2020"
     assert p.file_text.text().startswith("3 files · ")
     win.close_overlay()
@@ -340,7 +344,8 @@ def test_edit_track_saves_to_player_db_and_survives_restart(qtbot, lib, deck_db_
     win.edit_track(t)
     p = win.overlay.panel
     assert p.deck_text.text() == "121 BPM · 8A" and p.file_text.text().endswith("1.wav")
-    assert not p.tags.isChecked()                                 # Also write tags: off by default
+    assert p.tags.isChecked()                                     # Also write tags: on by default (Settings)
+    p.tags.setChecked(False)                                      # this test is about the library only
     p.fields["title"].setText("Glass Harbour")
     p.fields["genre"].setText("Deep House")
     p.fields["year"].setText("2021")
@@ -445,7 +450,7 @@ def test_edit_album_applies_to_every_song_and_artwork(qtbot, lib, deck_db_path):
     assert sha(deck_db_path) == deck_before
 
 
-def test_also_write_tags_asks_first_and_writes_only_the_copy(qtbot, lib, deck_db_path, tmp_path):
+def test_also_write_tags_is_default_on_and_writes_only_the_copy(qtbot, lib, deck_db_path, tmp_path):
     pytest.importorskip("mutagen")
     from moum_player.library.tag_writer import read_tags
 
@@ -455,23 +460,93 @@ def test_also_write_tags_asks_first_and_writes_only_the_copy(qtbot, lib, deck_db
     others = {p.name: sha(p) for p in lib.glob("*.wav") if p.name != "0.wav"}
     win.edit_track(t)
     p = win.overlay.panel
+    assert p.tags.isChecked()                                     # remembered setting, default on
     p.fields["title"].setText("Harbour Lights")
-    p.tags.click()
     p.save_btn.click()
-    confirm = win.overlay.panel                                   # asked first
-    assert confirm is not p and confirm.heading.lines()[0] == "Write tags to files?"
-    assert "1 file · WAV" in confirm.heading.lines()[1]
-    confirm.back_btn.click()                                      # back: nothing written yet
-    assert win.overlay.panel is p and read_tags(lib / "0.wav")["title"] == ""
-    p.save_btn.click()
-    win.overlay.panel.ok_btn.click()
-    assert win.overlay is None
+    assert win.overlay is None                                    # no question: the setting is the consent
     tags = read_tags(lib / "0.wav")
     assert tags["title"] == "Harbour Lights" and tags["artist"] == "Alpha" and tags["album"] == "First Album"
     assert {p.name: sha(p) for p in lib.glob("*.wav") if p.name != "0.wav"} == others
     assert sha(deck_db_path) == deck_before
     assert "tags of 1 file were written" in win.toast_text()
+    # unticking is remembered
+    win.edit_track(track(win, "Song 1"))
+    win.overlay.panel.tags.setChecked(False)
+    assert win.settings.get("write_tags") is False
+    win.close_overlay()
+    win.edit_track(track(win, "Song 1"))
+    assert not win.overlay.panel.tags.isChecked()
 
+def test_bulk_write_tags_previews_writes_and_logs(qtbot, lib, deck_db_path):
+    pytest.importorskip("mutagen")
+    from moum_player.library.tag_writer import read_tags
+
+    deck_before = sha(deck_db_path)
+    win = build(qtbot)
+    t = track(win, "Song 2")
+    win.edit_track(t)
+    win.overlay.panel.fields["title"].setText("Bulk Title")
+    win.overlay.panel.tags.setChecked(False)                      # library only
+    win.overlay.panel.save_btn.click()
+    assert read_tags(lib / "2.wav")["title"] == ""
+    p = win.open_write_tags()
+    win.wait_jobs()
+    assert p.state == "preview"
+    mine = [i for i, (tr_, d) in enumerate(p.items) if tr_.title == "Bulk Title"]
+    assert len(mine) == 1 and p.items[mine[0]][1]["title"][1] == "Bulk Title"
+    p.none_btn.click()
+    assert not p.selected and not p.write_btn.isEnabled()
+    p.rows[mine[0]].check.setChecked(True)
+    assert p.selected == {mine[0]}
+    p.write_btn.click()
+    win.wait_jobs()
+    assert p.state == "result"
+    assert read_tags(lib / "2.wav")["title"] == "Bulk Title"
+    others = [x for x in lib.glob("*.wav") if x.name != "2.wav"]
+    assert all(read_tags(x)["title"] == "" for x in others)     # only the ticked song
+    import json
+
+    log = [json.loads(x) for x in (win.pdb.path.with_name("tag_write_log.jsonl")).read_text(encoding="utf-8").splitlines()]
+    assert log[-1]["old"]["title"] == "" and log[-1]["path"].endswith("2.wav")
+    assert sha(deck_db_path) == deck_before
+    p.cancel_btn.click()
+    assert win.overlay is None
+    p = win.open_write_tags()                                    # again: that song is up to date now
+    win.wait_jobs()
+    assert all(tr_.title != "Bulk Title" for tr_, _d in p.items)
+
+def test_undo_tag_writes_panel_lists_previews_and_restores(qtbot, lib, deck_db_path):
+    pytest.importorskip("mutagen")
+    from moum_player.library import tag_writer as tw
+    from moum_player.library.tag_writer import read_tags
+
+    win = build(qtbot)
+    win.edit_track(track(win, "Song 2"))
+    win.overlay.panel.fields["title"].setText("Bulk Title")
+    win.overlay.panel.tags.setChecked(False)
+    win.overlay.panel.save_btn.click()
+    p = win.open_write_tags()
+    win.wait_jobs()
+    p.write_btn.click()
+    win.wait_jobs()
+    assert read_tags(lib / "2.wav")["title"] == "Bulk Title"
+    p.cancel_btn.click()
+    u = win.open_undo_tags()
+    assert u.state == "list" and len(u.batches) == 1 and u.batches[0].files >= 1
+    u.grab()
+    u.batch_chosen.emit(0)
+    win.wait_jobs()
+    assert u.state == "preview" and u.restore_btn.isEnabled() and u.plan[0].status == "ok"
+    u.grab()
+    u.restore_btn.click()
+    win.wait_jobs()
+    assert u.state == "result" and read_tags(lib / "2.wav")["title"] == ""
+    u.grab()
+    u.cancel_btn.click()
+    assert win.overlay is None
+    u = win.open_undo_tags()
+    assert u.batches == []                                        # nothing left to undo
+    u.cancel_btn.click()
 
 # ---- Remove from library --------------------------------------------------------------------------------------------------
 def test_remove_from_library_hides_with_undo_and_keeps_files(qtbot, lib, deck_db_path):
@@ -505,8 +580,10 @@ def test_playlists_and_albums_in_creation_order(qtbot, lib, deck_db_path):
     assert [p.name for p in deck_reader.read_library(deck_db_path).playlists] == ["Alpha mix", "Zed"]  # reader as before
     win.set_view("playlists")
     assert [c.title for c in win.grid.cmodel.cards] == ["Zed", "Alpha mix"]
+    win.set_album_sort("old")                                     # albums: oldest added first
     win.set_view("albums")
-    assert [c.title for c in win.grid.cmodel.cards][:3] == ["First Album", "Second", "Third"]
+    firsts = [min(t.added_at for t in win.cache.album_by_key(c.payload[1]).tracks) for c in win.grid.cmodel.cards]
+    assert firsts == sorted(firsts) and len(firsts) == len(win.cache.albums())
 
 
 # ---- states -----------------------------------------------------------------------------------------------------------------
@@ -576,7 +653,7 @@ def test_japanese_texts_of_u2(qtbot, lib):
     p = win.overlay.panel
     assert p.note.text() == "moum player のライブラリに保存します。moum deck は変更しません。"
     assert p.deck_note.text() == "moum deck の解析値です。変更は moum deck で行います。"
-    assert p.save_btn.text() == "Save" and p.tags.text() == "Also write tags to file"
+    assert p.save_btn.text() == "保存" and p.tags.text() == "タグもファイルに書き込む"
     win.close_overlay()
     select(win, "Song 1")
     win.remove_from_library()

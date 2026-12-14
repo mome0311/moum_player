@@ -15,6 +15,10 @@ class QueueItem:
     artist: str = ""
     album: str = ""
     duration: float = 0.0
+    # for crossfade: songs that follow each other on one album stay gapless
+    album_key: str = ""
+    track_number: int | None = None
+    disc_number: int | None = None
 
 
 class PlayQueue:
@@ -118,6 +122,10 @@ class PlayQueue:
         self._order, self._pos, self._wrap_order = new_order, new_pos, None
 
     # ---- navigation ---------------------------------------------------------------------
+    def upcoming(self) -> list[QueueItem]:
+        """The items that follow the current one in play order (what plays on its own; no repeat wrap-around)."""
+        return [self.items[i] for i in self._order[self._pos + 1:]] if self._pos >= 0 else []
+
     def peek_next(self) -> int | None:
         """Index the queue would go to on its own at the end of the current track."""
         if not self.items:

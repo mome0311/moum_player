@@ -34,7 +34,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import mojibake
+from . import mojibake, single_remix, skip_folders
 from .player_db import LibRow, path_key
 from .tags import FileTags, read_file_tags
 
@@ -78,9 +78,10 @@ def ext_type(path: str | Path) -> str | None:
     return _EXT_TYPE.get(Path(path).suffix.lower())
 
 
-def iter_files(root: str | Path):
+def iter_files(root: str | Path, pruned: list | None = None):
     """Every file under `root`, without following symlinks / junctions and without the recycle-bin /
-    system folders (moum deck's scanner.iter_files). Unreadable folders are skipped."""
+    system folders (moum deck's scanner.iter_files). Unreadable folders are skipped. Folders left out because of
+    their name (skip_folders) are appended to `pruned` when given."""
     stack = [str(root)]
     while stack:
         current = stack.pop()
@@ -95,14 +96,43 @@ def iter_files(root: str | Path):
             try:
                 if entry.is_dir(follow_symlinks=False):
                     junction = getattr(entry, "is_junction", None)
-                    if (entry.name.lower() not in _SKIP_DIRS and not entry.is_symlink()
-                            and not (junction is not None and junction())):
+                    if entry.name.lower() in _SKIP_DIRS:
+                        continue
+                    if skip_folders.skipped_dir(entry.name):
+                        if pruned is not None:
+                            pruned.append(entry.path)
+                        continue
+                    if not entry.is_symlink() and not (junction is not None and junction()):
                         dirs.append(entry.path)
                 elif entry.is_file(follow_symlinks=True):
                     yield entry.path
             except OSError:
                 continue
         stack.extend(reversed(dirs))
+
+
+def _walk_files(root: str):
+    """Like iter_files, but for a folder that is only counted: no links / junctions, no system folders, and the
+    folder itself must not be a link either."""
+    if os.path.islink(root) or (hasattr(os.path, "isjunction") and os.path.isjunction(root)):
+        return
+    stack = [root]
+    while stack:
+        try:
+            with os.scandir(stack.pop()) as it:
+                entries = list(it)
+        except OSError:
+            continue
+        for e in entries:
+            try:
+                if e.is_dir(follow_symlinks=False):
+                    j = getattr(e, "is_junction", None)
+                    if e.name.lower() not in _SKIP_DIRS and not e.is_symlink() and not (j is not None and j()):
+                        stack.append(e.path)
+                elif e.is_file(follow_symlinks=False):
+                    yield e.path
+            except OSError:
+                continue
 
 
 def _norm_text(s: str) -> str:
@@ -178,6 +208,7 @@ class ScanResult:
     items: list[Item] = field(default_factory=list)
     skipped_types: Counter = field(default_factory=Counter)   # extension -> files not imported (type off / unknown)
     needs_ffmpeg: int = 0
+    skipped_folders: int = 0       # files left out because a folder above them is one to skip ("_original")
     unreadable: list[tuple[str, str]] = field(default_factory=list)
     itunes_missing: int = 0
     itunes_other: int = 0
@@ -225,11 +256,21 @@ def scan(inputs: list[str], types=DEFAULT_TYPES, ffmpeg: bool = False, index: Li
     found: list[tuple[str, str, object]] = []     # (path, root, itunes track)
     seen: set[str] = set()
 
+    skipped_seen: set[str] = set()                 # a skipped file is counted once, however many inputs reach it
+
+    def note_skipped(path: str) -> None:
+        skipped_seen.add(path_key(os.path.abspath(path)))
+        res.skipped_folders = len(skipped_seen)
+
     def take(path: str, root: str, extra=None) -> None:
         name = os.path.basename(path)
         if name.startswith("._"):                  # macOS AppleDouble sidecars
             return
         ext = os.path.splitext(name)[1].lower()
+        if skip_folders.is_skipped(path):          # "_original": the pre-conversion copy of a song (see skip_folders)
+            if ext in _EXT_TYPE or ext in OTHER_AUDIO:
+                note_skipped(path)
+            return
         kind = _EXT_TYPE.get(ext)
         if kind is None:
             if ext in OTHER_AUDIO:
@@ -261,13 +302,23 @@ def scan(inputs: list[str], types=DEFAULT_TYPES, ffmpeg: bool = False, index: Li
         p = os.path.abspath(str(inp))
         if os.path.isdir(p):
             res.folder_inputs.append(p)
-            for n, f in enumerate(iter_files(p)):
+            pruned: list[str] = []
+            for n, f in enumerate(iter_files(p, pruned)):
                 if cancel():
                     res.cancelled = True
                     return res
                 take(f, p)
                 if n % 500 == 0:
                     progress("finding", len(found), 0, "")
+            for d in pruned:                       # songs inside the folders left out by name: only counted
+                for f in _walk_files(d):
+                    if cancel():
+                        res.cancelled = True
+                        return res
+                    if not os.path.basename(f).startswith("._") and (
+                            os.path.splitext(f)[1].lower() in _EXT_TYPE or os.path.splitext(f)[1].lower() in OTHER_AUDIO):
+                        note_skipped(f)
+                progress("finding", len(found), 0, "")
         elif os.path.isfile(p):
             res.file_inputs.append(p)
             take(p, "")
@@ -296,6 +347,8 @@ def scan(inputs: list[str], types=DEFAULT_TYPES, ffmpeg: bool = False, index: Li
                     setattr(tags, f, v)
             if not tags.duration and xt.duration_sec:
                 tags.duration = xt.duration_sec
+            if tags.bpm is None and getattr(xt, "bpm", None):
+                tags.bpm = float(xt.bpm)
             it.added_at = xt.date_added
         it.fixes = mojibake.check(tags.text_fields())
         _classify(it, index, batch_sigs, cancel)
@@ -363,12 +416,13 @@ def safe_component(text: str, fallback: str) -> str:
 
 def _album_groups(items: list[Item], fixed: bool) -> dict[str, dict]:
     """Per album (casefolded name): its artists and whether it has more than one disc."""
-    g: dict[str, dict] = defaultdict(lambda: {"artists": set(), "discs": set()})
+    g: dict[str, dict] = defaultdict(lambda: {"artists": set(), "discs": set(), "count": 0})
     for it in items:
         album = _value(it, "album", fixed)
         if not album:
             continue
         d = g[album.casefold()]
+        d["count"] += 1
         d["artists"].add((_value(it, "album_artist", fixed) or _value(it, "artist", fixed)).casefold())
         d["discs"].add(it.tags.disc_number or 1)
     return g
@@ -378,8 +432,30 @@ def _value(it: Item, f: str, fixed: bool) -> str:
     return _shown(it, f) if fixed else getattr(it.tags, f)
 
 
-def relative_target(it: Item, layout: str = DEFAULT_LAYOUT, groups: dict | None = None, fixed: bool = True) -> str:
-    """<artist>/<album>/<01 title>.<ext> (by `layout`), each part made safe."""
+def remix_values(it: Item, fixed: bool = True) -> dict:
+    from .lookup_names import is_various
+
+    v = {f: _value(it, f, fixed) for f in ("title", "artist", "album", "album_artist")}
+    v["compilation"] = is_various(v["album_artist"])        # a Various Artists album is a compilation
+    return v
+
+
+def album_counts(tracks) -> Counter:
+    """Songs per album (casefolded name) of Track-like objects: what the "only song of its album" rule counts."""
+    return Counter((t.album or "").casefold() for t in tracks if getattr(t, "album", ""))
+
+
+def is_remix_item(it: Item, groups: dict | None = None, fixed: bool = True) -> bool:
+    """Is it an unofficial single remix (library/single_remix.py)? `groups`: _album_groups of the batch / library."""
+    album = _value(it, "album", fixed)
+    g = (groups or {}).get(album.casefold()) if album else None
+    return single_remix.is_single_remix(remix_values(it, fixed), g["count"] if g is not None else None)
+
+
+def relative_target(it: Item, layout: str = DEFAULT_LAYOUT, groups: dict | None = None, fixed: bool = True,
+                    remix_dir: str | None = None, is_remix: bool | None = None) -> str:
+    """<artist>/<album>/<01 title>.<ext> (by `layout`), each part made safe. With `remix_dir` ("Remix"), an
+    unofficial single remix goes to <original artist>/<remix_dir>/<the same file name> instead."""
     pattern = LAYOUTS.get(layout, LAYOUTS[DEFAULT_LAYOUT])
     t = it.tags
     album = _value(it, "album", fixed)
@@ -409,6 +485,9 @@ def relative_target(it: Item, layout: str = DEFAULT_LAYOUT, groups: dict | None 
             name = safe_component(text, "Untitled")
             room = MAX_COMPONENT - len(ext)
             parts.append(name[:room].rstrip(". ") + ext)
+    if remix_dir and (is_remix_item(it, groups, fixed) if is_remix is None else is_remix):
+        folder = safe_component(single_remix.original_artist(remix_values(it, fixed)), "Unknown Artist")
+        return os.path.join(folder, safe_component(remix_dir, single_remix.DEFAULT_DIR), parts[-1])
     return os.path.join(*parts)
 
 
@@ -417,6 +496,14 @@ def _same_bytes(a: str, b: str, cancel) -> bool:
         return False
     da = file_digest(a, cancel)
     return da is not None and da == file_digest(b, cancel)
+
+
+def _inside(path: str, root: str) -> bool:
+    """Is `path` inside the folder `root` (normalised, case-insensitive on Windows)?"""
+    if not root:
+        return False
+    p, r = path_key(path), path_key(root)
+    return p.startswith(r.rstrip("\\/") + os.sep)
 
 
 def unique_target(target: str, src: str, taken: set[str], cancel=None) -> tuple[str, bool]:
@@ -509,7 +596,8 @@ def link_folders(scan_res: ScanResult, items: list[Item]) -> list[str]:
 
 def run(scan_res: ScanResult, mode: str = "link", dest_root: str | Path = "", layout: str = DEFAULT_LAYOUT,
         duplicates: str = "skip", fix_garbled: bool = True, on_rows: Callable[[list[LibRow], dict], None] | None = None,
-        progress: ProgressFn | None = None, cancel: Callable[[], bool] | None = None, batch: int = 250) -> RunResult:
+        progress: ProgressFn | None = None, cancel: Callable[[], bool] | None = None, batch: int = 250,
+        remix_dir: str | None = None, known_albums: Counter | None = None) -> RunResult:
     t0 = time.perf_counter()
     cancel = cancel or (lambda: False)
     progress = progress or (lambda *_a: None)
@@ -517,6 +605,8 @@ def run(scan_res: ScanResult, mode: str = "link", dest_root: str | Path = "", la
     items = chosen(scan_res, duplicates, mode)
     res.skipped = len(scan_res.items) - len(items)
     groups = _album_groups(items, fix_garbled) if mode == "copy" else {}
+    for album, g in groups.items():               # songs of the album already in the library count too
+        g["count"] += (known_albums or {}).get(album, 0)
     taken: set[str] = set()
     pending: list[LibRow] = []
     pending_fix: dict = {}
@@ -536,8 +626,10 @@ def run(scan_res: ScanResult, mode: str = "link", dest_root: str | Path = "", la
         progress("copying" if mode == "copy" else "adding", n - 1, total, it.name)
         final = it.path
         try:
-            if mode == "copy":
-                rel = relative_target(it, layout, groups, fix_garbled)
+            if mode == "copy" and _inside(it.path, dest_root):
+                res.reused += 1                      # already in the library folder: kept where it is
+            elif mode == "copy":
+                rel = relative_target(it, layout, groups, fix_garbled, remix_dir)
                 target, exists = unique_target(os.path.join(dest_root, rel), it.path, taken, cancel)
                 taken.add(path_key(target))
                 if exists:
@@ -562,7 +654,9 @@ def run(scan_res: ScanResult, mode: str = "link", dest_root: str | Path = "", la
                      duration=t.duration, file_format=t.file_format, size=size, mtime=mtime,
                      origin=it.path if mode == "copy" else None,
                      mode="copy" if mode == "copy" else ("itunes" if scan_res.itunes_xml else "link"),
-                     added_at=it.added_at or "", scanned_at=_now())
+                     added_at=it.added_at or "", scanned_at=_now(),
+                     bpm=t.bpm, musical_key=t.key or "", bpm_origin="tag" if (t.bpm or t.key) else None,
+                     label=t.label, catalog_no=t.catalog_no)
         res.added.append(row)
         pending.append(row)
         if fix_garbled and it.fixes:
@@ -605,6 +699,8 @@ def rescan(rows: list[LibRow], progress: ProgressFn | None = None,
     progress = progress or (lambda *_a: None)
     res = RescanResult()
     total = len(rows)
+    rows = skip_folders.keep(rows, lambda r: r.path)     # songs inside a skipped folder are neither read nor flagged
+    total = len(rows)
     for n, r in enumerate(rows, 1):
         if cancel():
             res.cancelled = True
@@ -629,8 +725,10 @@ def rescan(rows: list[LibRow], progress: ProgressFn | None = None,
             r2.size, r2.mtime = int(st.st_size), float(st.st_mtime)
             if not t.error:
                 for f in ("title", "artist", "album", "album_artist", "genre", "year", "track_number", "disc_number",
-                          "duration", "file_format"):
+                          "duration", "file_format", "label", "catalog_no"):
                     setattr(r2, f, getattr(t, f))
+                if r2.bpm is None and not r2.musical_key and (t.bpm or t.key):
+                    r2.bpm, r2.musical_key, r2.bpm_origin = t.bpm, t.key, "tag"
             r2.scanned_at = _now()
             res.updated.append(r2)
         res.checked += 1

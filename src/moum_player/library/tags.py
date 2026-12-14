@@ -30,6 +30,10 @@ class FileTags:
     year: int | None = None
     track_number: int | None = None
     disc_number: int | None = None
+    bpm: float | None = None     # the file's BPM tag (provisional in the player; deck's analysis wins)
+    key: str = ""                # the file's initial key tag
+    label: str = ""              # label / publisher tag
+    catalog_no: str = ""         # catalog number tag
     duration: float = 0.0
     file_format: str = ""
     size: int = 0
@@ -80,6 +84,17 @@ def _year(raw: str) -> int | None:
     return y if 1000 <= y <= 9999 else None
 
 
+def _bpm(raw) -> float | None:
+    """'128', '127.98', (128,) -> 128.0; 0 / nonsense -> None (0 = "not set" in most taggers)."""
+    if isinstance(raw, (list, tuple)):
+        raw = raw[0] if raw else ""
+    try:
+        v = float(str(raw).strip().replace(",", "."))
+    except ValueError:
+        return None
+    return round(v, 2) if 20.0 <= v <= 999.0 else None
+
+
 def _from_id3(tags, out: FileTags) -> None:
     def get(frame: str) -> str:
         frames = tags.getall(frame)
@@ -89,6 +104,9 @@ def _from_id3(tags, out: FileTags) -> None:
     out.artist = get("TPE1") or out.album_artist
     out.year = _year(get("TDRC") or get("TDRL") or get("TDOR") or get("TYER"))
     out.track_number, out.disc_number = int_prefix(get("TRCK")), int_prefix(get("TPOS"))
+    out.bpm, out.key = _bpm(get("TBPM")), get("TKEY")[:8]
+    out.label = (get("TPUB") or get("TXXX:LABEL"))[:200]
+    out.catalog_no = (get("TXXX:CATALOGNUMBER") or get("TXXX:CATALOG NUMBER") or get("TXXX:CATALOG #"))[:100]
 
 
 def _from_mp4(tags, out: FileTags) -> None:
@@ -103,6 +121,10 @@ def _from_mp4(tags, out: FileTags) -> None:
     out.artist = get("\xa9ART") or out.album_artist
     out.year = _year(get("\xa9day"))
     out.track_number, out.disc_number = num("trkn"), num("disk")
+    out.bpm = _bpm(tags.get("tmpo"))
+    out.key = get("----:com.apple.iTunes:initialkey")[:8]
+    out.label = (get("----:com.apple.iTunes:LABEL") or get("----:com.apple.iTunes:publisher"))[:200]
+    out.catalog_no = (get("----:com.apple.iTunes:CATALOGNUMBER") or get("----:com.apple.iTunes:CATALOG"))[:100]
 
 
 def _from_vorbis(tags, out: FileTags) -> None:
@@ -118,6 +140,10 @@ def _from_vorbis(tags, out: FileTags) -> None:
     out.year = _year(get("date", "year"))
     out.track_number = int_prefix(get("tracknumber", "track"))
     out.disc_number = int_prefix(get("discnumber", "disc"))
+    out.bpm = _bpm(get("bpm", "tempo"))
+    out.key = get("initialkey", "key")[:8]
+    out.label = get("label", "organization", "publisher")[:200]
+    out.catalog_no = get("catalognumber", "catalog", "catalog #")[:100]
 
 
 def _decode_chunk_text(raw: bytes) -> str:

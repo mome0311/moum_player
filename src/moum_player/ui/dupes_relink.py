@@ -1,0 +1,183 @@
+"""Edit › Find duplicates… / Find missing files… (and the same buttons in Settings › Library): open
+the clean-up panels on the main window and apply what they return. Kept out of main_window.py;
+everything goes through the window's own helpers (overrides, player.db, toasts, overlay)."""
+from __future__ import annotations
+
+import logging
+import os
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QApplication, QFileDialog
+
+from ..library import duplicates as dup
+from ..library import relink
+from ..library.player_db import PlayerDBError, path_key
+from .i18n import tr, trn
+
+logger = logging.getLogger(__name__)
+
+
+def _back_to_settings(win):
+    back_to = getattr(win, "_settings_sec", None)
+
+    def closed():
+        win.close_overlay()
+        if back_to:
+            win.open_settings(back_to)
+    return back_to, closed
+
+
+# ---- duplicates -------------------------------------------------------------------------------------------------------
+def open_duplicates(win, tracks=None):
+    """The search (sizes, then hashes of same-sized files) runs on a worker thread behind a progress panel
+    with Cancel (bg_job); the panel with the groups opens when it is done. Returns the job."""
+    from .bg_job import run_in_overlay
+    from .dupes_relink_panels import DuplicatesPanel
+
+    back_to, closed = _back_to_settings(win)
+    songs = list(tracks if tracks is not None else win.cache.tracks)
+
+    def work(step, cancelled):
+        return dup.find(songs, step, cancelled=cancelled)
+
+    def done(groups, cancelled):
+        if isinstance(groups, Exception):
+            win.show_toast(tr("The duplicates could not be searched: {detail}", detail=str(groups)))
+            return
+        if not groups:
+            win.show_toast(tr("Stopped. No duplicates were found so far.") if cancelled
+                           else tr("No duplicates were found."), 5000, dot="ACC")
+            return
+        panel = DuplicatesPanel(groups, read_only_reason=win._read_only_reason())
+        panel.closed.connect(closed)
+        panel.apply_requested.connect(lambda hide, rec: (apply_duplicates(win, hide, rec), closed()))
+        win.close_overlay()                                    # the progress panel (finished)
+        win._open_overlay(panel, tr("Find duplicates"))
+        panel.action_btn.setFocus()
+        if cancelled:
+            win.show_toast(tr("Stopped. These are the duplicates found so far."), 5000, dot="ACC")
+
+    return run_in_overlay(win, tr("Find duplicates"), tr("Looking for the same songs…"), work, done, back_to)
+
+
+def apply_duplicates(win, hide: list, recycle: bool) -> bool:
+    """Hide `hide` (player override removed, Undo in the toast). With `recycle`, the player's OWN
+    songs among them (songs moum deck does not have) also go to the Recycle Bin and leave the
+    player's library; moum deck's files are never deleted."""
+    from .bg_job import refuse_if_busy
+
+    if not hide or refuse_if_busy(win):
+        return False
+    binned, failed = [], []
+    if recycle:
+        own = [t for t in hide if t.own]
+        if own:
+            from ..platform.recycle import recycle as to_bin
+
+            done, failed = to_bin([t.path for t in own])
+            done_keys = {path_key(p) for p in done}
+            binned = [t for t in own if path_key(t.path) in done_keys]
+    if binned:
+        try:
+            win.pdb.remove_library({path_key(t.path) for t in binned})
+        except PlayerDBError as exc:
+            win.show_toast(tr("The changes could not be saved: {detail}", detail=str(exc)))
+            return False
+        win._own_changed()
+    rest = [t for t in hide if t not in binned]
+    if rest and not win._set_removed(rest, True):
+        return False
+    win._refresh_sidebar()
+    win.refresh()
+    win._refresh_queue()
+    n = len(hide)
+    if binned:
+        text = trn("Hid {n} duplicate. {b} file went to the Recycle Bin (restore it from there).",
+                   "Hid {n} duplicates. {b} files went to the Recycle Bin (restore them from there).", n, b=len(binned))
+    else:
+        text = trn("Hid {n} duplicate from the library. The file and moum deck are not changed.",
+                   "Hid {n} duplicates from the library. The files and moum deck are not changed.", n)
+    if failed:
+        text += " " + tr("{n} file(s) could not be moved to the Recycle Bin.", n=len(failed))
+    actions = [("Undo", lambda ts=list(rest): win.undo_remove(ts), True)] if rest else []
+    win.show_toast(text, 9000, actions=actions, dot="WARN" if failed else "ACC", kind="removed")
+    return True
+
+
+# ---- missing files ----------------------------------------------------------------------------------------------------
+def open_relink(win):
+    from .bg_job import refuse_if_busy
+    from .dupes_relink_panels import RelinkPanel
+
+    if refuse_if_busy(win):
+        return None
+    back_to, closed = _back_to_settings(win)
+    win.close_overlay()
+    if win.overlay is not None:
+        return None
+    missing = relink.missing_rows(list(win._own_rows))
+    if not missing:
+        win.show_toast(tr("No missing files: every song added to moum player is where it should be."), 5000, dot="ACC")
+        if back_to:
+            win.open_settings(back_to)
+        return None
+    # a first guess without asking: the library folder and the folders added to moum player
+    props = [relink.Proposal(r) for r in missing]
+    panel = RelinkPanel(props, read_only_reason=win._read_only_reason())
+    taken = {r.key for r in win._own_rows}
+    roots = [win.import_dest()] + [p for p, _k in win.pdb.folders()]
+    for root in dict.fromkeys(x for x in roots if x and os.path.isdir(x)):
+        panel.set_proposals(relink.propose(missing, root, taken))
+
+    def search():
+        start = win.settings.get("last_import_dir") or win.import_dest()
+        d = QFileDialog.getExistingDirectory(win, tr("Search folder"), start)
+        if not d:
+            return
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            todo = [r.prop.row for r in panel.rows if not r.prop.new_path]
+            panel.set_proposals(relink.propose(todo, d, taken))
+        finally:
+            QApplication.restoreOverrideCursor()
+        win.show_toast(trn("Found {n} of the missing files.", "Found {n} of the missing files.", panel.found()),
+                       4000, dot="ACC")
+
+    def locate(row):
+        old = row.prop.row.path
+        start = os.path.dirname(old) if os.path.isdir(os.path.dirname(old)) else (win.import_dest() or "")
+        ext = os.path.splitext(old)[1]
+        f, _ = QFileDialog.getOpenFileName(win, tr("Locate"), start,
+                                           f"{os.path.basename(old)} (*{ext});;Audio (*.flac *.mp3 *.m4a *.wav *.aiff *.aif *.ogg)")
+        if f:
+            if path_key(f) in taken:
+                win.show_toast(tr("That file is already another song of the library."))
+                return
+            row.set_new(f, "manual")
+            panel._sync()
+
+    panel.closed.connect(closed)
+    panel.search_requested.connect(search)
+    panel.locate_requested.connect(locate)
+    panel.apply_requested.connect(lambda moves: (apply_relink(win, moves), closed()))
+    win._open_overlay(panel, tr("Find missing files"))
+    (panel.action_btn if panel.found() else panel.search_btn).setFocus()
+    return panel
+
+
+def apply_relink(win, moves: list[tuple[str, str]]) -> bool:
+    if not moves:
+        return False
+    try:
+        n = win.pdb.relocate(moves)
+    except PlayerDBError as exc:
+        win.show_toast(tr("The changes could not be saved: {detail}", detail=str(exc)))
+        return False
+    win._ov = win.pdb.load_overrides()             # overrides moved with their songs
+    win._own_changed()
+    win._refresh_sidebar()
+    win.refresh()
+    win.deck_relink.announce_move(moves, trn("Relinked {n} song. Its edits, added date and play count are kept.",
+                                             "Relinked {n} songs. Their edits, added dates and play counts are kept.",
+                                             n), 6000, (), "ACC", "")
+    return True

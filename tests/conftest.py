@@ -61,6 +61,7 @@ def _english_ui():
     i18n.clear_missing()
     yield
     i18n.set_language("en")
+    i18n.apply_qt_translator()                  # takes Qt's Japanese translator off again
 
 
 @pytest.fixture(autouse=True)
@@ -96,3 +97,35 @@ def qapp_cjk(qapp):
 def deck_db_path(tmp_path):
     from moum_player import paths
     return paths.default_deck_db_path()
+
+
+class FakeAutostartBackend:
+    """An in-memory stand-in for the Run key / LaunchAgent: no test ever touches the real registry."""
+
+    def __init__(self):
+        self.value = None
+        self.off = False
+
+    def read(self):
+        return self.value
+
+    def write(self, args):
+        import subprocess
+
+        self.value = subprocess.list2cmdline(args)
+        self.off = False
+
+    def remove(self):
+        self.value = None
+
+    def switched_off(self):
+        return self.off
+
+
+@pytest.fixture(autouse=True)
+def _no_real_autostart(monkeypatch):
+    from moum_player.platform import autostart
+
+    fake = FakeAutostartBackend()
+    monkeypatch.setattr(autostart, "default_backend", lambda: fake)
+    return fake

@@ -30,18 +30,25 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
+import re
 import sqlite3
 import time
+import uuid
 from dataclasses import dataclass, fields
 from pathlib import Path
 
+from . import purchase_sources as psrc
+from . import source_icons
+from .purchase_sources import BUILTIN_SOURCES
+
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 2
-SOURCES = ("bandcamp", "beatport", "itunes", "cd", "other")
-SOURCE_NAMES = {"bandcamp": "Bandcamp", "beatport": "Beatport", "itunes": "iTunes Store", "cd": "CD", "other": "Other"}
+SCHEMA_VERSION = 9
+# the built-in purchase sources (the table `sources` holds these plus the user's own, see purchase_sources.py)
+SOURCES = tuple(k for k, _n in BUILTIN_SOURCES)
+SOURCE_NAMES = dict(BUILTIN_SOURCES)
 TEXT_FIELDS = ("title", "artist", "album_artist", "album", "genre")
-INT_FIELDS = ("track_no", "year")
+INT_FIELDS = ("track_no", "year", "disc_number", "disc_total")
 TAG_FIELDS = TEXT_FIELDS + INT_FIELDS
 
 _MIGRATIONS: dict[int, str] = {
@@ -124,19 +131,130 @@ CREATE TABLE IF NOT EXISTS deck_pending (
     created_at  TEXT NOT NULL
 );
 """,
+    # provisional BPM / key of the player's own songs (file tag, own analysis);
+    # moum deck's analysed values win where deck has them (the UI decides, see main_window._merged_tracks)
+    3: """
+ALTER TABLE library ADD COLUMN bpm REAL;
+ALTER TABLE library ADD COLUMN musical_key TEXT NOT NULL DEFAULT '';
+ALTER TABLE library ADD COLUMN bpm_origin TEXT
+""",
+    # the date a song was added, set by the player (e.g. carried over from an earlier library tool);
+    # wins over moum deck's added_at like the other overrides
+    4: """
+ALTER TABLE tracks ADD COLUMN added_at TEXT
+""",
+    # purchase details (date, price + currency) and label / catalog number per song (player only);
+    # the player's own songs also keep the file's label / catalog number tags (`library`)
+    5: """
+ALTER TABLE tracks ADD COLUMN purchase_date TEXT;
+ALTER TABLE tracks ADD COLUMN price REAL;
+ALTER TABLE tracks ADD COLUMN currency TEXT;
+ALTER TABLE tracks ADD COLUMN label TEXT;
+ALTER TABLE tracks ADD COLUMN catalog_no TEXT;
+ALTER TABLE library ADD COLUMN label TEXT NOT NULL DEFAULT '';
+ALTER TABLE library ADD COLUMN catalog_no TEXT NOT NULL DEFAULT ''
+""",
+    # files the player moved (Find missing files, Organise): the old place -> the new one, until the next
+    # "moum deck on this PC" update re-points moum deck's row (library/deck_sync.py, DECK_ANSWER_02 section 4)
+    6: """
+CREATE TABLE IF NOT EXISTS moves (
+    old_key   TEXT PRIMARY KEY,
+    old_path  TEXT NOT NULL,
+    new_key   TEXT NOT NULL,
+    new_path  TEXT NOT NULL,
+    moved_at  TEXT NOT NULL
+)
+""",
+    # user-defined purchase sources: `sources` (key, name, order, built-in?, hidden?) seeded with the five
+    # built-ins; tracks.source keeps the KEY, so the fixed CHECK list is dropped (tracks is rebuilt)
+    7: """
+CREATE TABLE IF NOT EXISTS sources (
+    key       TEXT PRIMARY KEY,
+    name      TEXT NOT NULL,
+    position  INTEGER NOT NULL,
+    builtin   INTEGER NOT NULL DEFAULT 0,
+    hidden    INTEGER NOT NULL DEFAULT 0
+);
+INSERT OR IGNORE INTO sources (key, name, position, builtin, hidden) VALUES ('bandcamp', 'Bandcamp', 0, 1, 0);
+INSERT OR IGNORE INTO sources (key, name, position, builtin, hidden) VALUES ('beatport', 'Beatport', 1, 1, 0);
+INSERT OR IGNORE INTO sources (key, name, position, builtin, hidden) VALUES ('itunes', 'iTunes Store', 2, 1, 0);
+INSERT OR IGNORE INTO sources (key, name, position, builtin, hidden) VALUES ('cd', 'CD', 3, 1, 0);
+INSERT OR IGNORE INTO sources (key, name, position, builtin, hidden) VALUES ('other', 'Other', 4, 1, 0);
+DROP TABLE IF EXISTS tracks_v7;
+CREATE TABLE tracks_v7 (
+    path_key      TEXT PRIMARY KEY,
+    path          TEXT NOT NULL,
+    source        TEXT,
+    title         TEXT,
+    artist        TEXT,
+    album_artist  TEXT,
+    album         TEXT,
+    genre         TEXT,
+    track_no      INTEGER,
+    year          INTEGER,
+    artwork_id    INTEGER REFERENCES artwork(id) ON DELETE SET NULL,
+    removed       INTEGER NOT NULL DEFAULT 0,
+    updated_at    TEXT NOT NULL,
+    added_at      TEXT,
+    purchase_date TEXT,
+    price         REAL,
+    currency      TEXT,
+    label         TEXT,
+    catalog_no    TEXT
+);
+INSERT INTO tracks_v7 (path_key, path, source, title, artist, album_artist, album, genre, track_no, year,
+    artwork_id, removed, updated_at, added_at, purchase_date, price, currency, label, catalog_no)
+  SELECT path_key, path, source, title, artist, album_artist, album, genre, track_no, year,
+    CASE WHEN artwork_id IN (SELECT id FROM artwork) THEN artwork_id END, removed, updated_at, added_at,
+    purchase_date, price, currency, label, catalog_no FROM tracks;
+DROP TABLE tracks;
+ALTER TABLE tracks_v7 RENAME TO tracks;
+CREATE INDEX IF NOT EXISTS idx_tracks_source ON tracks(source) WHERE source IS NOT NULL
+""",
+    # a purchase source's icon: NULL = the default, a built-in icon name, or "file:<name>" (an image the user
+    # picked, copied into <app data>/source_icons/)
+    8: """
+ALTER TABLE sources ADD COLUMN icon TEXT
+""",
+    # the disc number and the number of discs of a song (player only; the disc number shows in the album's disc
+    # sections and sorts the album, the total is kept for the tags / the "n discs" line)
+    9: """
+ALTER TABLE tracks ADD COLUMN disc_number INTEGER;
+ALTER TABLE tracks ADD COLUMN disc_total INTEGER
+""",
 }
+CURRENCIES = ("JPY", "USD", "EUR", "GBP")
+PURCHASE_FIELDS = ("purchase_date", "price", "currency", "label", "catalog_no")
 
 
 class PlayerDBError(Exception):
-    """A write that could not be done (read-only / unavailable database, disk error)."""
+    """A write that could not be done (read-only / unavailable database, disk error). `code` (+ `kw`) names the
+    expected source errors so the UI can say them in its own language (purchase_sources.error_text)."""
+
+    def __init__(self, msg: str = "", code: str = "", **kw):
+        super().__init__(msg)
+        self.code, self.kw = code, kw
+
+
+_PATH_KEYS: dict[str, str] = {}      # absolute path -> key (a library is keyed again on every reload)
+_PATH_KEYS_MAX = 400_000
 
 
 def path_key(path: str) -> str:
-    """normcase(normpath(absolute path)) - deck's sources._norm rule."""
-    p = str(path)
+    """normcase(normpath(absolute path)) - deck's sources._norm rule. Absolute paths are remembered
+    (the same 50,000 paths are keyed at start-up, on every deck reload, by the overrides ...);
+    relative ones depend on the working folder, so they are not."""
+    p = path if type(path) is str else str(path)
+    k = _PATH_KEYS.get(p)
+    if k is not None:
+        return k
     if not os.path.isabs(p):
-        p = os.path.abspath(p)
-    return os.path.normcase(os.path.normpath(p))
+        return os.path.normcase(os.path.normpath(os.path.abspath(p)))
+    k = os.path.normcase(os.path.normpath(p))
+    if len(_PATH_KEYS) >= _PATH_KEYS_MAX:
+        _PATH_KEYS.clear()
+    _PATH_KEYS[p] = k
+    return k
 
 
 def _now() -> str:
@@ -155,12 +273,20 @@ class Override:
     genre: str | None = None
     track_no: int | None = None
     year: int | None = None
+    disc_number: int | None = None      # 0 = emptied on purpose
+    disc_total: int | None = None
     artwork_id: int | None = None
     removed: bool = False
+    added_at: str | None = None
+    purchase_date: str | None = None    # ISO date (YYYY-MM-DD)
+    price: float | None = None
+    currency: str | None = None         # CURRENCIES; None = JPY
+    label: str | None = None            # None = the file's tag (own songs) / nothing
+    catalog_no: str | None = None
 
     def is_empty(self) -> bool:
-        return (not self.removed and self.source is None and self.artwork_id is None
-                and all(getattr(self, f) is None for f in TAG_FIELDS))
+        return (not self.removed and self.source is None and self.artwork_id is None and not self.added_at
+                and all(getattr(self, f) is None for f in TAG_FIELDS + PURCHASE_FIELDS))
 
     def copy(self) -> "Override":
         return Override(**{f.name: getattr(self, f.name) for f in fields(self)})
@@ -187,6 +313,11 @@ class LibRow:
     missing: bool = False            # the last Rescan did not find the file
     added_at: str = ""
     scanned_at: str | None = None
+    bpm: float | None = None         # provisional (moum deck's analysed value wins where it has one)
+    musical_key: str = ""
+    bpm_origin: str | None = None    # tag | analysis
+    label: str = ""                  # the file's label / publisher tag
+    catalog_no: str = ""             # the file's catalog number tag
     id: int | None = None
 
     @property
@@ -195,7 +326,14 @@ class LibRow:
 
 
 _LIB_COLS = ("path", "title", "artist", "album", "album_artist", "genre", "year", "track_number", "disc_number",
-             "duration", "file_format", "size", "mtime", "origin", "mode", "missing", "added_at", "scanned_at")
+             "duration", "file_format", "size", "mtime", "origin", "mode", "missing", "added_at", "scanned_at",
+             "bpm", "musical_key", "bpm_origin", "label", "catalog_no")
+# a Rescan / re-import keeps the BPM / key the song already has (from a tag or the analysis)
+_KEEP = {"added_at": None,
+         "bpm": "COALESCE(library.bpm, excluded.bpm)",
+         "musical_key": "CASE WHEN library.musical_key <> '' THEN library.musical_key ELSE excluded.musical_key END",
+         "bpm_origin": "CASE WHEN library.bpm IS NOT NULL OR library.musical_key <> '' THEN library.bpm_origin "
+                       "ELSE excluded.bpm_origin END"}
 
 
 class PlayerDB:
@@ -206,6 +344,7 @@ class PlayerDB:
             path = paths.app_data_dir() / "player.db"
         self.path = Path(path)
         self.art_dir = self.path.parent / "artwork"
+        self.icon_dir = self.path.parent / "source_icons"
         self.read_only = False              # written by a newer moum player
         self.unavailable = ""               # could not be opened (in use / no disk): in-memory session
         self.recovered_from: Path | None = None
@@ -242,6 +381,7 @@ class PlayerDB:
             self.read_only = True
             c.execute("PRAGMA query_only=ON")
             logger.info("player.db is version %s (this app: %s): read-only", ver, SCHEMA_VERSION)
+            self._load_sources()
             return
         res = c.execute("PRAGMA quick_check").fetchone()
         if not res or res[0] != "ok":
@@ -252,10 +392,11 @@ class PlayerDB:
         c.execute("PRAGMA synchronous=NORMAL")
         c.execute("PRAGMA foreign_keys=ON")
         for v in range(ver + 1, SCHEMA_VERSION + 1):
+            c.execute("PRAGMA foreign_keys=OFF")          # a table rebuild (7) must not trip over old dangling ids
             c.execute("BEGIN IMMEDIATE")
             try:
                 for stmt in _MIGRATIONS[v].split(";"):
-                    if stmt.strip():
+                    if stmt.strip() and not self._already(c, v, stmt):                       # re-run safe
                         c.execute(stmt)
                 c.execute(f"PRAGMA user_version={v}")
                 c.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_' || ?, ?)", (str(v), _now()))
@@ -263,7 +404,22 @@ class PlayerDB:
             except Exception:
                 c.execute("ROLLBACK")
                 raise
+            finally:
+                c.execute("PRAGMA foreign_keys=ON")
         self._set_meta()
+        self._load_sources()
+
+    @classmethod
+    def _already(cls, c, v: int, stmt: str) -> bool:
+        """A column-adding step (8, 9) whose column is already there (a half-migrated or hand-edited file)."""
+        if v not in (8, 9):
+            return False
+        m = re.match(r"\s*ALTER TABLE (\w+) ADD COLUMN (\w+)", stmt)
+        return bool(m) and cls._has_column(c, m[1], m[2])
+
+    @staticmethod
+    def _has_column(c, table: str, column: str) -> bool:
+        return any(r[1] == column for r in c.execute(f"PRAGMA table_info({table})"))
 
     def _set_meta(self) -> None:
         try:
@@ -310,6 +466,7 @@ class PlayerDB:
             for stmt in _MIGRATIONS[v].split(";"):
                 if stmt.strip():
                     self.conn.execute(stmt)
+        self._load_sources()
 
     def _close_conn(self) -> None:
         if self.conn is not None:
@@ -347,17 +504,24 @@ class PlayerDB:
             d = dict(zip(want, row))
             key = d.pop("path_key")
             src = d.get("source")
-            if src not in SOURCES:
-                d["source"] = None
+            if src is not None and not psrc.is_known(src):
+                d["source"] = psrc.FALLBACK_KEY           # a key this version does not know: shown as "Other"
             for k in INT_FIELDS + ("artwork_id",):
                 if d.get(k) is not None and not isinstance(d[k], int):
                     try:
                         d[k] = int(d[k])
                     except (TypeError, ValueError):
                         d[k] = None
-            for k in TEXT_FIELDS:
+            for k in TEXT_FIELDS + ("added_at", "purchase_date", "currency", "label", "catalog_no"):
                 if d.get(k) is not None and not isinstance(d[k], str):
                     d[k] = str(d[k])
+            if d.get("price") is not None:
+                try:
+                    d["price"] = float(d["price"])
+                except (TypeError, ValueError):
+                    d["price"] = None
+            if d.get("currency") is not None and d["currency"] not in CURRENCIES:
+                d["currency"] = None
             d["removed"] = bool(d.get("removed") or 0)
             out[key] = Override(**d)
         return out
@@ -371,20 +535,26 @@ class PlayerDB:
             c.execute("BEGIN IMMEDIATE")
             for o in rows:
                 key = path_key(o.path)
-                if o.source is not None and o.source not in SOURCES:
-                    raise PlayerDBError(f"unknown source {o.source!r}")
+                if o.source is not None and not psrc.is_known(o.source):
+                    raise PlayerDBError(f"unknown source {o.source!r}", "unknown")
                 if o.is_empty():
                     c.execute("DELETE FROM tracks WHERE path_key=?", (key,))
                     continue
                 c.execute(
                     "INSERT INTO tracks (path_key, path, source, title, artist, album_artist, album, genre, track_no, "
-                    "year, artwork_id, removed, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) "
+                    "year, artwork_id, removed, added_at, purchase_date, price, currency, label, catalog_no, "
+                    "disc_number, disc_total, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
                     "ON CONFLICT(path_key) DO UPDATE SET path=excluded.path, source=excluded.source, "
                     "title=excluded.title, artist=excluded.artist, album_artist=excluded.album_artist, "
                     "album=excluded.album, genre=excluded.genre, track_no=excluded.track_no, year=excluded.year, "
-                    "artwork_id=excluded.artwork_id, removed=excluded.removed, updated_at=excluded.updated_at",
+                    "artwork_id=excluded.artwork_id, removed=excluded.removed, added_at=excluded.added_at, "
+                    "purchase_date=excluded.purchase_date, price=excluded.price, currency=excluded.currency, "
+                    "label=excluded.label, catalog_no=excluded.catalog_no, disc_number=excluded.disc_number, "
+                    "disc_total=excluded.disc_total, updated_at=excluded.updated_at",
                     (key, str(o.path), o.source, o.title, o.artist, o.album_artist, o.album, o.genre, o.track_no,
-                     o.year, o.artwork_id, 1 if o.removed else 0, now))
+                     o.year, o.artwork_id, 1 if o.removed else 0, o.added_at or None, o.purchase_date or None,
+                     o.price, o.currency if o.currency in CURRENCIES else None, o.label, o.catalog_no,
+                     o.disc_number, o.disc_total, now))
             c.execute("COMMIT")
         except Exception as exc:
             try:
@@ -394,6 +564,207 @@ class PlayerDB:
             if isinstance(exc, PlayerDBError):
                 raise
             raise PlayerDBError(str(exc)) from exc
+
+    # ---- purchase sources -----------------------------------------------------------------------------------
+    def _load_sources(self) -> list[psrc.Source]:
+        """Read the `sources` table into the shared registry (purchase_sources) and return it."""
+        rows: list[psrc.Source] = []
+        if self.conn is not None and self._has("sources"):
+            try:
+                for k, n, pos, b, h, ic in self.conn.execute(
+                        "SELECT key, name, position, builtin, hidden, icon FROM sources ORDER BY position, key"):
+                    ic = str(ic or "")
+                    rows.append(psrc.Source(str(k), str(n), int(pos or 0), bool(b), bool(h),
+                                            ic if psrc.valid_icon_value(ic) else ""))
+            except sqlite3.Error:
+                rows = []
+        psrc.set_sources(rows)
+        psrc.set_icon_dir(self.icon_dir)
+        return psrc.all_sources()
+
+    def list_sources(self) -> list[psrc.Source]:
+        return self._load_sources()
+
+    @staticmethod
+    def _clean_source_name(name: str) -> str:
+        n = " ".join(str(name or "").split())
+        if not n:
+            raise PlayerDBError("the source needs a name", "empty")
+        if len(n) > psrc.MAX_NAME:
+            raise PlayerDBError(f"the name is longer than {psrc.MAX_NAME} characters", "too_long", n=psrc.MAX_NAME)
+        return n
+
+    def _source_txn(self, fn):
+        """Run fn(conn) in one transaction, then refresh the registry; PlayerDBError / sqlite errors roll back."""
+        self._check_writable()
+        c = self.conn
+        try:
+            c.execute("BEGIN IMMEDIATE")
+            res = fn(c)
+            c.execute("COMMIT")
+        except Exception as exc:
+            try:
+                c.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+            if isinstance(exc, PlayerDBError):
+                raise
+            raise PlayerDBError(str(exc)) from exc
+        self._load_sources()
+        return res
+
+    def _name_taken(self, c, name: str, except_key: str = "") -> bool:
+        low = name.casefold()
+        for k, n, b in c.execute("SELECT key, name, builtin FROM sources"):
+            if k != except_key and low in psrc.name_variants(str(k), str(n), bool(b)):
+                return True
+        return False
+
+    def add_source(self, name: str) -> str:
+        """A new purchase source (last in the list); returns its stable key. A name already in use is refused."""
+        name = self._clean_source_name(name)
+
+        def run(c):
+            if self._name_taken(c, name):
+                raise PlayerDBError(f"there is already a source named {name!r}", "duplicate", name=name)
+            key = "u_" + uuid.uuid4().hex[:10]
+            pos = int(c.execute("SELECT COALESCE(MAX(position), -1) + 1 FROM sources").fetchone()[0])
+            c.execute("INSERT INTO sources (key, name, position, builtin, hidden) VALUES (?,?,?,0,0)", (key, name, pos))
+            return key
+        return self._source_txn(run)
+
+    def rename_source(self, key: str, name: str) -> None:
+        """Rename a custom source (built-in names are translated, so they stay). Song rows are not touched."""
+        name = self._clean_source_name(name)
+
+        def run(c):
+            row = c.execute("SELECT builtin FROM sources WHERE key=?", (key,)).fetchone()
+            if row is None:
+                raise PlayerDBError("unknown source", "unknown")
+            if row[0]:
+                raise PlayerDBError("a built-in source cannot be renamed", "builtin")
+            if self._name_taken(c, name, key):
+                raise PlayerDBError(f"there is already a source named {name!r}", "duplicate", name=name)
+            c.execute("UPDATE sources SET name=? WHERE key=?", (name, key))
+        self._source_txn(run)
+
+    def move_source(self, key: str, delta: int) -> None:
+        """Move a source up (-1) or down (+1) in the list (every source, hidden ones too)."""
+        def run(c):
+            keys = [r[0] for r in c.execute("SELECT key FROM sources ORDER BY position, key")]
+            if key not in keys:
+                raise PlayerDBError("unknown source", "unknown")
+            i = keys.index(key)
+            j = max(0, min(len(keys) - 1, i + (1 if delta > 0 else -1)))
+            keys.insert(j, keys.pop(i))
+            c.executemany("UPDATE sources SET position=? WHERE key=?", [(n, k) for n, k in enumerate(keys)])
+        self._source_txn(run)
+
+    def reorder_sources(self, keys: list[str]) -> None:
+        """Set the whole order (keys not listed keep their relative order after the listed ones)."""
+        def run(c):
+            have = [r[0] for r in c.execute("SELECT key FROM sources ORDER BY position, key")]
+            order = [k for k in keys if k in have]
+            order += [k for k in have if k not in order]
+            c.executemany("UPDATE sources SET position=? WHERE key=?", [(n, k) for n, k in enumerate(order)])
+        self._source_txn(run)
+
+    def set_source_hidden(self, key: str, hidden: bool) -> None:
+        """Hide a source from the sidebar and the Source chips (its songs keep it)."""
+        def run(c):
+            if c.execute("UPDATE sources SET hidden=? WHERE key=?", (1 if hidden else 0, key)).rowcount == 0:
+                raise PlayerDBError("unknown source", "unknown")
+        self._source_txn(run)
+
+    def set_source_icon(self, key: str, icon: str | None) -> None:
+        """Choose the icon of a source: a built-in icon name, a stored image ("file:<name>", see
+        set_source_icon_image) or None / "" for the default. A replaced image's copied file is deleted."""
+        icon = icon or ""
+        if not psrc.valid_icon_value(icon):
+            raise PlayerDBError("unknown icon", "icon_bad")
+        if icon.startswith(psrc.FILE_PREFIX) and not (self.icon_dir / icon[len(psrc.FILE_PREFIX):]).is_file():
+            raise PlayerDBError("the image is not stored", "icon_bad")
+        old: list[str] = []
+
+        def run(c):
+            row = c.execute("SELECT icon FROM sources WHERE key=?", (key,)).fetchone()
+            if row is None:
+                raise PlayerDBError("unknown source", "unknown")
+            old.append(row[0] or "")
+            c.execute("UPDATE sources SET icon=? WHERE key=?", (icon or None, key))
+        self._source_txn(run)
+        if old and old[0] != icon:
+            self._drop_icon_file(old[0])
+
+    def set_source_icon_image(self, key: str, path) -> str:
+        """Use the image file `path` (PNG / JPEG / SVG / ICO, up to 2 MB) as the source's icon: it is copied into
+        the player's own folder. Returns the icon value. PlayerDBError (icon_type / icon_big / icon_bad)."""
+        self._check_writable()
+        if self.unavailable:                         # a memory-only session: a copied file would be left behind
+            raise PlayerDBError("player.db is not available")
+        if self.conn.execute("SELECT 1 FROM sources WHERE key=?", (key,)).fetchone() is None:
+            raise PlayerDBError("unknown source", "unknown")
+        try:
+            data, ext = source_icons.read_icon_image(path)
+            value = source_icons.store_icon(self.icon_dir, data, ext)
+        except source_icons.IconError as exc:
+            kw = {"n": source_icons.MAX_MB} if exc.code == "icon_big" else {}
+            raise PlayerDBError(str(exc), exc.code, **kw) from exc
+        try:
+            self.set_source_icon(key, value)
+        except PlayerDBError:
+            if not self._icon_used(value):
+                self._drop_icon_file(value)
+            raise
+        return value
+
+    def _icon_used(self, value: str) -> bool:
+        if self.conn is None:
+            return False
+        try:
+            return self.conn.execute("SELECT 1 FROM sources WHERE icon=?", (value,)).fetchone() is not None
+        except sqlite3.Error:
+            return True          # unsure: keep the file
+
+    def _drop_icon_file(self, value: str) -> None:
+        """Delete a copied image when no source uses it any more."""
+        if value and value.startswith(psrc.FILE_PREFIX) and not self._icon_used(value):
+            source_icons.delete_icon_file(self.icon_dir, value)
+
+    def source_usage(self, key: str) -> int:
+        """How many songs have this source."""
+        if self.conn is None or not self._has("tracks"):
+            return 0
+        return int(self.conn.execute("SELECT COUNT(*) FROM tracks WHERE source=?", (key,)).fetchone()[0])
+
+    def delete_source(self, key: str, move_to: str | None = None) -> int:
+        """Delete a CUSTOM source; its songs go to `move_to` (another source key) or to no source (None) in the
+        same transaction. Returns the number of songs moved. The source's copied icon image goes with it."""
+        gone_icon: list[str] = []
+
+        def run(c):
+            row = c.execute("SELECT builtin, icon FROM sources WHERE key=?", (key,)).fetchone()
+            if row is None:
+                raise PlayerDBError("unknown source", "unknown")
+            if row[0]:
+                raise PlayerDBError("a built-in source cannot be deleted (hide it instead)", "builtin")
+            gone_icon.append(row[1] or "")
+            if move_to is not None:
+                if move_to == key or c.execute("SELECT 1 FROM sources WHERE key=?", (move_to,)).fetchone() is None:
+                    raise PlayerDBError("unknown target source", "unknown")
+            n = c.execute("UPDATE tracks SET source=?, updated_at=? WHERE source=?", (move_to, _now(), key)).rowcount
+            c.execute("DELETE FROM sources WHERE key=?", (key,))
+            # a row that only held the deleted source is now empty: drop it like save_overrides does
+            c.execute("DELETE FROM tracks WHERE source IS NULL AND removed=0 AND artwork_id IS NULL "
+                      "AND COALESCE(added_at,'')='' AND title IS NULL AND artist IS NULL AND album_artist IS NULL "
+                      "AND album IS NULL AND genre IS NULL AND track_no IS NULL AND year IS NULL "
+                      "AND purchase_date IS NULL AND price IS NULL AND currency IS NULL AND label IS NULL "
+                      "AND catalog_no IS NULL AND disc_number IS NULL AND disc_total IS NULL")
+            return n
+        n = self._source_txn(run)
+        for v in gone_icon:
+            self._drop_icon_file(v)
+        return n
 
     # ---- replacement covers ------------------------------------------------------------------------------
     def add_artwork(self, data: bytes, width: int | None = None, height: int | None = None) -> int:
@@ -500,8 +871,12 @@ class PlayerDB:
             d = dict(zip(want, r[1:]))
             if not isinstance(d.get("path"), str) or not d["path"]:
                 continue
-            for k in ("title", "artist", "album", "album_artist", "genre", "file_format"):
-                d[k] = d.get(k) if isinstance(d.get(k), str) else ""
+            for k in ("title", "artist", "album", "album_artist", "genre", "file_format", "musical_key", "label",
+                      "catalog_no"):
+                if k in d or k in ("title", "artist", "album", "album_artist", "genre", "file_format", "musical_key"):
+                    d[k] = d.get(k) if isinstance(d.get(k), str) else ""
+            b = d.get("bpm")
+            d["bpm"] = float(b) if isinstance(b, (int, float)) and b > 0 else None
             d["missing"] = bool(d.get("missing") or 0)
             d["duration"] = float(d.get("duration") or 0.0)
             out.append(LibRow(id=int(r[0]), **d))
@@ -523,7 +898,7 @@ class PlayerDB:
                 rid, added = c.execute(
                     f"INSERT INTO library (path_key, {', '.join(_LIB_COLS)}) VALUES ({', '.join('?' * (len(_LIB_COLS) + 1))}) "
                     "ON CONFLICT(path_key) DO UPDATE SET " +
-                    ", ".join(f"{k}=excluded.{k}" for k in _LIB_COLS if k not in ("added_at",)) +
+                    ", ".join(f"{k}={_KEEP.get(k) or 'excluded.' + k}" for k in _LIB_COLS if k != "added_at") +
                     " RETURNING id, added_at", (r.key, *vals)).fetchone()
                 r.id, r.added_at = int(rid), added
             c.execute("COMMIT")
@@ -533,6 +908,149 @@ class PlayerDB:
             except sqlite3.Error:
                 pass
             raise PlayerDBError(str(exc)) from exc
+
+    def relocate(self, moves: list[tuple[str, str]]) -> int:
+        """Songs whose file moved (Organise files, Find missing files): [(old path, new path)]. The
+        song keeps everything moum player has for it - its library row (id, added date), the edits
+        / source / cover / removed flag, the play count. ONE transaction; returns songs moved."""
+        self._check_writable()
+        c = self.conn
+        n = 0
+        try:
+            c.execute("BEGIN IMMEDIATE")
+            for old, new in moves:
+                ok, nk = path_key(old), path_key(new)
+                if ok == nk:
+                    if old != new:
+                        for table in ("library", "tracks"):
+                            if self._has(table):
+                                c.execute(f"UPDATE {table} SET path=? WHERE path_key=?", (str(new), ok))
+                    continue
+                for table, has_path in (("library", True), ("tracks", True), ("play_state", False)):
+                    if not self._has(table):
+                        continue
+                    if c.execute(f"SELECT 1 FROM {table} WHERE path_key=?", (nk,)).fetchone() is not None:
+                        if table == "library":
+                            raise PlayerDBError(f"another song is already at {new}")
+                        c.execute(f"DELETE FROM {table} WHERE path_key=?", (nk,))   # a stale row of the target
+                    if has_path:
+                        cur = c.execute(f"UPDATE {table} SET path_key=?, path=? WHERE path_key=?", (nk, str(new), ok))
+                    else:
+                        cur = c.execute(f"UPDATE {table} SET path_key=? WHERE path_key=?", (nk, ok))
+                    if table == "library":
+                        n += cur.rowcount
+                if self._has("library"):
+                    c.execute("UPDATE library SET missing=0 WHERE path_key=?", (nk,))
+                self._record_move(old, new, ok, nk)
+            c.execute("COMMIT")
+        except Exception as exc:
+            try:
+                c.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+            if isinstance(exc, PlayerDBError):
+                raise
+            raise PlayerDBError(str(exc)) from exc
+        return n
+
+    def _record_move(self, old: str, new: str, ok: str, nk: str) -> None:
+        """(inside relocate's transaction) remember old -> new for moum deck's row; a chain A -> B -> C is kept as
+        A -> C, a move back to the start drops the record."""
+        if not self._has("moves"):
+            return
+        c = self.conn
+        cur = c.execute("UPDATE moves SET new_key=?, new_path=?, moved_at=? WHERE new_key=?", (nk, str(new), _now(), ok))
+        c.execute("DELETE FROM moves WHERE old_key=new_key")
+        if cur.rowcount == 0:
+            c.execute("INSERT OR REPLACE INTO moves (old_key, old_path, new_key, new_path, moved_at) VALUES (?,?,?,?,?)",
+                      (ok, str(old), nk, str(new), _now()))
+
+    def pending_moves(self) -> list[tuple[str, str]]:
+        """[(old path, new path)] of songs moved by the player and not yet re-pointed in moum deck's library."""
+        if not self._has("moves"):
+            return []
+        return [(str(a), str(b)) for a, b in self.conn.execute("SELECT old_path, new_path FROM moves ORDER BY moved_at")]
+
+    def settle_moves(self, done: list[tuple[str, str]]) -> None:
+        """moum deck's row was re-pointed old -> new (done: [(old, new)]). The record goes - unless the song moved again
+        while that was written: then the record starts at `new` (deck's row is there now); if the move was undone
+        meanwhile (record gone), deck's row is at `new` and the file back at `old`: record new -> old. ONE transaction."""
+        self._check_writable()
+        if not done or not self._has("moves"):
+            return
+        c = self.conn
+        try:
+            c.execute("BEGIN IMMEDIATE")
+            for old, new in done:
+                ok, nk = path_key(old), path_key(new)
+                row = c.execute("SELECT new_key FROM moves WHERE old_key=?", (ok,)).fetchone()
+                if row is None:
+                    c.execute("INSERT OR REPLACE INTO moves (old_key, old_path, new_key, new_path, moved_at) "
+                              "VALUES (?,?,?,?,?)", (nk, str(new), ok, str(old), _now()))
+                elif row[0] == nk:
+                    c.execute("DELETE FROM moves WHERE old_key=?", (ok,))
+                else:
+                    c.execute("DELETE FROM moves WHERE old_key=?", (nk,))      # a stale record that starts at deck's row
+                    c.execute("UPDATE moves SET old_key=?, old_path=? WHERE old_key=?", (nk, str(new), ok))
+            c.execute("COMMIT")
+        except sqlite3.Error as exc:
+            try:
+                c.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+            raise PlayerDBError(str(exc)) from exc
+
+    def forget_moves(self, old_paths) -> None:
+        """Drop the records of these old paths (deck's row was re-pointed, or deck has none)."""
+        self._check_writable()
+        keys = [path_key(p) for p in old_paths]
+        if not keys or not self._has("moves"):
+            return
+        try:
+            self.conn.execute("BEGIN IMMEDIATE")
+            self.conn.executemany("DELETE FROM moves WHERE old_key=?", [(k,) for k in keys])
+            self.conn.execute("COMMIT")
+        except sqlite3.Error as exc:
+            try:
+                self.conn.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+            raise PlayerDBError(str(exc)) from exc
+
+    def play_counts(self) -> dict[str, tuple[int, str | None]]:
+        """path key -> (play count, last played) for every song played at least once."""
+        if not self._has("play_state"):
+            return {}
+        return {str(k): (int(n or 0), lp) for k, n, lp in
+                self.conn.execute("SELECT path_key, play_count, last_played_at FROM play_state WHERE play_count > 0")}
+
+    def set_library_values(self, values: dict[str, dict]) -> int:
+        """Overwrite some columns of the player's own songs: {path key: {column: value}} - bpm,
+        musical_key, bpm_origin (BPM analysis). ONE transaction; returns
+        the number of songs changed."""
+        self._check_writable()
+        allowed = {"bpm", "musical_key", "bpm_origin", "title", "artist", "album", "album_artist", "genre", "year",
+                   "track_number", "disc_number", "label", "catalog_no",       # the last ones: Undo tag writes
+                   "file_format", "size", "mtime", "duration"}                   # Convert: the new file's facts
+        c = self.conn
+        n = 0
+        try:
+            c.execute("BEGIN IMMEDIATE")
+            for key, vals in values.items():
+                cols = [k for k in vals if k in allowed]
+                if not cols:
+                    continue
+                cur = c.execute(f"UPDATE library SET {', '.join(k + '=?' for k in cols)} WHERE path_key=?",
+                                (*[vals[k] for k in cols], key))
+                n += cur.rowcount
+            c.execute("COMMIT")
+        except Exception as exc:
+            try:
+                c.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+            raise PlayerDBError(str(exc)) from exc
+        return n
 
     def remove_library(self, keys) -> list[LibRow]:
         """Take songs (by path key) out of the player's library; returns the rows removed (Undo).
