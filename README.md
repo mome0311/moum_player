@@ -58,7 +58,7 @@ moum deck 用の USB、この PC の moum deck、rekordbox XML、Traktor NML へ
 2. **ファイル › フォルダーを追加…**（Ctrl O）で音楽フォルダーを選ぶ（moum deck を使っている場合は、そのライブラリが自動で出ます）
 3. 曲をダブルクリックして再生
 
-対応形式は FLAC / MP3 / WAV / AIFF です。M4A（AAC / ALAC）の再生と、ALAC・AAC での取り込み・変換には ffmpeg が必要です。CD の取り込みには CD ドライブが必要です。
+対応形式は FLAC / MP3 / WAV / AIFF / OGG（Ogg Vorbis・Opus）です。M4A（AAC / ALAC）の再生と、ALAC・AAC での取り込み・変換には ffmpeg が必要です。CD の取り込みには CD ドライブが必要です。
 
 使い方の詳細は、ページ上部のリンクから開けます。
 

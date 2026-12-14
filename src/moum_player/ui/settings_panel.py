@@ -974,7 +974,7 @@ class SettingsPanel(QWidget):
                 pass
 
     def _file_types(self) -> QWidget:
-        """Settings › Library › File types: which types Add folder imports (OGG is not supported)."""
+        """Settings › Library › File types: which types Add folder imports (M4A needs ffmpeg)."""
         box = QWidget()
         lay = QHBoxLayout(box)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -984,19 +984,18 @@ class SettingsPanel(QWidget):
         self.type_chips: dict[str, _Chip] = {}
         for name in ("FLAC", "MP3", "M4A", "WAV", "AIFF", "OGG"):
             key = name.lower()
-            if key == "ogg":
-                c = _Chip(name, False)
+            on = key in on_types and (key != "m4a" or ff)
+            c = _Chip(name, on)
+            if key == "m4a" and not ff:
                 c.setEnabled(False)
-                c.setToolTip(tr("OGG files cannot be played by moum player yet."))
+                c.setToolTip(tr("Needs ffmpeg (below)."))
+            elif key == "ogg":
+                c.setToolTip(tr("Click to import OGG files (Ogg Vorbis and Opus) or not. moum deck and rekordbox "
+                                "cannot play them, so they are left out of those exports."))
+                c.clicked.connect(lambda _c=False, k=key: self._toggle_type(k))
             else:
-                on = key in on_types and (key != "m4a" or ff)
-                c = _Chip(name, on)
-                if key == "m4a" and not ff:
-                    c.setEnabled(False)
-                    c.setToolTip(tr("Needs ffmpeg (below)."))
-                else:
-                    c.setToolTip(tr("Click to import {kind} files or not.", kind=name))
-                    c.clicked.connect(lambda _c=False, k=key: self._toggle_type(k))
+                c.setToolTip(tr("Click to import {kind} files or not.", kind=name))
+                c.clicked.connect(lambda _c=False, k=key: self._toggle_type(k))
             self.controls["type:" + key] = c
             self.type_chips[key] = c
             lay.addWidget(c)

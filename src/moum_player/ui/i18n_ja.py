@@ -552,7 +552,10 @@ JA = {
         "moum player に追加したフォルダーです。外すとその曲を moum player のライブラリから外します（ファイルはそのまま）。",
     "Add a folder, or drop music files on the window. Folders of your library:":
         "フォルダーを追加するか、音楽ファイルをウィンドウにドロップしてください。ライブラリのフォルダー:",
-    "OGG files cannot be played by moum player yet.": "OGG ファイルはまだ moum player で再生できません。",
+    "Click to import OGG files (Ogg Vorbis and Opus) or not. moum deck and rekordbox cannot play them, so they are left out of those exports.":
+        "クリックで OGG ファイル（Ogg Vorbis と Opus）を取り込むかどうかを切り替えます。moum deck と rekordbox では再生できないため、それらへの書き出しには含めません。",
+    "{n} {kind} song is left out: {app} cannot play {kind} files.": "{kind} の{n}曲は、{app} で再生できないため書き出しません。",
+    "{n} {kind} songs are left out: {app} cannot play {kind} files.": "{kind} の{n}曲は、{app} で再生できないため書き出しません。",
     "Needs ffmpeg (below).": "ffmpeg が必要です（下の項目）。",
     "Click to import {kind} files or not.": "{kind} ファイルを取り込むかどうかを切り替えます。",
     "Folders, music files or an iTunes library XML.": "フォルダー、音楽ファイル、iTunes ライブラリの XML。",
