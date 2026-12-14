@@ -1174,7 +1174,7 @@ JA.update({
     ".": "。", ", ": "、", "Choose folder…": "フォルダーを選択…",
     "Verify files after copying": "コピー後にファイルを確認する", "Eject when finished": "完了したら取り出す",
     "DJ USB": "DJ 用 USB", "Backup": "バックアップ", "Another PC": "別の PC",
-    "Music files": "音楽ファイル", "FLAC, MP3, M4A, WAV": "FLAC, MP3, M4A, WAV", "Artwork": "ジャケット", "Album covers": "アルバムのジャケット",
+    "Music files": "音楽ファイル", "FLAC, MP3, M4A, WAV, AIFF, OGG": "FLAC, MP3, M4A, WAV, AIFF, OGG", "Artwork": "ジャケット", "Album covers": "アルバムのジャケット",
     "From moum deck": "moum deck から", "moum deck analysis": "moum deck の解析値", "BPM, key, cues, beat grid": "BPM、キー、キュー、ビートグリッド",
     "Library edits": "ライブラリの編集内容", "Properties and sources changed here": "ここで変えたプロパティと購入元",
     "Library database & settings": "ライブラリのデータベースと設定", "Needed to open the library on another PC": "別の PC でライブラリを開くのに必要です",

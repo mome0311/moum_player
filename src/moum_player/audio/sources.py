@@ -6,6 +6,7 @@ available; otherwise `FormatUnavailable` is raised and the UI shows "cannot play
 """
 from __future__ import annotations
 
+import functools
 import os
 import subprocess
 import sys
@@ -17,6 +18,23 @@ import soundfile as sf
 OGG_EXTENSIONS = {".ogg", ".oga", ".opus"}       # Ogg Vorbis / Ogg Opus (libsndfile 1.0.29+ reads both)
 SOUNDFILE_EXTENSIONS = {".wav", ".aiff", ".aif", ".flac", ".mp3"} | OGG_EXTENSIONS
 FFMPEG_EXTENSIONS = {".m4a", ".alac", ".aac", ".mp3"} | OGG_EXTENSIONS   # mp3 / Ogg: when libsndfile cannot
+
+
+@functools.lru_cache(maxsize=65536)
+def is_opus(path: str) -> bool:
+    """Ogg Opus by its content, not only its name: some tools save Opus as .ogg / .oga. The first Ogg page of an
+    Opus stream holds "OpusHead" (RFC 7845). Unreadable files: False."""
+    ext = os.path.splitext(path or "")[1].lower()
+    if ext == ".opus":
+        return True
+    if ext not in OGG_EXTENSIONS:
+        return False
+    try:
+        with open(path, "rb") as f:
+            head = f.read(128)
+    except OSError:
+        return False
+    return head.startswith(b"OggS") and b"OpusHead" in head
 SUPPORTED_EXTENSIONS = SOUNDFILE_EXTENSIONS | FFMPEG_EXTENSIONS
 
 

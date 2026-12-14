@@ -12,7 +12,7 @@
 - まだ書き出していないとき、前回の書き出し先のドライブがつながっていないとき、フォルダーが見つからないとき、前回が「選択中の曲」だったときは、この項目はグレーになります。マウスを乗せると、理由が出ます。
 - 中止した書き出しや失敗した書き出しは、「前回」に数えません。
 
-**OGG の曲**：moum deck と rekordbox は OGG（Ogg Vorbis・Opus）を再生できないため、「moum deck USB」（用途が DJ 用 USB のとき）・「この PC の moum deck」・「rekordbox XML」には含めません。Traktor は Ogg Vorbis を再生できるので、「Traktor NML」では Opus の曲だけを含めません。含めなかった曲の数は、「曲」の下に出ます。「moum deck USB」でも、用途が バックアップ・別の PC のときは、OGG の曲もコピーします（向こうの PC の moum player で再生できるため）。
+**OGG の曲**：moum deck と rekordbox は OGG（Ogg Vorbis・Opus）を再生できないため、「moum deck USB」（用途が DJ 用 USB のとき）・「この PC の moum deck」・「rekordbox XML」には含めません。Traktor は Ogg Vorbis を再生できるので、「Traktor NML」では Opus の曲だけを含めません（拡張子が .ogg でも、中身が Opus なら含めません）。含めなかった曲の数は、「曲」の下に出ます。「moum deck USB」でも、用途が バックアップ・別の PC のときは、OGG の曲もコピーします（向こうの PC の moum player で再生できるため）。
 
 ### 12-1. moum deck USB
 

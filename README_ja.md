@@ -51,7 +51,7 @@ moum deck が無くても、曲の取り込み・再生・整理は使えます�
   日本語にすると、メニュー・ボタン・見出し・メッセージのすべてが日本語になります。
 
 対応する音声形式は、FLAC / MP3 / WAV / AIFF / OGG（Ogg Vorbis・Opus）です。M4A（AAC / ALAC）は ffmpeg が必要です（§3-3）。
-OGG の曲は moum deck と rekordbox では再生できないため、それらへの書き出しには含めません（§12）。
+OGG の曲は、moum deck（DJ 用 USB とこの PC の moum deck）と rekordbox への書き出しには含めません。Traktor へは Opus の曲だけ含めません。USB のバックアップ用・別の PC 用には含めます（§12）。
 
 ### moum deck との関係
 

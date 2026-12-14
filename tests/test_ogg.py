@@ -112,3 +112,38 @@ def test_exports_leave_out_what_their_player_cannot_play(qtbot, fmt, preset, kep
     else:
         assert not any("left out" in t for t in texts)
 
+
+
+def test_opus_is_told_by_its_content_whatever_its_name(tmp_path, qtbot):
+    """Some tools save Opus as .ogg: Traktor's export leaves it out all the same; real Vorbis stays in."""
+    from moum_player.ui.export_panel import ExportContext, ExportPanel
+
+    sources.is_opus.cache_clear()
+    vorbis = _write(tmp_path / "vorbis.ogg")
+    opus_as_ogg = _write(tmp_path / "opus.ogg", "OPUS", 48000)
+    opus_as_oga = _write(tmp_path / "opus.oga", "OPUS", 48000)
+    assert [sources.is_opus(str(p)) for p in (vorbis, opus_as_ogg, opus_as_oga)] == [False, True, True]
+    assert sources.is_opus(str(tmp_path / "gone.ogg")) is False and sources.is_opus("x.opus")
+    tracks = [Track(id=i, path=str(p), duration=60) for i, p in enumerate((vorbis, opus_as_ogg, opus_as_oga), 1)]
+    drives = [{"id": "folder", "name": "Choose folder…", "kind": "Folder", "fs": "", "cap": 0, "free": 0, "last": ""}]
+    p = ExportPanel(drives, len(tracks), 180.0, [], ctx=ExportContext(tracks=tracks))
+    qtbot.addWidget(p)
+    p.state.update(format="traktor", preset="dj")
+    p.rebuild()
+    assert [t.path for t in p.chosen_tracks()] == [str(vorbis)]
+    assert len(p.left_out()) == 2
+
+
+def test_an_old_settings_file_keeps_ogg_off(tmp_path):
+    """OGG is on for new users only: the file types someone chose before are kept, also after a save."""
+    import json
+
+    from moum_player.settings import Settings
+
+    f = tmp_path / "settings.json"
+    f.write_text(json.dumps({"import_types": ["flac", "mp3", "m4a", "wav", "aiff"]}), encoding="utf-8")
+    s = Settings(f)
+    assert "ogg" not in s.get("import_types")
+    s.set("volume", 0.5)
+    assert "ogg" not in Settings(f).get("import_types")
+    assert "ogg" in Settings(tmp_path / "new.json").get("import_types")

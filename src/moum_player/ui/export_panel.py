@@ -27,7 +27,7 @@ from PySide6.QtCore import QObject, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QPen
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QPlainTextEdit, QVBoxLayout, QWidget
 
-from ..audio.sources import OGG_EXTENSIONS
+from ..audio.sources import OGG_EXTENSIONS, is_opus
 from . import theme
 from .i18n import tr, trn
 from .theme import px, pxf, qc
@@ -37,7 +37,9 @@ logger = logging.getLogger(__name__)
 
 
 def _ext(path: str) -> str:
-    return os.path.splitext(path or "")[1].lower()
+    """The file type as the export sees it: an Ogg file whose content is Opus counts as .opus, whatever its name."""
+    ext = os.path.splitext(path or "")[1].lower()
+    return ".opus" if ext in (".ogg", ".oga") and is_opus(path) else ext
 
 PRESETS = {
     "dj": ("DJ USB", "Music, artwork, playlists and analysis, laid out the way moum deck reads a USB.",
@@ -48,7 +50,7 @@ PRESETS = {
                          "that copy are this PC's: moum player does not rewrite them for the other PC.",
            {"music": True, "art": True, "pls": True, "ana": True, "edits": True, "db": True}, "mirror", "keep"),
 }
-INCL = (("music", "Music files", "FLAC, MP3, M4A, WAV"), ("art", "Artwork", "Album covers"),
+INCL = (("music", "Music files", "FLAC, MP3, M4A, WAV, AIFF, OGG"), ("art", "Artwork", "Album covers"),
         ("pls", "Playlists", "From moum deck"), ("ana", "moum deck analysis", "BPM, key, cues, beat grid"),
         ("edits", "Library edits", "Properties and sources changed here"),
         ("db", "Library database & settings", "Needed to open the library on another PC"))
@@ -488,8 +490,8 @@ class ExportPanel(QWidget):
 
     def left_out_exts(self) -> frozenset[str]:
         """File types this export leaves out because where it goes cannot play them: moum deck and rekordbox read no
-        Ogg (Vorbis / Opus), Traktor reads Ogg Vorbis but not Opus. A moum deck USB made as a Backup or for Another
-        PC keeps them (moum player on that PC plays them)."""
+        Ogg (Vorbis / Opus), Traktor reads Ogg Vorbis but not Opus (told by the content: `_ext`). A moum deck USB
+        made as a Backup or for Another PC keeps them (moum player on that PC plays them)."""
         f = self.state["format"]
         if f in ("deck_pc", "rekordbox") or (f == "deck" and self.state["preset"] == "dj"):
             return frozenset(OGG_EXTENSIONS)
