@@ -1018,7 +1018,7 @@ JA.update({
     "Show in folder": "フォルダーで表示", "Settings…": "設定…", "Exit": "終了",
     "Edit properties…": "プロパティを編集…", "Find": "検索", "Select all": "すべて選択", "Copy": "コピー",
     "Remove from library": "ライブラリから削除", "Merge artist names…": "アーティスト名を統一…",
-    "Organise files…": "ファイルを整理…", "Convert…": "変換…", "Write tags to files…": "タグをファイルに書き込む…", "{n} song edited while another task was running is listed first.": "ほかの作業の実行中に編集した{n}曲を先頭に並べています。", "{n} songs edited while another task was running are listed first.": "ほかの作業の実行中に編集した{n}曲を先頭に並べています。",
+    "Organise files…": "ファイルを整理…", "Convert…": "変換…", "Write tags to files…": "タグをファイルに書き込む…", "{n} song whose tags could not be written to its file earlier (another task was running, or moum player was closing) is listed first.": "ほかの作業の実行中や、moum player を閉じる途中だったために、ファイルに書き込めなかった{n}曲を先頭に並べています。", "{n} songs whose tags could not be written to their files earlier (another task was running, or moum player was closing) are listed first.": "ほかの作業の実行中や、moum player を閉じる途中だったために、ファイルに書き込めなかった{n}曲を先頭に並べています。",
     "Find duplicates…": "重複を探す…", "Find missing files…": "見つからないファイルを探す…",
     "Find missing covers…": "ジャケットのないアルバムを探す…", "Complete missing tags…": "足りないタグを補う…",
     "Show queue": "キューを表示", "Dark mode": "ダークモード", "Zoom in": "拡大", "Zoom out": "縮小",

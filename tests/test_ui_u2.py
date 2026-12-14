@@ -731,7 +731,7 @@ def test_e4_tags_not_written_while_busy_are_remembered_and_listed_first(qtbot, l
     win.wait_jobs()
     qtbot.waitUntil(lambda: panel.state == "preview", timeout=5000)
     assert panel.items and panel.items[0][0] is t
-    assert "edited while another task was running" in panel.status.text()
+    assert "could not be written to its file earlier" in panel.status.text()
     panel.write_btn.click()
     win.wait_jobs()
     qtbot.waitUntil(lambda: panel.state == "result", timeout=5000)
