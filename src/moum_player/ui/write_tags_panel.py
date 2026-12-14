@@ -257,6 +257,7 @@ def open_write_tags(win):
     state = {"job": None}
     tracks = [t for t in win.cache.tracks if not t.missing and tw.can_write(t.path)]
     listed = set(win.tags_pending)                       # the marks as the scan starts (LL1)
+    win._tags_marked_since = marked = set()              # marks made while the scan runs (review LL-a)
     # marks kept whatever the scan finds: songs whose file is away for now (a drive not plugged in) or that this
     # panel cannot write - a song moved or deleted since has no track here, so its mark goes (review LL1)
     keep = {path_key(t.path) for t in win.cache.tracks if t.missing or not tw.can_write(t.path)}
@@ -279,14 +280,16 @@ def open_write_tags(win):
         return out, bad, {path_key(t.path) for t, _d in out}
 
     def scanned(r):
+        if win._tags_marked_since is marked:
+            win._tags_marked_since = None
         if isinstance(r, Exception):
             return
         out, bad, differ = r
         if differ is not None:
             # the whole library was checked: a marked song whose file already matches, or that is no longer in
             # the library, needs nothing - drop its mark, so the list does not grow for ever (review LL1).
-            # Marks added while the scan ran are not touched.
-            done = listed - differ - keep
+            # Marks made while the scan ran (new ones, and old ones made again) are not touched.
+            done = listed - differ - keep - marked       # marked again meanwhile: an edit the check did not see
             if done & win.tags_pending:
                 win.tags_pending -= done
         if win.overlay is None or win.overlay.panel is not panel:

@@ -43,6 +43,16 @@ class EditingMixin:
                 self._tags_pending_saved = set(keys)     # not saved: the next change tries again (review LL2)
         self._tags_pending = keys
 
+    def mark_tags_pending(self, keys) -> None:
+        """Adds marks. A check of Edit › Write tags to files… that is running keeps them, also a mark that was
+        already there: the song was edited again after the check looked at it (review LL-a)."""
+        keys = set(keys)
+        if not keys:
+            return
+        self.tags_pending = self.tags_pending | keys
+        if getattr(self, "_tags_marked_since", None) is not None:
+            self._tags_marked_since |= keys
+
     def _load_tags_pending(self) -> set[str]:
         import json
 
@@ -525,10 +535,11 @@ class EditingMixin:
             if isinstance(res, Exception):
                 self.show_toast(tr("Saved to the moum player library, but the tags could not be written: {detail}",
                                    detail=str(res)), 6000, dot="WARN")
-                self.tags_pending |= keys
+                self.mark_tags_pending(keys)
                 return
             done_keys = {path_key(p) for p in list(res.written) + list(res.unchanged)}
-            self.tags_pending = (self.tags_pending | keys) - done_keys   # failed / stopped ones stay listed first
+            self.mark_tags_pending(keys - done_keys)       # failed / stopped ones stay listed first
+            self.tags_pending -= done_keys
             for path, why in res.failed:
                 logger.info("tag write failed for %s: %s", path, why)
             written, failed = len(res.written), len(res.failed)
@@ -544,7 +555,7 @@ class EditingMixin:
 
         job = run_in_overlay(self, tr("Write tags to files"), tr("Writing the tags into the files…"), work, done)
         if job is None:                                    # another task is running: the library is saved anyway
-            self.tags_pending |= keys                      # Edit › Write tags to files… lists these first (E4)
+            self.mark_tags_pending(keys)                   # Edit › Write tags to files… lists these first (E4)
             logger.warning("tags not written (another task was running), %d file(s): %s", len(items),
                            "; ".join(str(it[0]) for it in items))
             self.show_toast(tr("Saved to the moum player library. The tags were not written because another task "

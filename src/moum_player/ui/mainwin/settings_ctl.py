@@ -551,5 +551,8 @@ class SettingsMixin:
             self.pdb.save_resume(cur.path, round(pos, 2))
         if cur is not None and self.engine.state != STOPPED:
             self.pdb.save_resume(cur.path, round(pos, 2))
+        pending = getattr(self, "_tags_pending", None)
+        if pending is not None and pending != getattr(self, "_tags_pending_saved", None):
+            self.tags_pending = pending                  # an earlier save of the list failed: try again (review LL-b)
         self.pdb.set_session({"current": cur.path if cur is not None else "", "position": f"{pos:.2f}",
                               "up_next": json.dumps([e.path for e in self._explicit], ensure_ascii=False)})
