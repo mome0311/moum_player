@@ -17,7 +17,7 @@ from .i18n import tr, trn
 from .panel_handle import QUEUE_DEFAULT, SIDEBAR_DEFAULT
 from .song_list import fmt_time
 from .theme import px, pxf, qc
-from .widgets import (DbPill, add_action, Dot, Heading, IconButton, LogoMark, PillButton, PopupMenu, Slider, Text, Tile, WindowButton,
+from .widgets import (DbPill, add_action, Heading, IconButton, LogoMark, PillButton, PopupMenu, Slider, Text, Tile, WindowButton,
                       _Button, _Glyph, elide, painter, plain_tip, text_width)
 
 

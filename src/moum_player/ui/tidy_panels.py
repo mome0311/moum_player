@@ -13,26 +13,21 @@ import os
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import QButtonGroup, QGridLayout, QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget
 
-from . import theme
-from .edit_dialog import _Panel
+from .edit_dialog import Panel
 from .i18n import tr, trn
 from .theme import px
-from .widgets import CheckBox, ChoiceChip, Heading, PillButton, Text
+from .widgets import CheckBox, ChoiceChip, Heading, PillButton, Text, wrap_label
 
 MAX_GROUPS = 300
 MAX_MOVES = 400
 
 
-def _label(text: str, size: float = 14, weight: int = 500, color: str = "INK") -> QLabel:
-    lab = QLabel(text)
-    lab.setTextFormat(Qt.TextFormat.PlainText)
-    lab.setWordWrap(True)
-    lab.setFont(theme.font(size, weight))
-    lab.setStyleSheet(f"color: {getattr(theme, color)}; background: transparent;")
-    return lab
+def label(text: str, size: float = 14, weight: int = 500, color: str = "INK") -> QLabel:
+    """Body text of the tidy / tag panels (also used by write_tags_panel and bg_job)."""
+    return wrap_label(text, size, weight, color)
 
 
-def _scroll(body: QWidget, rows: int, row_h: int) -> QScrollArea:
+def scroll(body: QWidget, rows: int, row_h: int) -> QScrollArea:
     body.setObjectName("cleanBody")
     body.setStyleSheet("#cleanBody { background: transparent; }")
     sc = QScrollArea()
@@ -50,7 +45,7 @@ class _Foot(QHBoxLayout):
     def __init__(self, note: str, action: str):
         super().__init__()
         self.setSpacing(px(12))
-        self.note = _label(note, 12, 500, "MUTE")
+        self.note = label(note, 12, 500, "MUTE")
         self.addWidget(self.note, 1)
         self.cancel_btn = PillButton(tr("Cancel"), 44, (20, 20), "RAISED", "INK", hover="WELL", size=14)
         self.cancel_btn.setAccessibleName(tr("Cancel"))
@@ -135,7 +130,7 @@ class _GroupRow(QWidget):
         return out
 
 
-class MergeArtistsPanel(_Panel):
+class MergeArtistsPanel(Panel):
     """groups: artist_variants.VariantGroup list. apply_requested(renames {old: kept}, write_tags)."""
 
     closed = Signal()
@@ -149,7 +144,7 @@ class MergeArtistsPanel(_Panel):
         lay.setSpacing(px(16))
         n = len(groups)
         lay.addWidget(Heading(tr("Merge artist names"), trn("{n:,} artist", "{n:,} artists", n), 26, 1.05, -0.02))
-        lay.addWidget(_label(tr("These artist names differ only in upper / lower case, full-width letters, spaces "
+        lay.addWidget(label(tr("These artist names differ only in upper / lower case, full-width letters, spaces "
                                 "or \"The\". Pick the spelling to keep; untick an artist to leave it as it is.")))
         body = QWidget()
         bl = QVBoxLayout(body)
@@ -162,7 +157,7 @@ class MergeArtistsPanel(_Panel):
             self.rows.append(r)
             bl.addWidget(r)
         bl.addStretch(1)
-        self.scroll = _scroll(body, len(self.rows), 96)
+        self.scroll = scroll(body, len(self.rows), 96)
         lay.addWidget(self.scroll, 1)
         self.write_tags = CheckBox(tr("Also write the name into the music files"))
         self.write_tags.setToolTip(tr("The tags inside the files are rewritten. The moum deck database is not changed."))
@@ -223,18 +218,18 @@ class _MoveRow(QWidget):
 
         top = QHBoxLayout()
         top.setSpacing(px(8))
-        top.addWidget(_label(rel(src), 12, 600, "MUTE"), 1)
+        top.addWidget(label(rel(src), 12, 600, "MUTE"), 1)
         self.deck_tag = None
         if deck:                                         # a moum deck song: moum deck's row follows the file
-            self.deck_tag = _label(tr("moum deck"), 11, 700, "ACC")
+            self.deck_tag = label(tr("moum deck"), 11, 700, "ACC")
             self.deck_tag.setToolTip(tr("A moum deck song. moum deck is updated automatically after the move.") if deck_auto
                                      else tr("A moum deck song."))
             top.addWidget(self.deck_tag, 0, Qt.AlignmentFlag.AlignRight)
         lay.addLayout(top)
-        lay.addWidget(_label("→  " + rel(dst), 14, 600))
+        lay.addWidget(label("→  " + rel(dst), 14, 600))
 
 
-class OrganisePanel(_Panel):
+class OrganisePanel(Panel):
     """plan: organise.Plan; root: the library folder; layout_name: the layout shown."""
 
     closed = Signal()
@@ -251,26 +246,26 @@ class OrganisePanel(_Panel):
         lay.setSpacing(px(16))
         n = len(plan.moves)
         lay.addWidget(Heading(title, trn("{n:,} file to move", "{n:,} files to move", n), 26, 1.05, -0.02))
-        lay.addWidget(_label(intro or tr("Moves the songs moum player imported into the library folder to match their "
+        lay.addWidget(label(intro or tr("Moves the songs moum player imported into the library folder to match their "
                                          "tags, in the folder layout {layout}. Empty folders left behind are removed.",
                                          layout=layout_text)))
         nd = int(getattr(plan, "deck_moves", 0))
         held = len(plan.skipped.get("deck", ()))
         self.deck_note = None
         if held:                                          # moum deck is open: its songs stay where they are
-            self.deck_note = _label(trn("{n} moum deck song is not moved while moum deck is open. Close moum deck, then "
+            self.deck_note = label(trn("{n} moum deck song is not moved while moum deck is open. Close moum deck, then "
                                         "run this again.",
                                         "{n} moum deck songs are not moved while moum deck is open. Close moum deck, "
                                         "then run this again.", held), 13, 600, "WARN")
             lay.addWidget(self.deck_note)
         if nd:
             if deck_auto:
-                self.deck_note = _label(trn("{n} of them is a moum deck song. moum deck will be updated automatically "
+                self.deck_note = label(trn("{n} of them is a moum deck song. moum deck will be updated automatically "
                                             "after the move.",
                                             "{n} of them are moum deck songs. moum deck will be updated automatically "
                                             "after the move.", nd), 13, 600, "ACC")
             else:
-                self.deck_note = _label(trn("{n} of them is a moum deck song. Automatic updating of moum deck is off: "
+                self.deck_note = label(trn("{n} of them is a moum deck song. Automatic updating of moum deck is off: "
                                             "update it afterwards with Export > moum deck on this PC.",
                                             "{n} of them are moum deck songs. Automatic updating of moum deck is off: "
                                             "update them afterwards with Export > moum deck on this PC.", nd),
@@ -283,7 +278,7 @@ class OrganisePanel(_Panel):
         for m in plan.moves[:MAX_MOVES]:
             bl.addWidget(_MoveRow(m.src, m.dst, root, bool(getattr(m, "deck", False)), deck_auto))
         if n > MAX_MOVES:
-            bl.addWidget(_label(tr("…and {n} more.", n=f"{n - MAX_MOVES:,}"), 12, 600, "MUTE"))
+            bl.addWidget(label(tr("…and {n} more.", n=f"{n - MAX_MOVES:,}"), 12, 600, "MUTE"))
         extra = []
         if plan.in_place:
             extra.append(tr("{n} already in place.", n=f"{plan.in_place:,}"))
@@ -292,11 +287,11 @@ class OrganisePanel(_Panel):
                 continue                                  # said above, in the note
             extra.append(tr(SKIP_TEXT.get(reason, reason + ": {n}"), n=f"{len(paths):,}"))
         if extra:
-            info = _label("\n".join(extra), 12, 600, "MUTE")
+            info = label("\n".join(extra), 12, 600, "MUTE")
             info.setContentsMargins(0, px(10), 0, 0)
             bl.addWidget(info)
         bl.addStretch(1)
-        self.scroll = _scroll(body, min(n, 8) + (1 if extra else 0), 52)
+        self.scroll = scroll(body, min(n, 8) + (1 if extra else 0), 52)
         lay.addWidget(self.scroll, 1)
         self.foot = _Foot(tr("Files are moved, never overwritten. Undo is offered afterwards."),
                           tr("Move {n}", n=f"{n:,}") if n else tr("Move"))

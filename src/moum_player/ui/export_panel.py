@@ -31,7 +31,7 @@ from ..audio.sources import OGG_EXTENSIONS, is_opus
 from . import theme
 from .i18n import tr, trn
 from .theme import px, pxf, qc
-from .widgets import CheckBox, FitScroll, Heading, PillButton, ProgressBar, Segmented, Text, Tile, _Button, breakable, elide, painter
+from .widgets import CheckBox, FitScroll, Heading, PillButton, ProgressBar, Segmented, Text, Tile, _Button, breakable, elide, painter, clear_layout, wrap_label
 
 logger = logging.getLogger(__name__)
 
@@ -76,12 +76,7 @@ def label(text: str) -> Text:
 
 
 def note(text: str, size: float = 12, weight: int = 500, color: str = "MUTE", wrap: bool = True) -> QLabel:
-    lab = QLabel(text)
-    lab.setTextFormat(Qt.TextFormat.PlainText)     # never HTML (review S8)
-    lab.setWordWrap(wrap)
-    lab.setFont(theme.font(size, weight))
-    lab.setStyleSheet(f"color: {theme.PALETTES[theme.current_name()][color]}; background: transparent;")
-    return lab
+    return wrap_label(text, size, weight, color, wrap)
 
 
 def time_text(sec: float) -> str:
@@ -398,17 +393,6 @@ def _restore_scroll(sc, y: int) -> None:
         sc.verticalScrollBar().setValue(y)
     except RuntimeError:                            # the panel was rebuilt or closed meanwhile
         pass
-
-
-def _clear(lay) -> None:
-    while lay.count():
-        it = lay.takeAt(0)
-        w = it.widget()
-        if w is not None:
-            w.hide()
-            w.deleteLater()
-        elif it.layout() is not None:
-            _clear(it.layout())
 
 
 class _Bridge(QObject):
@@ -818,7 +802,7 @@ class ExportPanel(QWidget):
         same_step = getattr(self, "_built_step", None) == self.state["step"]
         self._built_step = self.state["step"]
         self.change_btn = None
-        _clear(self.outer)
+        clear_layout(self.outer)
         self.bar = None
         self._check_lbls = []
         s = self.state
@@ -1354,7 +1338,7 @@ class ExportPanel(QWidget):
         return rows
 
     def _again(self) -> None:
-        s, f = self.state, self.state["format"]
+        f = self.state["format"]
         tile = Tile("TILE", 22)
         tl = QVBoxLayout(tile)
         tl.setContentsMargins(px(28), px(24), px(28), px(24))

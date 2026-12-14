@@ -11,6 +11,7 @@ from moum_player.library import overrides
 from moum_player.library.models import Track
 from moum_player.library.player_db import SCHEMA_VERSION, Override, PlayerDB, PlayerDBError, path_key
 from synth import write_audio
+from platform_marks import windows_only
 
 
 def db_file():
@@ -28,6 +29,7 @@ def test_created_in_app_data_with_wal_and_version():
     db.close()
 
 
+@windows_only
 def test_values_survive_reopen():
     db = PlayerDB()
     db.save_overrides([Override(path="C:/Music/A/01 x.flac", source="bandcamp", title="New", year=0, track_no=4)])

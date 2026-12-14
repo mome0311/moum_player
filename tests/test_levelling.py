@@ -18,6 +18,7 @@ from moum_player.audio.output import NullOutput
 from moum_player.audio.queue import QueueItem
 from moum_player.library import deck_gain
 from synth import make_deck_db, write_audio
+from platform_marks import windows_only
 
 RATE = 8000
 
@@ -324,6 +325,7 @@ def test_engine_without_resolver_or_info_plays_unchanged(tmp_path):
     assert e.current_level().source == ""
 
 
+@windows_only
 def test_deck_gain_matches_paths_like_the_rest_of_the_player(tmp_path):
     db = _deck(tmp_path / "pk", "auto_gain_db")
     assert deck_gain.read_deck_gain_db(db, "A.FLAC") == -3.5            # case differs (Windows paths)

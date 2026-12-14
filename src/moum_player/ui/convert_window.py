@@ -14,7 +14,7 @@ import os
 
 from PySide6.QtCore import QPoint, QSize, Qt, Signal
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import QApplication, QFileDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QFileDialog, QHBoxLayout, QListWidget, QListWidgetItem, QVBoxLayout, QWidget
 
 from ..library import convert as C
 from ..library import transcode as T
@@ -23,19 +23,12 @@ from . import icons, theme
 from .i18n import tr, trn
 from .settings_panel import choice_pill, pill
 from .theme import px, qc
-from .widgets import PillButton, ProgressBar, Segmented, Text, Toggle, painter, plain_tip
+from .widgets import PillButton, ProgressBar, Segmented, Text, Toggle, painter, plain_tip, wrap_label
 
 logger = logging.getLogger(__name__)
 
 
-def _wrap(text: str = "", size: float = 13, weight: int = 500, color: str = "MUTE") -> QLabel:
-    lab = QLabel(text)
-    lab.setTextFormat(Qt.TextFormat.PlainText)     # never HTML (review S8)
-    lab.setWordWrap(True)
-    lab.setFont(theme.font(size, weight))
-    lab.setStyleSheet(f"color: {theme.PALETTES[theme.current_name()][color]}; background: transparent;")
-    lab.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
-    return lab
+_wrap = wrap_label     # 13 px, 500, muted: the shared helper (review A21)
 
 
 def quality_options(fmt: str) -> list[tuple[str, str]]:
@@ -437,9 +430,9 @@ class ConvertWindow(QWidget):
                 logger.warning("convert: %d originals could not be put back", len(stuck))
         moves = [(x.item.src, x.item.dst) for x in r.results if x.ok]
         if moves:
-            from .tidy import _relocated
+            from .tidy import relocated
 
-            _relocated(self.win, moves)
+            relocated(self.win, moves)
             self.win.deck_relink.after_move(moves)
             self.win._refresh_sidebar()
             self.win.refresh()

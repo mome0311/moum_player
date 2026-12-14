@@ -13,7 +13,7 @@ from .shadow import paint_shadow
 from .shell import ArtView
 from .song_list import SongPanel
 from .theme import px, pxf
-from .widgets import Banner, Chip, Heading, IconButton, PillButton, SearchBox, Segmented, Text, Tile, painter
+from .widgets import Banner, Chip, Heading, IconButton, PillButton, SearchBox, Segmented, Text, Tile, painter, wrap_label
 
 
 # Albums grid order: key -> label
@@ -150,12 +150,8 @@ class _Disc(QWidget):
 
 
 def _para(text: str) -> QLabel:
-    lab = QLabel(text)
-    lab.setTextFormat(Qt.TextFormat.PlainText)     # never HTML (review S8)
-    lab.setWordWrap(True)
-    lab.setFont(theme.font(16, 500))
+    lab = wrap_label(text, 16, 500, "MUTE")
     lab.setMaximumWidth(px(520))
-    lab.setStyleSheet(f"color: {theme.MUTE}; background: transparent;")
     lab.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
     return lab
 

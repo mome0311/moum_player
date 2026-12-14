@@ -19,6 +19,7 @@ import logging
 import os
 import random
 import time
+from functools import partial
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QPoint, Qt, QTimer
@@ -2173,16 +2174,13 @@ class MainWindow(QMainWindow):
     def open_fix_garbled(self, tracks=None):
         """The song menu's / Settings › Library's "Fix garbled tags…": the suggested repairs, each with a
         tick; Fix stores the ticked ones in the moum player library (the files are not changed)."""
-        from .bg_job import refuse_if_busy
+        from .bg_job import leave, make_room
         from .fix_panel import FixGarbledPanel
 
-        if refuse_if_busy(self):
+        ok, back_to = make_room(self)
+        if not ok:
             return None
         found =self.garbled_in(tracks if tracks is not None else self.cache.tracks)
-        back_to = self._settings_sec
-        self.close_overlay()
-        if self.overlay is not None:
-            return None
         if not found:
             self.show_toast(tr("No garbled tags were found."), 5000, dot="ACC")
             if back_to:
@@ -2190,10 +2188,7 @@ class MainWindow(QMainWindow):
             return None
         panel = FixGarbledPanel(found, read_only_reason=self._read_only_reason())
 
-        def closed():
-            self.close_overlay()
-            if back_to:
-                self.open_settings(back_to)
+        closed = partial(leave, self, back_to)
 
         panel.closed.connect(closed)
         panel.apply_requested.connect(lambda picks: (self.apply_garbled_fixes(picks), closed()))
@@ -2201,23 +2196,37 @@ class MainWindow(QMainWindow):
         panel.fix_btn.setFocus()
         return panel
 
+    def _store_overrides(self, rows: list[Override]) -> None:
+        """player.db first, then the copy in memory (an empty override means no row). The one way overrides are
+        stored (review A23). Raises PlayerDBError."""
+        self.pdb.save_overrides(rows)
+        for o in rows:
+            k = path_key(o.path)
+            if o.is_empty():
+                self._ov.pop(k, None)
+            else:
+                self._ov[k] = o
+
+    def save_overrides(self, rows: list[Override], tracks=None) -> bool:
+        """`_store_overrides`, telling the user when player.db cannot store them; then the views of `tracks`
+        follow (if given)."""
+        try:
+            self._store_overrides(rows)
+        except PlayerDBError as exc:
+            self.show_toast(tr("The changes could not be saved: {detail}", detail=str(exc)))
+            return False
+        if tracks is not None:
+            self._reapply(tracks)
+        return True
+
     def apply_garbled_fixes(self, picks: list[tuple]) -> bool:
         """picks: [(track, {field: repaired value})] -> player overrides."""
         rows = []
         for t, fx in picks:
             form = {("track_no" if f == "track_number" else f): v for f, v in fx.items()}
             rows.append(overrides.override_for(t, self._ov.get(self._key(t)), form))
-        try:
-            self.pdb.save_overrides(rows)
-        except PlayerDBError as exc:
-            self.show_toast(tr("The changes could not be saved: {detail}", detail=str(exc)))
+        if not self.save_overrides(rows, [t for t, _fx in picks]):
             return False
-        for (t, _fx), o in zip(picks, rows):
-            if o.is_empty():
-                self._ov.pop(self._key(t), None)
-            else:
-                self._ov[self._key(t)] = o
-        self._reapply([t for t, _fx in picks])
         self._refresh_sidebar()
         self.refresh()
         self._refresh_queue()
@@ -2372,16 +2381,10 @@ class MainWindow(QMainWindow):
                 elif art_id is not None:
                     o.artwork_id = art_id
                 rows.append(o)
-            self.pdb.save_overrides(rows)
+            self._store_overrides(rows)
         except PlayerDBError as exc:
             self.show_toast(tr("The changes could not be saved: {detail}", detail=str(exc)))
             return False
-        for t, o in zip(tracks, rows):
-            k = self._key(t)
-            if o.is_empty():
-                self._ov.pop(k, None)
-            else:
-                self._ov[k] = o
         if art_id is not None:
             self._art_files = self.pdb.artwork_files()
         self._reapply(tracks)
@@ -2552,18 +2555,12 @@ class MainWindow(QMainWindow):
             return True
         try:
             if rows:
-                self.pdb.save_overrides(rows)
+                self._store_overrides(rows)
             if lib:
                 self.pdb.set_library_values(lib)
         except PlayerDBError as exc:
             self.show_toast(tr("The changes could not be saved: {detail}", detail=str(exc)))
             return False
-        for o in rows:
-            k = self._key_of(o.path)
-            if o.is_empty():
-                self._ov.pop(k, None)
-            else:
-                self._ov[k] = o
         self._own_changed()
         return True
 
@@ -2596,16 +2593,8 @@ class MainWindow(QMainWindow):
             o = (self._ov.get(self._key(t)) or Override(path=t.path)).copy()
             o.path, o.removed = t.path, on
             rows.append(o)
-        try:
-            self.pdb.save_overrides(rows)
-        except PlayerDBError as exc:
-            self.show_toast(tr("The changes could not be saved: {detail}", detail=str(exc)))
+        if not self.save_overrides(rows):
             return False
-        for t, o in zip(tracks, rows):
-            if o.is_empty():
-                self._ov.pop(self._key(t), None)
-            else:
-                self._ov[self._key(t)] = o
         ids = {t.id for t in tracks}
         self._removed_ids = (self._removed_ids | ids) if on else (self._removed_ids - ids)
         self._reapply(tracks)
@@ -2787,15 +2776,11 @@ class MainWindow(QMainWindow):
                 for f, v in fx.items():
                     setattr(o, f, v)
                 ovs.append(o)
-            self.pdb.save_overrides(ovs)
-            for o in ovs:
-                self._ov[path_key(o.path)] = o
+            self._store_overrides(ovs)              # raises: the import keeps this batch and stops
 
     def import_finished(self, panel, res, link) -> None:
         """The import ran (or was cancelled): remember the music folders, deal with moum deck's answer,
         show the new songs."""
-        from ..library import deck_link
-
         if self._closing:
             return
         if res.added and res.folders:
@@ -3667,22 +3652,16 @@ class MainWindow(QMainWindow):
 
     def open_ffmpeg_install(self, retry: bool = False, installer=None) -> None:
         """Install ffmpeg (toast "Install ffmpeg", Settings › Library › ffmpeg › Install…)."""
-        from .bg_job import refuse_if_busy
+        from .bg_job import leave, make_room
         from .ffmpeg_panel import FfmpegPanel
 
-        if refuse_if_busy(self):
+        ok, back_to = make_room(self)
+        if not ok:
             return
         item = self._unplayable_item if retry else None
-        back_to = self._settings_sec
-        self.close_overlay()
-        if self.overlay is not None:
-            return
         panel = FfmpegPanel(item.title if item is not None else "", installer=installer)
 
-        def closed():
-            self.close_overlay()
-            if back_to and self.overlay is None:
-                self.open_settings(back_to)
+        closed = partial(leave, self, back_to)
 
         panel.closed.connect(closed)
         panel.installed.connect(self._ffmpeg_installed)
@@ -3789,20 +3768,14 @@ class MainWindow(QMainWindow):
         """Settings > Library > Artist name exceptions: the two lists (settings.json only; display only)."""
         from ..settings import clean_name_list
         from .artist_exceptions_panel import ArtistExceptionsPanel
-        from .bg_job import refuse_if_busy
+        from .bg_job import leave, make_room
 
-        if refuse_if_busy(self):
-            return
-        back_to = self._settings_sec
-        self.close_overlay()
-        if self.overlay is not None:
+        ok, back_to = make_room(self)
+        if not ok:
             return
         panel = ArtistExceptionsPanel(self.settings.get("artist_dont_split"), self.settings.get("artist_also_split"))
 
-        def closed():
-            self.close_overlay()
-            if back_to:
-                self.open_settings(back_to)
+        closed = partial(leave, self, back_to)
 
         def saved(dont: list, also: list):
             self.settings.set("artist_dont_split", clean_name_list(dont))
@@ -3816,21 +3789,15 @@ class MainWindow(QMainWindow):
 
     def open_skip_folders(self) -> None:
         """Settings > Library > Folder names not to read: one name per line (settings.json "skip_folder_names")."""
-        from .bg_job import refuse_if_busy
+        from .bg_job import leave, make_room
         from .skip_folders_panel import SkipFoldersPanel
 
-        if refuse_if_busy(self):
-            return
-        back_to = self._settings_sec
-        self.close_overlay()
-        if self.overlay is not None:
+        ok, back_to = make_room(self)
+        if not ok:
             return
         panel = SkipFoldersPanel(self.settings.get("skip_folder_names"))
 
-        def closed():
-            self.close_overlay()
-            if back_to:
-                self.open_settings(back_to)
+        closed = partial(leave, self, back_to)
 
         def saved(names: list):
             self.set_setting("skip_folder_names", names)          # applies at once: library read again
@@ -3843,21 +3810,15 @@ class MainWindow(QMainWindow):
 
     def open_notices(self) -> None:
         """Help › Third-party notices, Settings › About › Third-party notices."""
-        from .bg_job import refuse_if_busy
+        from .bg_job import leave, make_room
         from .notices_panel import NoticesPanel
 
-        if refuse_if_busy(self):
-            return
-        back_to = self._settings_sec
-        self.close_overlay()
-        if self.overlay is not None:
+        ok, back_to = make_room(self)
+        if not ok:
             return
         panel = NoticesPanel()
 
-        def closed():
-            self.close_overlay()
-            if back_to:
-                self.open_settings(back_to)
+        closed = partial(leave, self, back_to)
 
         panel.closed.connect(closed)
         self._open_overlay(panel, tr("Third-party notices"), bg="GROUND")

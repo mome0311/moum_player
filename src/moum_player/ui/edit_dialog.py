@@ -21,7 +21,7 @@ from . import theme
 from .i18n import tr, trn
 from .shell import ArtView
 from .theme import px
-from .widgets import CheckBox, ChoiceChip, FitScroll, Heading, PillButton, Text, Tile, field, plain_tip
+from .widgets import CheckBox, ChoiceChip, FitScroll, Heading, PillButton, Text, Tile, field, plain_tip, wrap_label
 
 TRACK_FIELDS = (("title", "Title", 2), ("artist", "Artist", 1), ("album_artist", "Album artist", 1),
                 ("album", "Album", 1), ("genre", "Genre", 1), ("track_no", "Track #", 1), ("disc_no", "Disc", 1),
@@ -43,15 +43,10 @@ def _label(text: str) -> Text:
 
 
 def _note(text: str, size: float = 12) -> QLabel:
-    lab = QLabel(text)
-    lab.setTextFormat(Qt.TextFormat.PlainText)     # never HTML (review S8)
-    lab.setWordWrap(True)
-    lab.setFont(theme.font(size, 500))
-    lab.setStyleSheet(f"color: {theme.MUTE}; background: transparent;")
-    return lab
+    return wrap_label(text, size, 500, "MUTE")
 
 
-class _Panel(QWidget):
+class Panel(QWidget):
     """Fixed-width panel whose height follows its layout."""
 
     def __init__(self, width: float, parent=None):
@@ -65,7 +60,7 @@ class _Panel(QWidget):
         return QSize(self.width(), max(h, lay.minimumSize().height()))
 
 
-class EditPanel(_Panel):
+class EditPanel(Panel):
     """kind "track" | "album" | "multi" (several selected songs). values: the fields' current (shown)
     values + "source"; for "multi" a field whose songs differ is None and listed in `mixed` (shown
     empty with the placeholder "Mixed"; left empty it is not changed). `garbled`: {field: suggested
@@ -447,7 +442,7 @@ class EditPanel(_Panel):
         return next(iter(self.fields.values()))
 
 
-class ConfirmPanel(_Panel):
+class ConfirmPanel(Panel):
     """"Write tags to files?" - shown before anything is written into the music files."""
 
     confirmed = Signal()

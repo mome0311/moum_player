@@ -10,6 +10,7 @@ import pytest
 
 from moum_player import ffmpeg_setup
 from moum_player.audio import sources
+from platform_marks import windows_only
 
 ZIP_URL = "https://example.invalid/ffmpeg-release-essentials.zip"
 SHA_URL = ZIP_URL + ".sha256"
@@ -113,6 +114,7 @@ def tree(path):
     return sorted(str(p.relative_to(path)) for p in path.rglob("*")) if path.exists() else []
 
 
+@windows_only
 def test_install_checks_and_unpacks_only_ffmpeg_exe(server, ran, tmp_path):
     files, asked = server
     publish(files, make_zip())

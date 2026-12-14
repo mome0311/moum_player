@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 
 from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QFontMetricsF, QPainterPath, QPen
+from PySide6.QtGui import QFontMetricsF, QPainterPath
 from PySide6.QtWidgets import (QGridLayout, QHBoxLayout, QLabel, QScrollArea, QStackedWidget, QVBoxLayout,
                                QWidget)
 
@@ -22,7 +22,7 @@ from .i18n import tr, tr_heading, trn
 from .import_panel import LAYOUT_LABELS
 from .theme import px, pxf, qc
 from .widgets import (Dot, PillButton, Segmented, Slider, Text, Toggle, _Button, _Glyph, breakable, elide, painter,
-                      plain_tip, text_width)
+                      plain_tip, text_width, wrap_label)
 
 # The tabs of the Settings window (iTunes-style: an icon above a short label, translated in Japanese).
 SECTIONS = (("general", "General"), ("playback", "Playback"), ("library", "Library"), ("deck", "moum deck"),
@@ -77,15 +77,7 @@ UPDATES_OFF = "Not configured: this build of moum player has no update source (r
 
 def _wrap(text: str, size: float = 13, weight: int = 500, color: str = "MUTE", line: float = 1.45) -> QLabel:
     """Wrapped text; `line` = the CSS line-height (the extra leading is split above / below)."""
-    lab = QLabel(text)
-    lab.setTextFormat(Qt.TextFormat.PlainText)     # never HTML (review S8)
-    extra = max(0, int(round((pxf(size) * line - QFontMetricsF(theme.font(size, weight)).height()) / 2)))
-    lab.setContentsMargins(0, extra, 0, extra)
-    lab.setWordWrap(True)
-    lab.setFont(theme.font(size, weight))
-    lab.setStyleSheet(f"color: {theme.PALETTES[theme.current_name()][color]}; background: transparent;")
-    lab.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
-    return lab
+    return wrap_label(text, size, weight, color, line=line)
 
 
 def pill(text: str, primary: bool = False, h: float = 38, pad: float = 18, size: float = 13) -> PillButton:

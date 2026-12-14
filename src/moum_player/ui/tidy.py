@@ -24,24 +24,9 @@ def _refresh(win) -> None:
 
 
 def _open(win, panel, name: str):
-    from .bg_job import busy
+    from .bg_job import open_panel
 
-    if busy(win):                                  # a job is running: do not cancel it by opening another panel
-        win.show_toast(tr("Another task is still running. Wait for it or cancel it first."), 4000, dot="WARN")
-        return None
-    back_to = win._settings_sec
-    win.close_overlay()
-    if win.overlay is not None:
-        return None
-
-    def closed():
-        win.close_overlay()
-        if back_to:
-            win.open_settings(back_to)
-
-    panel.closed.connect(closed)
-    win._open_overlay(panel, name)
-    return closed
+    return open_panel(win, panel, name)
 
 
 # ---- Merge artist names -------------------------------------------------------------------------------------------
@@ -80,21 +65,6 @@ def open_merge_artists(win):
     return run_in_overlay(win, tr("Merge artist names"), tr("Looking at the artist names…"), work, done)
 
 
-def _save(win, tracks, rows) -> bool:
-    try:
-        win.pdb.save_overrides(rows)
-    except PlayerDBError as exc:
-        win.show_toast(tr("The changes could not be saved: {detail}", detail=str(exc)))
-        return False
-    for t, o in zip(tracks, rows):
-        if o.is_empty():
-            win._ov.pop(win._key(t), None)
-        else:
-            win._ov[win._key(t)] = o
-    win._reapply(tracks)
-    return True
-
-
 def _write_names(changes: list[tuple], log=None, win=None) -> tuple[int, int]:
     """[(path, {"artist": .., "album_artist": ..})] -> files written / failed."""
     from ..library.tag_writer import can_write, write_files
@@ -127,7 +97,7 @@ def merge_artists(win, renames: dict[str, str], write_tags: bool = False, backgr
     before = {win._key(t): (win._ov[win._key(t)].copy() if win._key(t) in win._ov else None) for t in tracks}
     old_names = {t.path: {"artist": t.artist, "album_artist": t.album_artist or ""} for t in tracks}
     rows = [overrides.override_for(t, win._ov.get(win._key(t)), form) for t, form in changes]
-    if not _save(win, tracks, rows):
+    if not win.save_overrides(rows, tracks):
         if background:
             from .bg_job import leave
 
@@ -147,7 +117,7 @@ def merge_artists(win, renames: dict[str, str], write_tags: bool = False, backgr
             win.show_toast(tr("Another task is still running. Wait for it or cancel it first."), 4000, dot="WARN")
             return
         back = [(before[win._key(t)] or Override(path=t.path)) for t in tracks]
-        if _save(win, tracks, back):
+        if win.save_overrides(back, tracks):
             files = [(p, {k: old_names[p][k] for k in vals}) for p, vals in tag_changes
                      if p in old_names and (only is None or p in only)]
             if background and files:
@@ -359,7 +329,7 @@ def _retarget_queue(win, moves: list[tuple[str, str]]) -> None:
             it.path = new
 
 
-def _relocated(win, moves: list[tuple[str, str]]) -> None:
+def relocated(win, moves: list[tuple[str, str]]) -> None:
     win._ov = win.pdb.load_overrides()
     _retarget_queue(win, moves)
     win._own_changed()
@@ -418,7 +388,7 @@ def _stuck_text(win, moves: list[tuple[str, str]]) -> str:
     """Files that are not where player.db says: record their real place if player.db takes it, and say so."""
     try:
         win.pdb.relocate(moves)
-        _relocated(win, moves)
+        relocated(win, moves)
         return trn("{n} file could not be moved back and stays at its new place.",
                    "{n} files could not be moved back and stay at their new places.", len(moves))
     except PlayerDBError:
@@ -441,7 +411,7 @@ def _finish_moves(win, done, failed, root, stopped: str = "", remix: bool = Fals
             win.show_toast(text, 9000, dot="WARN")
             return 0
         organise.remove_empty_dirs([a for a, _b in done], root)
-        _relocated(win, done)
+        relocated(win, done)
 
     def undo():
         back = organise.undo(done)
@@ -459,7 +429,7 @@ def _finish_moves(win, done, failed, root, stopped: str = "", remix: bool = Fals
                 win.show_toast(text, 9000, dot="WARN")
                 return
             organise.remove_empty_dirs([dst for _src, dst in back], root)
-            _relocated(win, [(dst, src) for src, dst in back])
+            relocated(win, [(dst, src) for src, dst in back])
             win.deck_relink.after_move([(dst, src) for src, dst in back])
 
     n = len(done)

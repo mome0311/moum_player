@@ -13,16 +13,15 @@ import re
 from PySide6.QtCore import QSize, Signal
 from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout
 
-from .edit_dialog import _Panel
+from .edit_dialog import Panel
 from .i18n import tr
 from .theme import px
-from .tidy_panels import _label
-from .widgets import Heading, PillButton, ProgressBar
+from .widgets import Heading, PillButton, ProgressBar, wrap_label
 
 _STEP = re.compile(r"^(\d+)/(\d+)$")
 
 
-class ProgressPanel(_Panel):
+class ProgressPanel(Panel):
     """Heading, a line "label i of n", a bar and Cancel (-> "Stopping…"). Esc / click outside = Cancel."""
 
     cancel_requested = Signal()
@@ -41,7 +40,7 @@ class ProgressPanel(_Panel):
         lay.addWidget(self.heading)
         self.bar = ProgressBar(8, "ACC")
         lay.addWidget(self.bar)
-        self.status = _label("", 13, 600, "MUTE")
+        self.status = wrap_label("", 13, 600, "MUTE")
         lay.addWidget(self.status)
         foot = QHBoxLayout()
         foot.addStretch(1)
@@ -125,10 +124,42 @@ def refuse_if_busy(win) -> bool:
 
 
 def leave(win, back_to) -> None:
-    """Close the open panel and go back to the Settings section it was opened from."""
+    """Close the open panel and go back to the Settings section it was opened from (not while a panel that
+    could not close is still there)."""
     win.close_overlay()
-    if back_to:
+    if back_to and getattr(win, "overlay", None) is None:
         win.open_settings(back_to)
+
+
+def make_room(win) -> tuple[bool, str | None]:
+    """Before a panel opens: refuse while a job runs, remember the Settings section it is opened from and
+    close what is open. -> (may open, that section). The one way panels are opened (review A24)."""
+    if refuse_if_busy(win):
+        return False, None
+    back_to = getattr(win, "_settings_sec", None)
+    win.close_overlay()
+    return win.overlay is None, back_to
+
+
+def show_panel(win, panel, name: str, back_to, on_close=None, bg: str = "PAPER"):
+    """Open `panel` (after `make_room`); closing it goes back to `back_to`. `on_close` runs first.
+    Returns the close function."""
+    def closed():
+        if on_close is not None:
+            on_close()
+        leave(win, back_to)
+
+    panel.closed.connect(closed)
+    win._open_overlay(panel, name, bg=bg)
+    return closed
+
+
+def open_panel(win, panel, name: str, on_close=None, bg: str = "PAPER"):
+    """`make_room` and `show_panel` in one. None when the panel did not open."""
+    ok, back_to = make_room(win)
+    if not ok:
+        return None
+    return show_panel(win, panel, name, back_to, on_close, bg)
 
 
 def run_in_overlay(win, title: str, label: str, work, done, back_to=None):

@@ -27,7 +27,7 @@ from . import icons, theme
 from .i18n import tr, trn
 from .settings_panel import choice_pill, pill
 from .theme import px, qc
-from .widgets import CheckBox, PillButton, ProgressBar, Segmented, Text, Toggle, field, painter, plain_tip
+from .widgets import CheckBox, PillButton, ProgressBar, Segmented, Text, Toggle, field, painter, plain_tip, wrap_label
 
 logger = logging.getLogger(__name__)
 
@@ -37,14 +37,7 @@ FORMAT_LABELS = {"aiff": "AIFF", "wav": "WAV", "flac": "FLAC", "alac": "ALAC (Ap
                  "aac": "AAC"}
 
 
-def _wrap(text: str, size: float = 13, weight: int = 500, color: str = "MUTE") -> QLabel:
-    lab = QLabel(text)
-    lab.setTextFormat(Qt.TextFormat.PlainText)     # never HTML (review S8)
-    lab.setWordWrap(True)
-    lab.setFont(theme.font(size, weight))
-    lab.setStyleSheet(f"color: {theme.PALETTES[theme.current_name()][color]}; background: transparent;")
-    lab.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
-    return lab
+_wrap = wrap_label     # 13 px, 500, muted: the shared helper (review A21)
 
 
 def available_formats() -> list[str]:

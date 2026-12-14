@@ -13,10 +13,10 @@ from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 from ..library import tag_writer as tw
 from ..library.player_db import path_key
 from . import tidy
-from .edit_dialog import _Panel
+from .edit_dialog import Panel
 from .i18n import tr, trn
 from .theme import px
-from .tidy_panels import _label, _scroll
+from .tidy_panels import label, scroll
 from .widgets import CheckBox, Heading, PillButton
 
 MAX_ROWS = 300
@@ -60,12 +60,12 @@ class _Row(QWidget):
         lay.addWidget(self.check, 0, Qt.AlignmentFlag.AlignTop)
         col = QVBoxLayout()
         col.setSpacing(px(2))
-        col.addWidget(_label(f"{track.display_title}  —  {track.artist}".rstrip(" —"), 14, 600))
-        col.addWidget(_label(diff_text(diff), 12, 500, "MUTE"))
+        col.addWidget(label(f"{track.display_title}  —  {track.artist}".rstrip(" —"), 14, 600))
+        col.addWidget(label(diff_text(diff), 12, 500, "MUTE"))
         lay.addLayout(col, 1)
 
 
-class WriteTagsPanel(_Panel):
+class WriteTagsPanel(Panel):
     """Signals: closed, write_requested(list of selected indexes into `items`), cancel_requested."""
 
     closed = Signal()
@@ -85,7 +85,7 @@ class WriteTagsPanel(_Panel):
         self.lay.setSpacing(px(16))
         self.heading = Heading(tr("Write tags to files"), tr("Looking at the files one by one…"), 26, 1.05, -0.02)
         self.lay.addWidget(self.heading)
-        self.info = _label(tr("Puts what moum player shows (your edits included) into the tags of the music files: "
+        self.info = label(tr("Puts what moum player shows (your edits included) into the tags of the music files: "
                               "title, artist, album artist, album, genre, year, track and disc number, BPM, key, "
                               "label, catalog number and the cover. Purchase details stay in moum player. "
                               "The moum deck database is not changed."))
@@ -94,9 +94,9 @@ class WriteTagsPanel(_Panel):
         self.body_lay = QVBoxLayout(self.body)
         self.body_lay.setContentsMargins(0, 0, px(8), 0)
         self.body_lay.setSpacing(0)
-        self.scroll = _scroll(self.body, 8, 52)
+        self.scroll = scroll(self.body, 8, 52)
         self.lay.addWidget(self.scroll, 1)
-        self.status = _label("", 13, 600, "MUTE")
+        self.status = label("", 13, 600, "MUTE")
         self.lay.addWidget(self.status)
         foot = QHBoxLayout()
         foot.setSpacing(px(8))
@@ -158,9 +158,9 @@ class WriteTagsPanel(_Panel):
             self.rows.append(r)
             self.body_lay.addWidget(r)
         if len(self.items) > MAX_ROWS:
-            self.body_lay.addWidget(_label(tr("…and {n} more.", n=f"{len(self.items) - MAX_ROWS:,}"), 12, 600, "MUTE"))
+            self.body_lay.addWidget(label(tr("…and {n} more.", n=f"{len(self.items) - MAX_ROWS:,}"), 12, 600, "MUTE"))
         if not self.items:
-            self.body_lay.addWidget(_label(tr("Every file already has the tags moum player shows."), 14, 600))
+            self.body_lay.addWidget(label(tr("Every file already has the tags moum player shows."), 14, 600))
         self.body_lay.addStretch(1)
         n = len(self.items)
         self._sub(trn("{n} song differs from its file.", "{n} songs differ from their files.", n))
@@ -197,11 +197,11 @@ class WriteTagsPanel(_Panel):
         if res.cancelled:
             lines.append(tr("Stopped."))
         for l in lines:
-            self.body_lay.addWidget(_label(l, 15, 700))
+            self.body_lay.addWidget(label(l, 15, 700))
         for path, why in res.failed[:30]:
-            self.body_lay.addWidget(_label(f"{path}\n{why}", 12, 500, "MUTE"))
+            self.body_lay.addWidget(label(f"{path}\n{why}", 12, 500, "MUTE"))
         if len(res.failed) > 30:
-            self.body_lay.addWidget(_label(tr("…and {n} more.", n=f"{len(res.failed) - 30:,}"), 12, 600, "MUTE"))
+            self.body_lay.addWidget(label(tr("…and {n} more.", n=f"{len(res.failed) - 30:,}"), 12, 600, "MUTE"))
         self.body_lay.addStretch(1)
         self.status.setText(tr("The old tag values were saved in {name} next to the moum player library.",
                                name=tw.LOG_NAME) if res.written else "")
@@ -322,7 +322,7 @@ STATUS_TEXT = {"changed": "Skipped: the tags changed since moum player wrote the
                "missing": "Skipped: the file is gone", "unreadable": "Skipped: the file cannot be read"}
 
 
-class UndoTagsPanel(_Panel):
+class UndoTagsPanel(Panel):
     """Recent write batches (from tag_write_log.jsonl) -> pick one -> preview (what comes back, what is skipped) ->
     Restore -> result. Signals: closed, batch_chosen(index into `batches`), restore_requested, back_requested,
     cancel_requested."""
@@ -345,7 +345,7 @@ class UndoTagsPanel(_Panel):
         self.lay.setSpacing(px(16))
         self.heading = Heading(tr("Undo tag writes"), "", 26, 1.05, -0.02)
         self.lay.addWidget(self.heading)
-        self.info = _label(tr("Puts the tags (and covers) back the way they were before moum player wrote them. "
+        self.info = label(tr("Puts the tags (and covers) back the way they were before moum player wrote them. "
                               "A file is restored only if its tags are still what moum player wrote; files that "
                               "were changed or moved since are skipped. The values moum player holds for a restored "
                               "song (your edits and the replacement cover from that write) go back too, unless you "
@@ -355,9 +355,9 @@ class UndoTagsPanel(_Panel):
         self.body_lay = QVBoxLayout(self.body)
         self.body_lay.setContentsMargins(0, 0, px(8), 0)
         self.body_lay.setSpacing(px(4))
-        self.scroll = _scroll(self.body, 8, 52)
+        self.scroll = scroll(self.body, 8, 52)
         self.lay.addWidget(self.scroll, 1)
-        self.status = _label("", 13, 600, "MUTE")
+        self.status = label("", 13, 600, "MUTE")
         self.lay.addWidget(self.status)
         foot = QHBoxLayout()
         foot.setSpacing(px(8))
@@ -409,7 +409,7 @@ class UndoTagsPanel(_Panel):
             w.setLayout(row)
             self.body_lay.addWidget(w)
         if not self.batches:
-            self.body_lay.addWidget(_label(tr("Nothing to undo: moum player has not written any tags that can be "
+            self.body_lay.addWidget(label(tr("Nothing to undo: moum player has not written any tags that can be "
                                               "restored."), 14, 600))
         self.body_lay.addStretch(1)
         self._sub(tr("Choose what to undo.") if self.batches else "")
@@ -432,7 +432,7 @@ class UndoTagsPanel(_Panel):
         ok = [it for it in self.plan if it.status == "ok"]
         for it in self.plan[:MAX_ROWS]:
             name = it.path.replace("\\", "/").rsplit("/", 1)[-1]
-            self.body_lay.addWidget(_label(name, 14, 600))
+            self.body_lay.addWidget(label(name, 14, 600))
             if it.status == "ok":
                 text = diff_text(it.diff) or tr("Tags are put back.")
                 if it.cover_note:
@@ -441,9 +441,9 @@ class UndoTagsPanel(_Panel):
                     text = tr("File: {x}", x=text) + "\n" + lib_text(lib.get(it.path))
             else:
                 text = tr(STATUS_TEXT.get(it.status, it.status))
-            self.body_lay.addWidget(_label(text, 12, 500, "MUTE"))
+            self.body_lay.addWidget(label(text, 12, 500, "MUTE"))
         if len(self.plan) > MAX_ROWS:
-            self.body_lay.addWidget(_label(tr("…and {n} more.", n=f"{len(self.plan) - MAX_ROWS:,}"), 12, 600, "MUTE"))
+            self.body_lay.addWidget(label(tr("…and {n} more.", n=f"{len(self.plan) - MAX_ROWS:,}"), 12, 600, "MUTE"))
         self.body_lay.addStretch(1)
         self._sub(tr("Written {t}", t=batch.time.replace("T", " ")[:16]))
         skipped = len(self.plan) - len(ok)
@@ -483,10 +483,10 @@ class UndoTagsPanel(_Panel):
         if res.cancelled:
             lines.append(tr("Stopped."))
         for l in lines:
-            self.body_lay.addWidget(_label(l, 15, 700))
+            self.body_lay.addWidget(label(l, 15, 700))
         for group in (res.skipped, res.failed, res.notes):
             for path, why in group[:30]:
-                self.body_lay.addWidget(_label(f"{path}\n{tr(why)}", 12, 500, "MUTE"))
+                self.body_lay.addWidget(label(f"{path}\n{tr(why)}", 12, 500, "MUTE"))
         self.body_lay.addStretch(1)
         self.status.setText("")
         self._sub(tr("Finished."))

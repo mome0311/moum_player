@@ -20,7 +20,7 @@ from PySide6.QtWidgets import QAbstractButton, QButtonGroup, QGridLayout, QHBoxL
 from ..library import album_lookup as al
 from ..library import store_tracks
 from . import theme
-from .edit_dialog import _Panel
+from .edit_dialog import Panel
 from .i18n import tr, trn
 from .online_panels import _Foot, _label, _LookupBar, _scroll
 from .theme import px, pxf, qc
@@ -272,7 +272,7 @@ class _DiffBox(QWidget):
         self.changed.emit()
 
 
-class AlbumLookupPanel(_Panel):
+class AlbumLookupPanel(Panel):
     """albums: [(name, artist)] to go through, one at a time. Signals: search_requested(i) (look this album up),
     stop_requested(), skip_requested(), apply_requested(diff, write_files), closed()."""
 

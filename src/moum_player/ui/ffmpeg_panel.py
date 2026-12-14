@@ -14,27 +14,20 @@ from __future__ import annotations
 import threading
 
 from PySide6.QtCore import QObject, QRectF, Qt, Signal
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 
 from .. import ffmpeg_setup
-from . import theme
-from .edit_dialog import _Panel
+from .edit_dialog import Panel
 from .i18n import tr
 from .theme import px, pxf, qc
-from .widgets import Heading, PillButton, ProgressBar, Text, painter
+from .widgets import Heading, PillButton, ProgressBar, Text, painter, clear_layout, wrap_label
 
 
 def _mb(n: int) -> str:
     return f"{n / (1024 * 1024):,.1f} MB"
 
 
-def _wrap(text: str, size: float = 13, weight: int = 500, color: str = "MUTE") -> QLabel:
-    lab = QLabel(text)
-    lab.setTextFormat(Qt.TextFormat.PlainText)     # never HTML (review S8)
-    lab.setWordWrap(True)
-    lab.setFont(theme.font(size, weight))
-    lab.setStyleSheet(f"color: {theme.PALETTES[theme.current_name()][color]}; background: transparent;")
-    return lab
+_wrap = wrap_label     # 13 px, 500, muted: the shared helper (review A21)
 
 
 class _InfoBox(QWidget):
@@ -65,7 +58,7 @@ class _Bridge(QObject):
     failed = Signal(str, bool)
 
 
-class FfmpegPanel(_Panel):
+class FfmpegPanel(Panel):
     """`retry_title`: the song that could not be played (offers to play it again when done)."""
 
     closed = Signal()
@@ -96,9 +89,7 @@ class FfmpegPanel(_Panel):
 
     # ---- steps -----------------------------------------------------------------------------------------------
     def rebuild(self) -> None:
-        from .export_panel import _clear
-
-        _clear(self.lay)
+        clear_layout(self.lay)
         self.buttons = {}
         self.bar = self.count = None
         getattr(self, "_" + self.step)()
