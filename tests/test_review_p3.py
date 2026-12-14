@@ -77,6 +77,21 @@ def test_close_now_on_the_note_ends_the_wait_and_the_window_is_locked_meanwhile(
     QApplication.processEvents()
 
 
+def test_close_now_also_skips_the_next_wait(qtbot, deck_db_path):
+    """N1: after "Close now", a second task that is still running (a conversion after a move) is not waited
+    for again - the user already chose to close."""
+    from test_p2_ui import build
+    make_deck_db(deck_db_path, [])
+    win = build(qtbot)
+    win._close_without_waiting()                   # pressed during an earlier wait
+    t = threading.Thread(target=time.sleep, args=(5,), daemon=True)
+    t.start()
+    t0 = time.monotonic()
+    assert win.wait_threads([t], limit=30) is False
+    assert time.monotonic() - t0 < 1
+    assert win.transport.isEnabled() and win.transport.parentWidget().isEnabled()
+
+
 # ---- N2: "copied" and "added" are told apart when copies could not be saved ---------------------------------
 
 def test_import_done_says_added_and_copied_apart(qtbot, deck_db_path):
