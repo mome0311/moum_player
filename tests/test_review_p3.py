@@ -243,3 +243,15 @@ def test_player_db_copy_handles_uri_characters_and_keeps_the_old_copy_on_failure
     assert c.execute("SELECT x FROM t").fetchone() == (42,)     # the previous copy is whole
     c.close()
     assert sorted(p.name for p in out.iterdir()) == ["player.db"]
+
+
+# ---- B21: Find missing files does not offer a file from the recycle bin -----------------------------------------
+
+def test_find_missing_files_skips_the_recycle_bin(tmp_path):
+    from moum_player.library import relink
+    (tmp_path / "$RECYCLE.BIN" / "S-1").mkdir(parents=True)
+    (tmp_path / "$RECYCLE.BIN" / "S-1" / "$R1.flac").write_bytes(b"x" * 10)
+    (tmp_path / "Music").mkdir()
+    (tmp_path / "Music" / "song.flac").write_bytes(b"x" * 10)
+    found = list(relink._audio_files(str(tmp_path)))
+    assert [p.replace("\\", "/").split("/")[-1] for p in found] == ["song.flac"]
