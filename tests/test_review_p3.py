@@ -212,3 +212,34 @@ def test_remove_library_reads_only_the_rows_it_removes(tmp_path):
     assert sorted(r.path for r in gone) == ["/m/1.flac", "/m/3.flac"]
     assert [r.path for r in db.library_rows()] == ["/m/0.flac", "/m/2.flac", "/m/4.flac"]
     db.close()
+
+
+# ---- B20: the USB copy of player.db -----------------------------------------------------------------------------
+
+def test_player_db_copy_handles_uri_characters_and_keeps_the_old_copy_on_failure(tmp_path):
+    import sqlite3
+
+    import pytest
+    from moum_player.library.export_deck_usb import _backup_db
+    folder = tmp_path / "a#b?c%20d"
+    folder.mkdir()
+    src = folder / "player.db"
+    c = sqlite3.connect(src)
+    c.execute("CREATE TABLE t (x)")
+    c.execute("INSERT INTO t VALUES (42)")
+    c.commit()
+    c.close()
+    out = tmp_path / "usb"
+    out.mkdir()
+    _backup_db(src, out / "player.db")
+    c = sqlite3.connect(out / "player.db")
+    assert c.execute("SELECT x FROM t").fetchone() == (42,)
+    c.close()
+    bad = tmp_path / "bad.db"
+    bad.write_bytes(b"not a database" * 100)
+    with pytest.raises(sqlite3.DatabaseError):
+        _backup_db(bad, out / "player.db")
+    c = sqlite3.connect(out / "player.db")
+    assert c.execute("SELECT x FROM t").fetchone() == (42,)     # the previous copy is whole
+    c.close()
+    assert sorted(p.name for p in out.iterdir()) == ["player.db"]
