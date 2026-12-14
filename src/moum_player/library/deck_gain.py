@@ -13,10 +13,10 @@ from __future__ import annotations
 import logging
 import math
 import sqlite3
-
-from .db_ro import connect_ro
 from pathlib import Path
 from typing import Callable
+
+from .db_ro import connect_ro
 
 logger = logging.getLogger(__name__)
 

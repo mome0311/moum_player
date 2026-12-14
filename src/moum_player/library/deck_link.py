@@ -27,11 +27,11 @@ from __future__ import annotations
 import logging
 import os
 import sqlite3
-
-from .db_ro import connect_ro
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from .db_ro import connect_ro
 
 logger = logging.getLogger(__name__)
 

@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from PySide6.QtCore import QObject, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QPen
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QPlainTextEdit, QVBoxLayout, QWidget
 
@@ -31,9 +31,11 @@ from ..audio.sources import OGG_EXTENSIONS, is_opus
 from . import theme
 from .i18n import tr, trn
 from .theme import px, pxf, qc
+from .worker import Worker
 from .widgets import CheckBox, FitScroll, Heading, PillButton, ProgressBar, Segmented, Text, Tile, _Button, breakable, elide, painter, clear_layout, wrap_label
 
 logger = logging.getLogger(__name__)
+_STOPPED = object()                                  # a plan stopped because a newer one replaced it
 
 
 def _ext(path: str) -> str:
@@ -395,15 +397,6 @@ def _restore_scroll(sc, y: int) -> None:
         pass
 
 
-class _Bridge(QObject):
-    """Worker thread -> UI thread (queued: the object lives in the UI thread)."""
-    progress = Signal(object)
-    finished = Signal(object)
-    plan_progress = Signal(object, int, int)       # plan key, files checked, files in all
-    planned = Signal(object, object)               # plan key, the finished plan (None: the destination cannot be read)
-    synced = Signal(object, object)                # moum deck on this PC: plan key, the finished deck_sync plan
-
-
 class ExportPanel(QWidget):
     """drives: [{"id", "name", "kind", "fs", "cap" (GB), "free" (GB), "last"}] - the last one may be the
     "Choose folder…" card (cap 0). songs: number of songs; seconds: their total duration;
@@ -435,14 +428,8 @@ class ExportPanel(QWidget):
         self._plan_cache: tuple | None = None
         self._sync_cache: tuple | None = None
         self._cancel = threading.Event()
-        self._thread: threading.Thread | None = None
-        self._bridge = _Bridge()
-        self._bridge.progress.connect(self._on_progress)
-        self._bridge.finished.connect(self._on_finished)
-        self._bridge.plan_progress.connect(self._on_plan_progress)
-        self._bridge.planned.connect(self._on_planned)
-        self._bridge.synced.connect(self._on_synced)
-        self._sync_run: tuple | None = None          # (key, thread) of the moum deck on this PC plan being made
+        self.job: Worker | None = None               # the export (closing waits for it: review A10)
+        self._sync_run: tuple | None = None          # (key, worker) of the moum deck on this PC plan being made
         self._sync_failed: tuple | None = None       # (key, why) when that plan could not be made (review E2)
         self._plan_run: tuple | None = None          # (key, cancel Event, thread, [checked, total]) of the plan being made
         self._check_lbls: list[QLabel] = []          # the labels that show "Checking files… n/total"
@@ -607,24 +594,24 @@ class ExportPanel(QWidget):
         s = self.state
         tracks = self._export_tracks(provisional=False)  # in memory only: no file is touched here
         root, layout, mode, roots = key[0], s["layout"], s["mode"], list(self.ctx.roots)
-        cancel, counts, bridge = threading.Event(), [0, len(tracks)], self._bridge
+        counts = [0, len(tracks)]
 
-        def prog(done: int, total: int) -> None:
-            counts[0], counts[1] = done, total
-            if done % 25 == 0 or done == total:
-                bridge.plan_progress.emit(key, done, total)
-
-        def body() -> None:
+        def body(job):
+            def prog(done: int, total: int) -> None:
+                counts[0], counts[1] = done, total
+                if done % 25 == 0 or done == total:
+                    job.report((done, total))
             try:
-                p = usb.plan(tracks, root, layout, mode, roots, progress=prog, cancel=cancel.is_set)
+                return usb.plan(tracks, root, layout, mode, roots, progress=prog, cancel=job.cancelled)
             except usb.Cancelled:
-                return
+                return _STOPPED
             except Exception:  # noqa: BLE001 - the destination cannot be read: no plan (can_export says so)
-                p = None
-            bridge.planned.emit(key, p)
-        t = threading.Thread(target=body, name="moum-export-plan", daemon=True)
-        self._plan_run = (key, cancel, t, counts)
-        t.start()
+                return None
+        job = Worker(body, name="moum-export-plan", owner=self,
+                     on_progress=lambda a: self._on_plan_progress(key, *a),
+                     on_done=lambda p: p is _STOPPED or self._on_planned(key, p))
+        self._plan_run = (key, job.cancel, job, counts)
+        job.start()
 
     def _on_plan_progress(self, key, done: int, total: int) -> None:
         if self._plan_run is None or self._plan_run[0] != key:
@@ -712,18 +699,16 @@ class ExportPanel(QWidget):
 
         s = self.state
         db, tracks, comment, moves = self.ctx.deck_db, self._export_tracks(), s["comment"], list(self.ctx.moves)
-        bridge = self._bridge
 
-        def body() -> None:
+        def body(_job):
             try:
-                p = deck_sync.plan(db, tracks, with_comment=comment, moves=moves)
+                return deck_sync.plan(db, tracks, with_comment=comment, moves=moves)
             except Exception as exc:  # noqa: BLE001 - shown on the panel instead of "Reading…" forever (E2)
                 logger.warning("moum deck plan failed", exc_info=True)
-                p = str(exc) or type(exc).__name__
-            bridge.synced.emit(key, p)
-        t = threading.Thread(target=body, name="moum-export-sync-plan", daemon=True)
-        self._sync_run = (key, t)
-        t.start()
+                return str(exc) or type(exc).__name__
+        job = Worker(body, name="moum-export-sync-plan", owner=self, on_done=lambda p: self._on_synced(key, p))
+        self._sync_run = (key, job)
+        job.start()
 
     def _on_synced(self, key, p) -> None:
         run = self._sync_run
@@ -1579,7 +1564,7 @@ class ExportPanel(QWidget):
     def busy(self) -> bool:
         """Running - and also when the worker has ended but its result has not reached _on_finished yet: closing
         then would skip deck's reload, forgetting the settled moves and remembering the run (review A19)."""
-        return self._thread is not None
+        return self.job is not None and self.job.running()
 
     def cancel(self) -> None:
         """Esc / clicking outside while running: stop (the drive's library is still written for what was
@@ -1594,10 +1579,8 @@ class ExportPanel(QWidget):
 
     def wait(self, timeout: float = 30.0) -> bool:
         """Tests / shutdown: wait for the worker (the result is delivered by the queued signal)."""
-        t = self._thread
-        if t is not None:
-            t.join(timeout)
-        return t is None or not t.is_alive()
+        job = self.job
+        return job is None or job.join(timeout)
 
     def start(self) -> None:
         ok, _why = self.can_export()
@@ -1621,19 +1604,12 @@ class ExportPanel(QWidget):
         self.state.update(result=None, error="", show_log=False, phase_text="", count_text="", left_text="",
                           file="", ejected=False)
         self.show_step("running", 0.0)
-        bridge = self._bridge
+        from ..library.deck_sync import DeckBusy
 
-        def report(d: dict) -> None:
-            bridge.progress.emit(d)
-
-        def body():
-            try:
-                out = work(report)
-            except Exception as exc:  # noqa: BLE001 - shown on the error screen
-                out = exc
-            bridge.finished.emit(out)
-        self._thread = threading.Thread(target=body, name="moum-export", daemon=True)
-        self._thread.start()
+        # an exception is shown on the error screen (DeckBusy: moum deck is open - not worth a warning in the log)
+        self.job = Worker(lambda job: work(job.report), name="moum-export", cancel=self._cancel, owner=self,
+                          expected=(DeckBusy,), on_progress=self._on_progress, on_done=self._on_finished,
+                          on_failed=self._on_finished).start()
 
     def _run_deck_usb(self) -> None:
         from ..library import export_deck_usb as usb
@@ -1772,7 +1748,6 @@ class ExportPanel(QWidget):
 
         s = self.state
         f = s["format"]
-        self._thread = None
         if f == "deck_pc" and self.ctx is not None and self.ctx.after_deck_write is not None:
             self.ctx.after_deck_write()            # read deck's library again (also after a refusal)
         if isinstance(out, DeckBusy):

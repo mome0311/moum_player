@@ -21,7 +21,7 @@ import threading
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtCore import QSize
 from PySide6.QtWidgets import QHBoxLayout, QScrollArea, QVBoxLayout, QWidget
 
@@ -33,6 +33,7 @@ from .edit_dialog import Panel
 from .i18n import tr, trn
 from .theme import px
 from .widgets import Heading, PillButton, ProgressBar, Segmented, Text, Toggle, breakable, clear_layout, plain_tip, wrap_label
+from .worker import Worker
 
 logger = logging.getLogger(__name__)
 
@@ -53,14 +54,6 @@ def size_text(n: int) -> str:
 _wrap = wrap_label     # 13 px, 500, muted: the shared helper (review A21)
 
 
-class _Bridge(QObject):
-    progress = Signal(str, int, int, str)
-    scanned = Signal(object)
-    batch = Signal(object, object)
-    finished = Signal(object, object)
-    failed = Signal(str)
-
-
 class _Throttle:
     """Progress from the worker at most every PROGRESS_EVERY seconds (and always the last one)."""
 
@@ -71,7 +64,7 @@ class _Throttle:
         now = time.monotonic()
         if now - self.last >= PROGRESS_EVERY or (total and done >= total) or phase == "done":
             self.last = now
-            self.emit(phase, int(done), int(total), name)
+            self.emit((phase, int(done), int(total), name))
 
 
 class ImportPanel(Panel):
@@ -110,13 +103,7 @@ class ImportPanel(Panel):
         self.unsaved: list[str] = []                # copied into the library folder, but not saved (review A11)
         self.prog = ("finding", 0, 0, "")
         self._cancel = threading.Event()
-        self._thread: threading.Thread | None = None
-        self.bridge = _Bridge()
-        self.bridge.progress.connect(self._on_progress)
-        self.bridge.scanned.connect(self._on_scanned)
-        self.bridge.batch.connect(self._on_batch)
-        self.bridge.finished.connect(self._on_finished)
-        self.bridge.failed.connect(self._on_failed)
+        self.job: Worker | None = None              # the scan, then the import (closing waits for it: review A10)
         self.setAccessibleName(tr("Import"))
         self.lay = QVBoxLayout(self)
         self.lay.setContentsMargins(px(28), px(28), px(28), px(28))
@@ -142,8 +129,8 @@ class ImportPanel(Panel):
 
     def wait(self, timeout: float = 30.0) -> None:
         """Tests: wait for the worker (its results still arrive through the event loop)."""
-        if self._thread is not None:
-            self._thread.join(timeout)
+        if self.job is not None:
+            self.job.join(timeout)
 
     def to_import(self) -> list[importer.Item]:
         if self.scan_res is None:
@@ -487,44 +474,48 @@ class ImportPanel(Panel):
 
     # ---- the work -------------------------------------------------------------------------------------------
     def start_scan(self) -> None:
-        if self._thread is not None and self._thread.is_alive():
+        if self._working():
             return
         self._cancel.clear()
         self.step = "scanning"
         self.prog = ("finding", 0, 0, "")
         self.rebuild()
-        b = self.bridge
         entries = self.win.import_index_entries()
         types = list(self.win.settings.get("import_types"))
         ffmpeg = self.win.ffmpeg_available()
         inputs, xml, network = list(self.inputs), self.itunes_xml, self.include_network
-        prog = _Throttle(b.progress.emit)
 
-        def work():
-            try:
-                index = importer.LibraryIndex(entries)
-                itunes = parse_itunes_library(xml, include_network=network) if xml else None
-                res = importer.scan(inputs, types, ffmpeg, index, progress=prog, cancel=self._cancel.is_set,
-                                    itunes=itunes, itunes_xml=xml)
-            except ITunesLibraryError as exc:
-                b.failed.emit(str(exc))
-            except Exception as exc:  # noqa: BLE001 - any surprise ends in the failed step, not a crash
-                b.failed.emit(f"unexpected error: {exc}")
-            else:
-                b.scanned.emit(res)
+        def work(job):
+            index = importer.LibraryIndex(entries)
+            itunes = parse_itunes_library(xml, include_network=network) if xml else None
+            return importer.scan(inputs, types, ffmpeg, index, progress=_Throttle(job.report), cancel=job.cancelled,
+                                 itunes=itunes, itunes_xml=xml)
 
-        self._thread = threading.Thread(target=work, name="import-scan", daemon=True)
-        self._thread.start()
+        self._start(work, "import-scan", self._on_scanned, expected=(ITunesLibraryError,))
+
+    def _working(self) -> bool:
+        return self.job is not None and self.job.running()
+
+    def _start(self, work, name: str, done, expected=(), batch=None) -> None:
+        self.job = Worker(work, name=name, cancel=self._cancel, owner=self, expected=expected,
+                          on_progress=lambda a: self._on_progress(*a), on_batch=batch, on_done=done,
+                          on_failed=self._on_error).start()
+
+    def _on_error(self, exc: BaseException) -> None:
+        if isinstance(exc, ITunesLibraryError):
+            self._on_failed(str(exc))
+        else:                                       # any surprise ends in the failed step, not a crash
+            self._on_failed(f"unexpected error: {exc}")
 
     def include_network_songs(self) -> None:
         """The person chose to include the iTunes songs on other computers: read the library again."""
-        if self.include_network or self._thread is not None and self._thread.is_alive():
+        if self.include_network or self._working():
             return
         self.include_network = True
         self.start_scan()
 
     def start_run(self) -> None:
-        if self._thread is not None and self._thread.is_alive() or self.scan_res is None:
+        if self._working() or self.scan_res is None:
             return
         if not self.to_import():
             return
@@ -538,27 +529,20 @@ class ImportPanel(Panel):
         self.step = "running"
         self.prog = ("adding", 0, len(self.to_import()), "")
         self.rebuild()
-        b = self.bridge
         o = dict(self.opts)
         scan_res, deck_db = self.scan_res, self.deck_db
-        prog = _Throttle(b.progress.emit)
 
-        def work():
+        def work(job):
             link = None
-            try:
-                res = importer.run(scan_res, o["mode"], o["dest"], o["layout"], o["duplicates"], o["fix"],
-                                   on_rows=lambda rows, fx: b.batch.emit(rows, fx), progress=prog,
-                                   cancel=self._cancel.is_set, remix_dir=o.get("remix_dir"), known_albums=o.get("known_albums"))
-                if o["deck"] and res.deck_folders and not res.cancelled:
-                    b.progress.emit("deck", 0, 0, "")
-                    link = deck_link.register_folders(deck_db, res.deck_folders)
-            except Exception as exc:  # noqa: BLE001
-                b.failed.emit(f"unexpected error: {exc}")
-                return
-            b.finished.emit(res, link)
+            res = importer.run(scan_res, o["mode"], o["dest"], o["layout"], o["duplicates"], o["fix"],
+                               on_rows=lambda rows, fx: job.send((rows, fx)), progress=_Throttle(job.report),
+                               cancel=job.cancelled, remix_dir=o.get("remix_dir"), known_albums=o.get("known_albums"))
+            if o["deck"] and res.deck_folders and not res.cancelled:
+                job.report(("deck", 0, 0, ""))
+                link = deck_link.register_folders(deck_db, res.deck_folders)
+            return res, link
 
-        self._thread = threading.Thread(target=work, name="import-run", daemon=True)
-        self._thread.start()
+        self._start(work, "import-run", lambda r: self._on_finished(*r), batch=lambda a: self._on_batch(*a))
 
     # ---- results (UI thread) -----------------------------------------------------------------------------------
     def _on_progress(self, phase: str, done: int, total: int, name: str) -> None:

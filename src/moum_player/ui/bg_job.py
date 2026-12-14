@@ -17,6 +17,7 @@ from .edit_dialog import Panel
 from .i18n import tr
 from .theme import px
 from .widgets import Heading, PillButton, ProgressBar, wrap_label
+from .worker import Worker  # noqa: F401 - re-exported: the shared background job (review A22)
 
 _STEP = re.compile(r"^(\d+)/(\d+)$")
 

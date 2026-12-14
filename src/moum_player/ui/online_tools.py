@@ -9,9 +9,7 @@ the user ticks it. moum deck's database is never written.
 from __future__ import annotations
 
 import logging
-import threading
 
-from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtGui import QImage
 
 from ..library import cover_fetch, overrides, tag_suggest
@@ -20,54 +18,26 @@ from ..library.player_db import Override, PlayerDBError
 from .bg_job import busy, leave, open_panel
 from .i18n import tr, trn
 from .net_errors import friendly
+from .worker import Worker
 
 logger = logging.getLogger(__name__)
 
 FETCHER = default_fetcher            # tests: online_tools.FETCHER = lambda: FakeFetcher()
 
 
-class _Bridge(QObject):
-    row = Signal(int, object)        # (index, result) for one album / song
-    prog = Signal(str)
-    fin = Signal(object)
+def _start(win, work, on_row=None, on_prog=None, on_fin=None):
+    """Run work(job) on a thread (a ui.worker.Worker): job.report(text) -> on_prog, job.send((index, result)) ->
+    on_row(index, result), the result -> on_fin; all on the UI thread, on_fin not once the window is closing."""
+    job = Worker(work, name="moum-online", on_progress=on_prog,
+                 on_batch=(lambda a: on_row(*a)) if on_row is not None else None,
+                 on_done=on_fin, gate=lambda: getattr(win, "_closing", False))
 
-
-class _Job:
-    def __init__(self):
-        self.cancel = threading.Event()
-        self.thread: threading.Thread | None = None
-        self.bridge = _Bridge()
-
-
-def _start(win, work, on_row=None, on_prog=None, on_fin=None) -> _Job:
-    """Run work(job) on a thread; job.bridge.row/prog/fin come back on the UI thread."""
-    job = _Job()
-    q = Qt.ConnectionType.QueuedConnection
-    if on_row is not None:
-        job.bridge.row.connect(on_row, q)
-    if on_prog is not None:
-        job.bridge.prog.connect(on_prog, q)
-
-    def fin(r):
+    def ended():
         if getattr(win, "_online_job", None) is job:
             win._online_job = None
-        if on_fin is not None and not getattr(win, "_closing", False):
-            on_fin(r)
-
-    job.bridge.fin.connect(fin, q)
-
-    def run():
-        try:
-            r = work(job)
-        except Exception as exc:  # noqa: BLE001 - a lookup never takes the window down
-            logger.warning("online lookup failed", exc_info=True)
-            r = exc
-        job.bridge.fin.emit(r)
-
-    job.thread = threading.Thread(target=run, name="moum-online", daemon=True)
+    job.ended.append(ended)
     win._online_job = job
-    job.thread.start()
-    return job
+    return job.start()
 
 
 def wait(win, timeout: float = 30.0) -> None:
@@ -213,8 +183,8 @@ def look_up_covers(win, panel) -> None:
                 break
             if need.candidates:                            # looked up before (the list was rebuilt): keep it
                 continue
-            job.bridge.prog.emit(tr("Looking up {i} of {n}…", i=i + 1, n=total))
-            job.bridge.row.emit(i, ("looking", None))
+            job.report(tr("Looking up {i} of {n}…", i=i + 1, n=total))
+            job.send((i, ("looking", None)))
             try:
                 if not need.barcode and need.paths:
                     need.barcode = cover_fetch.read_barcode(need.paths[0])      # a BARCODE / UPC tag, if the files have one
@@ -225,10 +195,10 @@ def look_up_covers(win, panel) -> None:
                     need.current_size = cover_fetch.current_cover_size(need.art_path)
                     best = cover_fetch.pick_better(cands, need.current_size, need.name, need.artist)
                     need.better = best.full_url if best is not None else ""
-                job.bridge.row.emit(i, (cands, ""))
+                job.send((i, (cands, "")))
             except (OfflineError, ValueError, AttributeError, TypeError, KeyError) as exc:
                 offline += 1
-                job.bridge.row.emit(i, ([], friendly(exc)))
+                job.send((i, ([], friendly(exc))))
                 if offline >= 3 and offline == i + 1:      # nothing reachable at all: stop asking
                     return "offline"
         return "stopped" if job.cancel.is_set() else "done"
@@ -267,7 +237,7 @@ def _save_covers(win, panel, picks, embed: bool, closed) -> None:
         for i, (need, cand) in enumerate(picks):
             if job.cancel.is_set():
                 return ("stopped", out)
-            job.bridge.prog.emit(tr("Downloading {i} of {n}…", i=i + 1, n=total))
+            job.report(tr("Downloading {i} of {n}…", i=i + 1, n=total))
             try:
                 out.append((need, cover_fetch.fetch_full(cand, fetcher)))
             except (OfflineError, LookupError, ValueError, AttributeError, TypeError) as exc:
@@ -506,12 +476,12 @@ def look_up_tags(win, panel) -> None:
         for i, s in enumerate(suggs):
             if job.cancel.is_set():
                 break
-            job.bridge.prog.emit(tr("Looking up {i} of {n}…", i=i + 1, n=total))
+            job.report(tr("Looking up {i} of {n}…", i=i + 1, n=total))
             try:
                 new = tag_suggest.suggest_online(s.track, fetcher, s)
                 if any(src == "musicbrainz" for _o, _n, src in new.changes.values()):
                     found[0] += 1
-                job.bridge.row.emit(i, new)
+                job.send((i, new))
             except (OfflineError, ValueError, AttributeError, TypeError, KeyError):
                 offline += 1
                 if offline >= 3 and offline == i + 1:
@@ -847,7 +817,7 @@ def _album_apply(win, sess: _AlbumSession, diff, write: bool) -> None:
 
     def work(job):
         res = tw.write_files(files, log, job.cancel.is_set,
-                             lambda i, m: job.bridge.prog.emit(tr("Writing {i} of {n}…", i=min(i + 1, m), n=m)))
+                             lambda i, m: job.report(tr("Writing {i} of {n}…", i=min(i + 1, m), n=m)))
         win.request_deck_rescan(res.written)
         return res
 

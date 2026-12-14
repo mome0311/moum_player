@@ -184,6 +184,11 @@ class ShutdownMixin:
             if job is not None:                           # until it stops: files moved so far must reach player.db
                 self.wait_threads([job.thread])
             QApplication.processEvents()                  # a stopped job's result (files moved so far) is stored
+        online = getattr(self, "_online_job", None)
+        if online is not None and online.is_alive():  # a lookup / tag write: stops after the current file (review W2)
+            online.cancel.set()
+            self.wait_threads([online.thread])
+            QApplication.processEvents()                  # what it wrote reaches player.db
         self.close_settings_window()
         self.close_convert_window(wait=True)          # a running conversion is stopped and its result stored first
         self.close_cd_import_window(force=True)       # a running rip is stopped; the finished tracks are registered
@@ -191,6 +196,7 @@ class ShutdownMixin:
         for job in list(self._jobs):
             job.cancel.set()
             job.thread.join(2)
+        QApplication.processEvents()                  # their last batches (BPM values) are still stored (review W3)
         self.timer.stop()
         app = QApplication.instance()
         if app is not None:
