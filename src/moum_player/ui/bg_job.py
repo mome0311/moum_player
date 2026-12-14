@@ -167,7 +167,9 @@ def run_in_overlay(win, title: str, label: str, work, done, back_to=None):
     """See the module docstring. `back_to`: the Settings section to return to (default: the one the
     panel being replaced was opened from). `done(result, cancelled)` may open a new panel (it then
     replaces the progress one); otherwise the overlay is closed and Settings reopened. `result` is an
-    Exception when `work` raised. Returns the job (None when another busy panel is in the way)."""
+    Exception when `work` raised. Returns the job (None when another busy panel is in the way, or moum player is closing)."""
+    if getattr(win, "_shutdown_done", False):        # closing: nothing new starts (it would be cut short: review W4)
+        return None
     if busy(win):                                    # never cancel a running job by starting another
         win.show_toast(tr("Another task is still running. Wait for it or cancel it first."), 4000, dot="WARN")
         return None
