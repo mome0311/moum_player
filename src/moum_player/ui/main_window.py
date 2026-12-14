@@ -2964,7 +2964,7 @@ class MainWindow(QMainWindow):
                 changed = r.updated + r.missing
                 if changed:
                     try:
-                        self.pdb.add_library(changed)
+                        self.pdb.update_library(changed)   # not add: the library may have changed meanwhile
                     except PlayerDBError as exc:
                         self.show_toast(tr("The changes could not be saved: {detail}", detail=str(exc)))
                 self._own_changed()

@@ -210,3 +210,24 @@ def test_sidecar_written_atomically_with_a_backup(lib, tmp_path):
     p = usb.plan(ts, drive, "deck", "add")
     assert [i.status for i in p.items] == [usb.UNCHANGED] * 3
     assert not any("(2)" in i.rel for i in p.items)
+
+
+# ---- A5: a rescan does not bring back songs removed or moved while it ran ---------------------------------------------
+
+def test_rescan_results_update_only_songs_still_in_place(tmp_path):
+    from moum_player.library.player_db import LibRow, PlayerDB
+    db = PlayerDB(tmp_path / "player.db")
+    a, b, c = (LibRow(path=str(tmp_path / f"{n}.flac"), title=n, bpm=120.0 if n == "a" else None) for n in "abc")
+    db.add_library([a, b, c])
+    snapshot = [dataclasses.replace(r) for r in db.library_rows()]       # what the rescan started from
+    # while it ran: b was removed, c was moved by Organise
+    db.conn.execute("DELETE FROM library WHERE id=?", (b.id,))
+    db.relocate([(c.path, str(tmp_path / "moved" / "c.flac"))])
+    for r in snapshot:
+        r.title, r.missing, r.bpm = r.title.upper(), True, 99.0
+    assert db.update_library(snapshot) == 1
+    rows = {r.path: r for r in db.library_rows()}
+    assert sorted(rows) == sorted([a.path, str(tmp_path / "moved" / "c.flac")])   # b not back, no ghost of c
+    assert rows[a.path].title == "A" and rows[a.path].missing and rows[a.path].bpm == 120.0   # BPM kept
+    assert rows[str(tmp_path / "moved" / "c.flac")].title == "c"
+    db.close()
