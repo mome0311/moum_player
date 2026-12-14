@@ -127,19 +127,24 @@ class Settings:
     def __init__(self, path: Path | None = None):
         self.path = Path(path) if path else paths.settings_path()
         self.data: dict = dict(DEFAULTS)
+        self._unread = False             # the file is there but could not be read: kept aside before the next save
         self.load()
 
     def load(self) -> None:
         self.data = {k: (dict(v) if isinstance(v, dict) else list(v) if isinstance(v, list) else v)
                      for k, v in DEFAULTS.items()}
+        self._unread = False
         try:
             raw = json.loads(self.path.read_text(encoding="utf-8"))
         except FileNotFoundError:
             return
         except (OSError, ValueError):
-            logger.warning("settings.json unreadable; using defaults")
+            logger.warning("settings.json unreadable; using defaults (the file is kept aside before it is replaced)")
+            self._unread = True
             return
         if not isinstance(raw, dict):
+            logger.warning("settings.json is not a settings file; using defaults (the file is kept aside)")
+            self._unread = True
             return
         for key, default in DEFAULTS.items():
             if key not in raw:
@@ -235,11 +240,30 @@ class Settings:
             raise KeyError(key)
         self.data[key] = value
 
+    def _keep_aside(self) -> None:
+        """A settings file that could not be read is copied to settings.json.broken-<time> before it is replaced, so
+        the person's folders and lists can still be found in it (review B18)."""
+        import shutil
+        import time
+
+        if not self.path.is_file():
+            self._unread = False
+            return
+        aside = self.path.with_name(f"{self.path.name}.broken-{time.strftime('%Y%m%d-%H%M%S')}")
+        shutil.copy2(self.path, aside)            # OSError: not saved this time, tried again next time
+        logger.warning("unreadable settings kept as %s", aside.name)
+        self._unread = False
+
     def save(self) -> bool:
         tmp = self.path.with_suffix(".json.tmp")
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp.write_text(json.dumps(self.data, indent=2, ensure_ascii=False), encoding="utf-8")
+            if self._unread:
+                self._keep_aside()
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.write(json.dumps(self.data, indent=2, ensure_ascii=False))
+                f.flush()
+                os.fsync(f.fileno())              # a power cut never leaves an empty settings file (review B18)
             os.replace(tmp, self.path)
             return True
         except OSError:

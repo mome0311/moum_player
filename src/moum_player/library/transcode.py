@@ -20,6 +20,7 @@ catalog_no, compilation).
 """
 from __future__ import annotations
 
+import glob
 import os
 import subprocess
 import sys
@@ -307,7 +308,7 @@ def _finish(dst: Path, write, tags, cover) -> Path:
     except Exception as exc:  # noqa: BLE001 - libsndfile / mutagen raise many kinds
         raise TranscodeError(f"The audio could not be converted: {exc}") from exc
     finally:
-        for p in (tmp, tmp.with_name(f".{tmp.name}.moum-tmp")):        # tag_writer's own temp
+        for p in (tmp, *tmp.parent.glob(f".{glob.escape(tmp.name)}.*moum-tmp")):     # tag_writer's own temp
             try:
                 p.unlink()
             except OSError:

@@ -52,3 +52,97 @@ def test_automatic_backups_are_daily_and_separate(lib):  # noqa: F811
         deck_sync.apply(deck_sync.plan(db, ts), is_running=lambda: False, backup="auto")
     assert len(list(db.parent.glob(f"{db.name}.auto-backup-*.zip"))) == 1
     assert sorted(db.parent.glob(f"{db.name}.backup-*.zip")) == manual
+
+
+# ---- B17: writes to the same file never overlap, and each has a temp file of its own -----------------------------
+def test_tag_writes_to_one_file_wait_for_each_other(tmp_path, monkeypatch):
+    import threading
+    import time
+
+    from moum_player.library import tag_writer as tw
+    from p2_helpers import make_song
+
+    song = make_song(tmp_path / "a.flac", "Old", "A", "B", value=0.3)
+    inside, most, temps = [0], [0], set()
+    real = tw._write_file
+
+    def slow(tmp, *a, **k):
+        inside[0] += 1
+        most[0] = max(most[0], inside[0])
+        temps.add(str(tmp))
+        time.sleep(0.05)
+        try:
+            return real(tmp, *a, **k)
+        finally:
+            inside[0] -= 1
+    monkeypatch.setattr(tw, "_write_file", slow)
+    ths = [threading.Thread(target=tw.write_tags, args=(song, {"title": f"T{i}"})) for i in range(4)]
+    for t in ths:
+        t.start()
+    for t in ths:
+        t.join()
+    assert most[0] == 1 and len(temps) == 4
+    assert tw.read_tags(song)["title"] in {f"T{i}" for i in range(4)}
+    assert not list(tmp_path.glob(".*moum-tmp*"))
+
+
+# ---- B18: settings are flushed to disk, and a file that cannot be read is kept aside ----------------------------
+def test_unreadable_settings_are_kept_aside(tmp_path):
+    from moum_player.settings import Settings
+
+    p = tmp_path / "settings.json"
+    p.write_text('{"volume": 0.5, "deck_db_path": "D:/deck', encoding="utf-8")      # cut short
+    s = Settings(p)
+    assert s.get("volume") == Settings(tmp_path / "none.json").get("volume")
+    assert s.save()
+    aside = list(tmp_path.glob("settings.json.broken-*"))
+    assert len(aside) == 1 and "D:/deck" in aside[0].read_text(encoding="utf-8")
+    assert Settings(p).save() and len(list(tmp_path.glob("settings.json.broken-*"))) == 1   # only once
+    assert not list(tmp_path.glob("*.tmp"))
+
+
+# ---- R1: a tag write that begins while a song is being opened still gets the file ---------------------------------
+def _opening_then_held(monkeypatch, e, path):
+    from moum_player.audio import engine as eng
+
+    real, opened = eng.TrackStream, []
+
+    def opening(p, *a, **k):
+        s = real(p, *a, **k)
+        opened.append(s)
+        if str(p) == str(path):
+            e.hold_file(str(p))                  # the write starts between the open and the hand-over
+        return s
+    monkeypatch.setattr(eng, "TrackStream", opening)
+    return opened
+
+
+def test_prefetch_that_opened_during_a_tag_write_is_not_kept(tmp_path, monkeypatch):
+    from test_engine import consts, make_engine, run
+
+    a, b = consts(tmp_path, (8000 * 2, 0.25), (8000 * 2, 0.5))
+    e = make_engine(prefetch_sec=10.0)
+    e.set_queue([a, b], 0)
+    opened = _opening_then_held(monkeypatch, e, b.path)
+    run(e, 2, block=500)
+    late = [s for s in opened if str(s.path) == str(b.path)]
+    assert late and all(s._closed for s in late) and e._next is None
+    monkeypatch.undo()
+    e.release_file(b.path)
+    e.service()
+    assert e._next is not None and e._next[1] is not None
+
+
+def test_song_started_during_a_tag_write_waits_for_it(tmp_path, monkeypatch):
+    from moum_player.audio.engine import PLAYING
+    from test_engine import consts, make_engine
+
+    a, b = consts(tmp_path, (8000 * 2, 0.25), (8000 * 2, 0.5))
+    e = make_engine()
+    opened = _opening_then_held(monkeypatch, e, b.path)
+    e.set_queue([a, b], 1)                              # the person double-clicks the song being written
+    assert e._cur is None and all(s._closed for s in opened) and e.state == PLAYING
+    monkeypatch.undo()
+    e.release_file(b.path)
+    e.service()
+    assert e._cur is not None and str(e._cur.path) == str(b.path)
