@@ -19,6 +19,7 @@ pytestmark = pytest.mark.skipif(sys.platform == "win32" or not shutil.which("bas
 FAKE_GH = r'''#!/usr/bin/env bash
 echo "gh $*" >> "$FAKE_LOG"
 case "$*" in
+  *"--jq .draft"*) echo "${FAKE_DRAFT:-true}" ;;
   *"-X POST"*) echo 99 ;;
   *"-X DELETE"*) ;;
   *"/assets?per_page"*) cat "$FAKE_ASSETS" ;;
@@ -28,7 +29,7 @@ esac
 FAKE_CURL = '#!/usr/bin/env bash\necho "curl $*" >> "$FAKE_LOG"\n'
 
 
-def run(tmp_path, tag, releases, assets=()):
+def run(tmp_path, tag, releases, assets=(), draft_now="true"):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     for name, text in (("gh", FAKE_GH), ("curl", FAKE_CURL)):
@@ -42,7 +43,7 @@ def run(tmp_path, tag, releases, assets=()):
     log.write_text("")
     env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "GH_TOKEN": "t", "GH_REPO": "o/r",
            "FAKE_LOG": str(log), "FAKE_RELEASES": str(tmp_path / "releases.json"),
-           "FAKE_ASSETS": str(tmp_path / "assets.json")}
+           "FAKE_ASSETS": str(tmp_path / "assets.json"), "FAKE_DRAFT": draft_now}
     res = subprocess.run(["bash", str(SCRIPT), tag, str(exe)], env=env, capture_output=True, text=True)
     return res, log.read_text().splitlines()
 
@@ -77,3 +78,12 @@ def test_the_tag_is_data_to_jq_not_part_of_the_filter(tmp_path):
     res, log = run(tmp_path, tag, [{"id": 5, "tag_name": "v9.9.9", "draft": False}])
     assert res.returncode == 0, res.stderr       # no match: a new draft, the published release untouched
     assert "release id: 99" in res.stdout and not any("releases/5/" in x for x in log)
+
+
+def test_a_draft_published_by_hand_meanwhile_keeps_its_files(tmp_path):
+    """Review R1: the draft flag is read again just before a file is replaced or added."""
+    res, log = run(tmp_path, "v9.9.9", [{"id": 5, "tag_name": "v9.9.9", "draft": True}],
+                   [{"id": 7, "name": "moum_player-9.9.9-Setup.exe"}], draft_now="false")
+    assert res.returncode != 0 and "published meanwhile" in res.stderr
+    assert any("releases/5 --jq .draft" in x for x in log)
+    assert not [x for x in log if "DELETE" in x or x.startswith("curl")]

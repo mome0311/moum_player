@@ -190,6 +190,33 @@ def test_a_lock_that_differs_from_the_requirements_stops_the_build(tmp_path, mon
         bi.check_lock(cfg, req)
 
 
+def test_option_lines_and_repeated_packages_stop_the_check(tmp_path, monkeypatch):
+    """Review L1-L3: what the check reads is what pip installs - no -r / index option in the requirements or the
+    lock, no line it does not understand, and each package once in the lock."""
+    req = tmp_path / "req.txt"
+    lock = tmp_path / "lock.txt"
+    monkeypatch.setattr(bi, "ROOT", tmp_path)
+    cfg = {**CFG, "dependencies": {**CFG["dependencies"], "lock": "lock.txt"}}
+    good = "numpy==2.5.3 \\\n    --hash=sha256:aa\n"
+    lock.write_text(good, encoding="utf-8")
+    req.write_text("numpy==2.5.3\n-r more.txt\n", encoding="utf-8")
+    with pytest.raises(bi.BuildError, match="option lines are not supported"):
+        bi.check_lock(cfg, req)
+    req.write_text("numpy==2.5.3   # sample buffers\n", encoding="utf-8")
+    assert bi.check_lock(cfg, req) == lock
+    for bad, why in (("--extra-index-url https://example.invalid/simple\n", "unexpected line"),
+                     ("-r more.txt\n", "unexpected line"),
+                     ("--index-url https://example.invalid/simple\n", "unexpected line"),
+                     ("numpy==2.5.3 \\\n    --hash=sha256:bb\n", "numpy is listed twice"),
+                     ("numpy==2.5.3 --no-binary numpy\n", "unexpected line")):
+        lock.write_text(good + bad, encoding="utf-8")
+        with pytest.raises(bi.BuildError, match=why):
+            bi.check_lock(cfg, req)
+    lock.write_text('numpy==2.5.3 ; sys_platform == "win32" \\\n    --hash=sha256:aa\nmutagen==1 --hash=sha256:cc\n',
+                    encoding="utf-8")
+    assert bi.lock_pins(lock) == {"numpy": "2.5.3", "mutagen": "1"}   # a marker, a hash on the same line
+
+
 def test_pip_installs_only_the_hashed_lock_and_a_release_needs_it(tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr(bi.subprocess, "run", lambda cmd, **k: calls.append(cmd))
