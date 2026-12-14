@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .models import Playlist, Track
+from .db_ro import connect_ro
 
 OWN_ID_BASE = 1 << 40            # = ui.main_window.OWN_ID_BASE: ids of the player's own songs
 
@@ -243,8 +244,7 @@ def read_deck_extras(deck_db: str | Path, deck_ids: list[int], waveforms: bool =
         return out
     conn = None
     try:
-        conn = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=2.0)
-        conn.execute("PRAGMA query_only=ON")
+        conn = connect_ro(path, timeout=2.0)
         out.user_version = int(conn.execute("PRAGMA user_version").fetchone()[0])
         out.schema_sql = [r[0] for r in conn.execute(
             "SELECT sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' "

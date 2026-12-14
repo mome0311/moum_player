@@ -24,7 +24,6 @@ the music folder for copies, else the folders the songs were imported from.
 """
 from __future__ import annotations
 
-import hashlib
 import logging
 import os
 import re
@@ -37,6 +36,7 @@ from pathlib import Path
 from . import mojibake, single_remix, skip_folders
 from .player_db import LibRow, path_key
 from .tags import FileTags, read_file_tags
+from .fs_util import file_size, is_inside, sha256_file
 
 logger = logging.getLogger(__name__)
 
@@ -145,26 +145,11 @@ def signature(title: str, artist: str, album: str) -> tuple | None:
 
 
 def file_digest(path: str, cancel: Callable[[], bool] | None = None) -> str | None:
-    h = hashlib.sha256()
-    try:
-        with open(path, "rb") as f:
-            while True:
-                if cancel is not None and cancel():
-                    raise Cancelled()
-                b = f.read(COPY_CHUNK)
-                if not b:
-                    break
-                h.update(b)
-    except OSError:
-        return None
-    return h.hexdigest()
+    def check() -> None:
+        if cancel is not None and cancel():
+            raise Cancelled()
 
-
-def _size(path: str) -> int | None:
-    try:
-        return os.stat(path).st_size
-    except OSError:
-        return None
+    return sha256_file(path, COPY_CHUNK, check)
 
 
 class LibraryIndex:
@@ -375,7 +360,7 @@ def _classify(it: Item, index: LibraryIndex, batch_sigs: dict, cancel) -> None:
     sigs.discard(None)
     for sig in sigs:
         for other in index.matches(sig, t.duration):
-            if _size(other) == t.size and t.size:
+            if file_size(other) == t.size and t.size:
                 if it.digest is None:
                     it.digest = file_digest(it.path, cancel)
                 if it.digest is not None and file_digest(other, cancel) == it.digest:
@@ -494,18 +479,10 @@ def relative_target(it: Item, layout: str = DEFAULT_LAYOUT, groups: dict | None 
 
 
 def _same_bytes(a: str, b: str, cancel) -> bool:
-    if _size(a) != _size(b):
+    if file_size(a) != file_size(b):
         return False
     da = file_digest(a, cancel)
     return da is not None and da == file_digest(b, cancel)
-
-
-def _inside(path: str, root: str) -> bool:
-    """Is `path` inside the folder `root` (normalised, case-insensitive on Windows)?"""
-    if not root:
-        return False
-    p, r = path_key(path), path_key(root)
-    return p.startswith(r.rstrip("\\/") + os.sep)
 
 
 def unique_target(target: str, src: str, taken: set[str], cancel=None) -> tuple[str, bool]:
@@ -639,7 +616,7 @@ def run(scan_res: ScanResult, mode: str = "link", dest_root: str | Path = "", la
         progress("copying" if mode == "copy" else "adding", n - 1, total, it.name)
         final = it.path
         try:
-            if mode == "copy" and _inside(it.path, dest_root):
+            if mode == "copy" and is_inside(it.path, dest_root):
                 res.reused += 1                      # already in the library folder: kept where it is
             elif mode == "copy":
                 rel = relative_target(it, layout, groups, fix_garbled, remix_dir)

@@ -34,6 +34,7 @@ import re
 import sqlite3
 import time
 import uuid
+from contextlib import contextmanager
 from dataclasses import dataclass, fields
 from pathlib import Path
 
@@ -540,13 +541,30 @@ class PlayerDB:
             out[key] = Override(**d)
         return out
 
+    @contextmanager
+    def _txn(self, wrap: tuple = (Exception,)):
+        """One write transaction (BEGIN IMMEDIATE ... COMMIT). Anything raised inside rolls it back; a `wrap` error
+        comes out as PlayerDBError (a PlayerDBError as it is), anything else as it was (review B24)."""
+        c = self.conn
+        try:
+            c.execute("BEGIN IMMEDIATE")
+            yield c
+            c.execute("COMMIT")
+        except BaseException as exc:
+            try:
+                c.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+            if isinstance(exc, PlayerDBError) or not isinstance(exc, wrap):
+                raise
+            raise PlayerDBError(str(exc)) from exc
+
     def save_overrides(self, rows: list[Override]) -> None:
         """Write (or delete, when empty) the given songs' rows in ONE transaction."""
         self._check_writable()
         c = self.conn
         now = _now()
-        try:
-            c.execute("BEGIN IMMEDIATE")
+        with self._txn():
             for o in rows:
                 key = path_key(o.path)
                 if o.source is not None and not psrc.is_known(o.source):
@@ -569,15 +587,6 @@ class PlayerDB:
                      o.year, o.artwork_id, 1 if o.removed else 0, o.added_at or None, o.purchase_date or None,
                      o.price, o.currency if o.currency in CURRENCIES else None, o.label, o.catalog_no,
                      o.disc_number, o.disc_total, now))
-            c.execute("COMMIT")
-        except Exception as exc:
-            try:
-                c.execute("ROLLBACK")
-            except sqlite3.Error:
-                pass
-            if isinstance(exc, PlayerDBError):
-                raise
-            raise PlayerDBError(str(exc)) from exc
 
     # ---- purchase sources -----------------------------------------------------------------------------------
     def _load_sources(self) -> list[psrc.Source]:
@@ -612,18 +621,8 @@ class PlayerDB:
         """Run fn(conn) in one transaction, then refresh the registry; PlayerDBError / sqlite errors roll back."""
         self._check_writable()
         c = self.conn
-        try:
-            c.execute("BEGIN IMMEDIATE")
+        with self._txn():
             res = fn(c)
-            c.execute("COMMIT")
-        except Exception as exc:
-            try:
-                c.execute("ROLLBACK")
-            except sqlite3.Error:
-                pass
-            if isinstance(exc, PlayerDBError):
-                raise
-            raise PlayerDBError(str(exc)) from exc
         self._load_sources()
         return res
 
@@ -854,15 +853,10 @@ class PlayerDB:
         if not self.writable:
             return
         try:
-            self.conn.execute("BEGIN IMMEDIATE")
-            for k, v in values.items():
-                self.conn.execute("INSERT OR REPLACE INTO session (key, value) VALUES (?, ?)", (k, v))
-            self.conn.execute("COMMIT")
-        except sqlite3.Error:
-            try:
-                self.conn.execute("ROLLBACK")
-            except sqlite3.Error:
-                pass
+            with self._txn(wrap=(sqlite3.Error,)):
+                for k, v in values.items():
+                    self.conn.execute("INSERT OR REPLACE INTO session (key, value) VALUES (?, ?)", (k, v))
+        except PlayerDBError:
             logger.debug("set_session failed", exc_info=True)
 
     def session(self, key: str) -> str | None:
@@ -913,8 +907,7 @@ class PlayerDB:
         self._check_writable()
         c = self.conn
         now = _now()
-        try:
-            c.execute("BEGIN IMMEDIATE")
+        with self._txn():
             for r in rows:
                 vals = [getattr(r, k) for k in _LIB_COLS]
                 vals[_LIB_COLS.index("missing")] = 1 if r.missing else 0
@@ -926,13 +919,6 @@ class PlayerDB:
                     ", ".join(f"{k}={_KEEP.get(k) or 'excluded.' + k}" for k in _LIB_COLS if k != "added_at") +
                     " RETURNING id, added_at", (r.key, *vals)).fetchone()
                 r.id, r.added_at = int(rid), added
-            c.execute("COMMIT")
-        except Exception as exc:
-            try:
-                c.execute("ROLLBACK")
-            except sqlite3.Error:
-                pass
-            raise PlayerDBError(str(exc)) from exc
 
     def update_library(self, rows: list[LibRow]) -> int:
         """Rescan's results: update only the songs that are still in the library at the same place (same id
@@ -945,20 +931,12 @@ class PlayerDB:
         sets = ", ".join(f"{k}=" + ((_KEEP.get(k) or "?").replace("library.", "").replace(f"excluded.{k}", "?"))
                          for k in cols)
         n = 0
-        try:
-            c.execute("BEGIN IMMEDIATE")
+        with self._txn():
             for r in rows:
                 if r.id is None:
                     continue
                 vals = [(1 if r.missing else 0) if k == "missing" else getattr(r, k) for k in cols]
                 n += c.execute(f"UPDATE library SET {sets} WHERE id=? AND path_key=?", (*vals, r.id, r.key)).rowcount
-            c.execute("COMMIT")
-        except Exception as exc:
-            try:
-                c.execute("ROLLBACK")
-            except sqlite3.Error:
-                pass
-            raise PlayerDBError(str(exc)) from exc
         return n
 
     def relocate(self, moves: list[tuple[str, str]]) -> int:
@@ -969,8 +947,7 @@ class PlayerDB:
         c = self.conn
         n = 0
         has = {t: self._has(t) for t in ("library", "tracks", "play_state", "moves")}   # once, not per song (B19)
-        try:
-            c.execute("BEGIN IMMEDIATE")
+        with self._txn():
             for old, new in moves:
                 ok, nk = path_key(old), path_key(new)
                 if ok == nk:
@@ -996,15 +973,6 @@ class PlayerDB:
                     c.execute("UPDATE library SET missing=0 WHERE path_key=?", (nk,))
                 if has["moves"]:
                     self._record_move(old, new, ok, nk)
-            c.execute("COMMIT")
-        except Exception as exc:
-            try:
-                c.execute("ROLLBACK")
-            except sqlite3.Error:
-                pass
-            if isinstance(exc, PlayerDBError):
-                raise
-            raise PlayerDBError(str(exc)) from exc
         return n
 
     def _record_move(self, old: str, new: str, ok: str, nk: str) -> None:
@@ -1031,8 +999,7 @@ class PlayerDB:
         if not done or not self._has("moves"):
             return
         c = self.conn
-        try:
-            c.execute("BEGIN IMMEDIATE")
+        with self._txn(wrap=(sqlite3.Error,)):
             for old, new in done:
                 ok, nk = path_key(old), path_key(new)
                 row = c.execute("SELECT new_key FROM moves WHERE old_key=?", (ok,)).fetchone()
@@ -1044,13 +1011,6 @@ class PlayerDB:
                 else:
                     c.execute("DELETE FROM moves WHERE old_key=?", (nk,))      # a stale record that starts at deck's row
                     c.execute("UPDATE moves SET old_key=?, old_path=? WHERE old_key=?", (nk, str(new), ok))
-            c.execute("COMMIT")
-        except sqlite3.Error as exc:
-            try:
-                c.execute("ROLLBACK")
-            except sqlite3.Error:
-                pass
-            raise PlayerDBError(str(exc)) from exc
 
     def forget_moves(self, old_paths) -> None:
         """Drop the records of these old paths (deck's row was re-pointed, or deck has none)."""
@@ -1058,16 +1018,8 @@ class PlayerDB:
         keys = [path_key(p) for p in old_paths]
         if not keys or not self._has("moves"):
             return
-        try:
-            self.conn.execute("BEGIN IMMEDIATE")
+        with self._txn(wrap=(sqlite3.Error,)):
             self.conn.executemany("DELETE FROM moves WHERE old_key=?", [(k,) for k in keys])
-            self.conn.execute("COMMIT")
-        except sqlite3.Error as exc:
-            try:
-                self.conn.execute("ROLLBACK")
-            except sqlite3.Error:
-                pass
-            raise PlayerDBError(str(exc)) from exc
 
     def play_counts(self) -> dict[str, tuple[int, str | None]]:
         """path key -> (play count, last played) for every song played at least once."""
@@ -1086,8 +1038,7 @@ class PlayerDB:
                    "file_format", "size", "mtime", "duration"}                   # Convert: the new file's facts
         c = self.conn
         n = 0
-        try:
-            c.execute("BEGIN IMMEDIATE")
+        with self._txn():
             for key, vals in values.items():
                 cols = [k for k in vals if k in allowed]
                 if not cols:
@@ -1095,13 +1046,6 @@ class PlayerDB:
                 cur = c.execute(f"UPDATE library SET {', '.join(k + '=?' for k in cols)} WHERE path_key=?",
                                 (*[vals[k] for k in cols], key))
                 n += cur.rowcount
-            c.execute("COMMIT")
-        except Exception as exc:
-            try:
-                c.execute("ROLLBACK")
-            except sqlite3.Error:
-                pass
-            raise PlayerDBError(str(exc)) from exc
         return n
 
     def remove_library(self, keys) -> list[LibRow]:
@@ -1110,17 +1054,9 @@ class PlayerDB:
         self._check_writable()
         keys = set(keys)
         gone = [r for r in self.library_rows(keys) if r.key in keys]    # only those rows are read (B19)
-        try:
-            self.conn.execute("BEGIN IMMEDIATE")
+        with self._txn(wrap=(sqlite3.Error,)):
             for r in gone:
                 self.conn.execute("DELETE FROM library WHERE id=?", (r.id,))
-            self.conn.execute("COMMIT")
-        except sqlite3.Error as exc:
-            try:
-                self.conn.execute("ROLLBACK")
-            except sqlite3.Error:
-                pass
-            raise PlayerDBError(str(exc)) from exc
         return gone
 
     # ---- music folders ---------------------------------------------------------------------------------------
@@ -1133,18 +1069,10 @@ class PlayerDB:
     def add_folders(self, items: list[tuple[str, str]]) -> None:
         self._check_writable()
         now = _now()
-        try:
-            self.conn.execute("BEGIN IMMEDIATE")
+        with self._txn(wrap=(sqlite3.Error,)):
             for p, kind in items:
                 self.conn.execute("INSERT OR IGNORE INTO folders (path_key, path, kind, added_at) VALUES (?,?,?,?)",
                                   (path_key(p), str(p), kind, now))
-            self.conn.execute("COMMIT")
-        except sqlite3.Error as exc:
-            try:
-                self.conn.execute("ROLLBACK")
-            except sqlite3.Error:
-                pass
-            raise PlayerDBError(str(exc)) from exc
 
     def remove_folder(self, path: str) -> None:
         self._check_writable()
@@ -1164,33 +1092,23 @@ class PlayerDB:
             return
         now = _now()
         try:
-            self.conn.execute("BEGIN IMMEDIATE")
-            for p in paths:
-                self.conn.execute(
-                    "INSERT INTO deck_pending (path_key, path, reason, attempts, last_try, created_at) "
-                    "VALUES (?,?,?,1,?,?) ON CONFLICT(path_key) DO UPDATE SET reason=excluded.reason, "
-                    "attempts=attempts+1, last_try=excluded.last_try", (path_key(p), str(p), reason, now, now))
-            self.conn.execute("COMMIT")
-        except sqlite3.Error:
-            try:
-                self.conn.execute("ROLLBACK")
-            except sqlite3.Error:
-                pass
+            with self._txn(wrap=(sqlite3.Error,)):
+                for p in paths:
+                    self.conn.execute(
+                        "INSERT INTO deck_pending (path_key, path, reason, attempts, last_try, created_at) "
+                        "VALUES (?,?,?,1,?,?) ON CONFLICT(path_key) DO UPDATE SET reason=excluded.reason, "
+                        "attempts=attempts+1, last_try=excluded.last_try", (path_key(p), str(p), reason, now, now))
+        except PlayerDBError:
             logger.debug("add_deck_pending failed", exc_info=True)
 
     def clear_deck_pending(self, paths) -> None:
         if not self.writable:
             return
         try:
-            self.conn.execute("BEGIN IMMEDIATE")
-            for p in paths:
-                self.conn.execute("DELETE FROM deck_pending WHERE path_key=?", (path_key(p),))
-            self.conn.execute("COMMIT")
-        except sqlite3.Error:
-            try:
-                self.conn.execute("ROLLBACK")
-            except sqlite3.Error:
-                pass
+            with self._txn(wrap=(sqlite3.Error,)):
+                for p in paths:
+                    self.conn.execute("DELETE FROM deck_pending WHERE path_key=?", (path_key(p),))
+        except PlayerDBError:
             logger.debug("clear_deck_pending failed", exc_info=True)
 
 

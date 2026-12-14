@@ -13,7 +13,6 @@ their files to the Recycle Bin.
 """
 from __future__ import annotations
 
-import hashlib
 import os
 import re
 import unicodedata
@@ -21,6 +20,7 @@ from dataclasses import dataclass, field
 
 from . import skip_folders
 from .models import Track
+from .fs_util import file_size, sha256_file
 
 SAME_FILE, SAME_SONG = "same_file", "same_song"
 DURATION_TOLERANCE = 2.0
@@ -41,25 +41,8 @@ def norm(text: str) -> str:
     return _PUNCT.sub("", t)
 
 
-def _size(path: str) -> int | None:
-    try:
-        return os.path.getsize(path)
-    except OSError:
-        return None
-
-
 def file_hash(path: str, chunk: int = 1 << 20) -> str | None:
-    h = hashlib.sha256()
-    try:
-        with open(path, "rb") as f:
-            while True:
-                b = f.read(chunk)
-                if not b:
-                    break
-                h.update(b)
-    except OSError:
-        return None
-    return h.hexdigest()
+    return sha256_file(path, chunk)
 
 
 def _ext(t: Track) -> str:
@@ -83,7 +66,7 @@ def find(tracks: list[Track], progress=None, hash_fn=file_hash, cancelled=None) 
     for t in present:
         if stop():
             return []
-        sizes[t.id] = _size(t.path)
+        sizes[t.id] = file_size(t.path)
     present = [t for t in present if sizes[t.id] is not None]
 
     # 1. identical content

@@ -24,6 +24,7 @@ from pathlib import Path
 
 from . import skip_folders
 from .models import ERROR, LOCKED, MISSING, OK, LibraryData, Playlist, Track
+from .db_ro import connect_ro
 
 logger = logging.getLogger(__name__)
 
@@ -36,10 +37,6 @@ _TRACK_COLUMNS = [
     # moum deck 4 (tag_schema 4): the file's album artist / label / catalog number; older decks lack them
     ("album_artist", ""), ("label", ""), ("catalog_no", ""),
 ]
-
-
-def _ro_uri(path: Path) -> str:
-    return path.resolve().as_uri() + "?mode=ro"
 
 
 def _columns(conn: sqlite3.Connection, table: str) -> set[str]:
@@ -96,8 +93,7 @@ def read_library(db_path: str | Path, skip_names=None) -> LibraryData:
         return out
     conn = None
     try:
-        conn = sqlite3.connect(_ro_uri(path), uri=True, timeout=BUSY_TIMEOUT_SEC, isolation_level=None)
-        conn.execute("PRAGMA query_only=ON")
+        conn = connect_ro(path, timeout=BUSY_TIMEOUT_SEC, isolation_level=None)
         conn.execute("BEGIN")             # one read transaction: songs and playlists from the same commit (B22)
         tcols = _columns(conn, "tracks")
         if not {"id", "rel_path"} <= tcols:
@@ -202,8 +198,7 @@ def read_marks(db_path: str | Path, track_id: int) -> TrackMarks:
         return out
     conn = None
     try:
-        conn = sqlite3.connect(_ro_uri(path), uri=True, timeout=BUSY_TIMEOUT_SEC)
-        conn.execute("PRAGMA query_only=ON")
+        conn = connect_ro(path, timeout=BUSY_TIMEOUT_SEC)
         cc = _columns(conn, "cue_points")
         if {"track_id", "position_sec"} <= cc:
             sel = ", ".join(c if c in cc else d for c, d in (("idx", "0"), ("position_sec", "0"),
@@ -290,9 +285,8 @@ class DeckChangeWatcher:
             self.close()
         try:
             if self._conn is None:
-                self._conn = sqlite3.connect(_ro_uri(self.path), uri=True, timeout=0, isolation_level=None,
-                                             check_same_thread=False)      # always used under self._lock
-                self._conn.execute("PRAGMA query_only=ON").fetchall()
+                self._conn = connect_ro(self.path, timeout=0, isolation_level=None,
+                                        check_same_thread=False)           # always used under self._lock
             self._version = self._data_version()
         except sqlite3.Error as exc:
             logger.info("deck library change watch unavailable: %s", exc)

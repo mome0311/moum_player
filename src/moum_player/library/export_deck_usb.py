@@ -39,6 +39,7 @@ from typing import Callable
 
 from .export_common import DeckExtras, ExportPlaylist, ExportTrack, camelot, safe_part
 from .player_db import path_key
+from .db_ro import connect_ro
 
 STORE_DIR = ".moum_deck"
 STORE_DB = "library.db"
@@ -514,7 +515,7 @@ def check_store(root: str | Path, extras: DeckExtras) -> None:
     if not db.is_file():
         return
     try:
-        conn = sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True, timeout=5.0)
+        conn = connect_ro(db, timeout=5.0)
     except sqlite3.Error:
         return                                       # unreadable: _create reports it as before
     try:
@@ -853,7 +854,7 @@ def _backup_db(src_path: Path, target: Path) -> None:
 
     tmp = target.with_name(target.name + ".part")
     try:
-        with closing(sqlite3.connect(src_path.resolve().as_uri() + "?mode=ro", uri=True)) as src, \
+        with closing(connect_ro(src_path, timeout=5.0)) as src, \
                 closing(sqlite3.connect(tmp)) as dst:
             src.backup(dst)
         os.replace(tmp, target)

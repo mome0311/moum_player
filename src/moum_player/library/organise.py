@@ -26,7 +26,8 @@ from collections import Counter
 from dataclasses import dataclass, field
 
 from .artist_variants import norm_key, split_feat
-from .importer import Item, _album_groups, _inside, is_remix_item, relative_target, unique_target
+from .fs_util import is_inside
+from .importer import Item, _album_groups, is_remix_item, relative_target, unique_target
 from .player_db import path_key
 from .tags import FileTags
 
@@ -86,7 +87,7 @@ def plan(tracks, root: str, layout: str, deck_paths: set[str], playing: str = ""
             a = (t.album or "").casefold()
             if not is_remix_item(_item(t), {a: {"count": counts[a]}} if a else None, False):
                 continue
-        if not _inside(t.path, root):
+        if not is_inside(t.path, root):
             out.skip(SKIP_OUTSIDE, t.path)
         elif hold_deck and k in deck_paths:
             out.skip(SKIP_DECK, t.path)                   # moum deck is open (or not known to be closed): not now
@@ -185,7 +186,7 @@ def remove_empty_dirs(paths: list[str], root: str) -> int:
     dirs = {os.path.dirname(p) for p in paths}
     for start in sorted(dirs, key=lambda d: -len(os.path.normpath(d).split(os.sep))):   # deepest first
         d = start
-        while d and path_key(d) != rk and _inside(d, root):
+        while d and path_key(d) != rk and is_inside(d, root):
             if not os.path.isdir(d):
                 d = os.path.dirname(d)
                 continue

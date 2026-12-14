@@ -27,6 +27,8 @@ from __future__ import annotations
 import logging
 import os
 import sqlite3
+
+from .db_ro import connect_ro
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -171,8 +173,7 @@ def deck_folders(deck_db: str | Path) -> list[str]:
         return []
     conn = None
     try:
-        conn = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=0.5)
-        conn.execute("PRAGMA query_only=ON")
+        conn = connect_ro(path, timeout=0.5)
         cols = {r[1] for r in conn.execute("PRAGMA table_info(library_sources)").fetchall()}
         if not {"kind", "path"} <= cols:
             return []
@@ -193,8 +194,7 @@ def deck_has_sources_table(deck_db: str | Path) -> bool | None:
         return None
     conn = None
     try:
-        conn = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=0.5)
-        conn.execute("PRAGMA query_only=ON")
+        conn = connect_ro(path, timeout=0.5)
         cols = {r[1] for r in conn.execute("PRAGMA table_info(library_sources)").fetchall()}
         return {"kind", "path"} <= cols
     except sqlite3.Error:
