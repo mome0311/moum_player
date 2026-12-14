@@ -32,7 +32,7 @@ def is_opus(path: str) -> bool:
     try:
         with open(path, "rb") as f:
             head = f.read(128)
-    except OSError:
+    except (OSError, ValueError):
         return False
     return head.startswith(b"OggS") and b"OpusHead" in head
 SUPPORTED_EXTENSIONS = SOUNDFILE_EXTENSIONS | FFMPEG_EXTENSIONS
