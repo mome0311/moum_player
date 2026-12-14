@@ -16,7 +16,8 @@ order they were sent, through queued signals.
 - `job.running()` stays True until the result has been handed over (not only while the thread lives), so
   a panel is not closed between the thread's end and its result (review A19).
 - `gate()` True: the result is not handed to on_done / on_failed (the window is closing). Progress and
-  batches are always delivered - a batch is work already done that must still be stored.
+  batches are still delivered - a batch is work already done that must still be stored (except when the
+  `owner` below is gone: then nothing is delivered).
 - `job.ended`: callables run (with no argument) when the result arrives, before the gate - bookkeeping such
   as dropping the job from a list.
 - A started worker is kept alive until its result has been delivered, so nobody has to hold it. It is never

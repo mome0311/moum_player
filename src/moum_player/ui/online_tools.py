@@ -378,6 +378,11 @@ def apply_covers(win, got: list, embed: bool = False, background: bool = False, 
             text += " " + note
         win.show_toast(text, 9000, actions=[("Undo", lambda: undo(embedded), True)], dot="ACC", kind="covers")
 
+    if background and to_embed and getattr(win, "_shutdown_done", False):
+        # moum player is closing (the download was waited for): the covers are in player.db; no file is started
+        # now - a job started here would be stopped after a few files (review W4)
+        logger.info("closing: %d file(s) did not get the downloaded cover", len(to_embed))
+        return n_albums
     if background and to_embed:
         from .bg_job import run_in_overlay
 
