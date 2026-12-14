@@ -28,6 +28,12 @@ def test_txn_rolls_back_and_says_what_failed(tmp_path):
             raise KeyError("x")
     assert db.session("a") == "1"
     assert not db.conn.in_transaction
+    with pytest.raises(PlayerDBError, match="already open"):  # never nested: the inner ROLLBACK would undo the outer
+        with db._txn():
+            db.conn.execute("INSERT OR REPLACE INTO session (key, value) VALUES ('a', '4')")
+            with db._txn():
+                pass
+    assert db.session("a") == "1" and not db.conn.in_transaction
     db.save_overrides([Override(path=str(tmp_path / "x.flac"), title="T")])   # still writable afterwards
     db.close()
 

@@ -546,6 +546,8 @@ class PlayerDB:
         """One write transaction (BEGIN IMMEDIATE ... COMMIT). Anything raised inside rolls it back; a `wrap` error
         comes out as PlayerDBError (a PlayerDBError as it is), anything else as it was (review B24)."""
         c = self.conn
+        if c.in_transaction:          # a nested BEGIN would fail, and its ROLLBACK would undo the outer writes too
+            raise PlayerDBError("a write transaction is already open")
         try:
             c.execute("BEGIN IMMEDIATE")
             yield c
