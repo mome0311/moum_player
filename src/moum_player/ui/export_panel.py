@@ -1100,7 +1100,13 @@ class ExportPanel(QWidget):
                     lines.append(f"    {k}: {old if old not in (None, '') else '—'}  →  {new if new not in (None, '') else '—'}")
             if len(p.changes) > PREVIEW_ROWS:
                 lines.append(tr("… {n} more", n=f"{len(p.changes) - PREVIEW_ROWS:,}"))
-        box.setPlainText("\n".join(lines) if lines else tr("Nothing to change."))
+        failed = self._sync_failed if p is None and self._sync_failed is not None and \
+            self._sync_failed[0] == self._sync_key() else None
+        if p is None:                                     # not read yet, or could not be read (E2): no counts to show
+            box.setPlainText(tr("The moum deck database could not be read: {detail}", detail=failed[1]) if failed
+                             else tr("Reading moum deck's library…"))
+        else:
+            box.setPlainText("\n".join(lines) if lines else tr("Nothing to change."))
         self.preview_box = box
         left.addWidget(box, 1)
         grid.addLayout(left, 1)
@@ -1113,13 +1119,16 @@ class ExportPanel(QWidget):
         tl.addWidget(label(tr("SUMMARY")))
         nch = len(p.changes) if p is not None else 0
         nmv = len(p.relinks) if p is not None else 0
-        tl.addWidget(Heading(trn("{n:,} song", "{n:,} songs", p.total if p else 0),
-                             trn("{n:,} change", "{n:,} changes", (p.field_count + nmv) if p else 0),
+        tl.addWidget(Heading(trn("{n:,} song", "{n:,} songs", p.total) if p else "—",
+                             trn("{n:,} change", "{n:,} changes", p.field_count + nmv) if p else "",
                              28, 1.02, -0.02))
         sg = QGridLayout()
         sg.setSpacing(px(8))
-        for i, (k, val) in enumerate(((tr("Changed"), f"{nch:,}"), (tr("Unchanged"), f"{p.unchanged if p else 0:,}"),
-                                      (tr("Not in deck"), f"{p.not_in_deck if p else 0:,}"), (tr("Moved"), f"{nmv:,}"))):
+        dash = "—"
+        for i, (k, val) in enumerate(((tr("Changed"), f"{nch:,}" if p else dash),
+                                      (tr("Unchanged"), f"{p.unchanged:,}" if p else dash),
+                                      (tr("Not in deck"), f"{p.not_in_deck:,}" if p else dash),
+                                      (tr("Moved"), f"{nmv:,}" if p else dash))):
             sg.addWidget(_Stat(k, val), i // 2, i % 2)
         tl.addLayout(sg)
         if self.ctx is not None and self.ctx.deck_db is not None:

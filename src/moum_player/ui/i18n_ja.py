@@ -110,7 +110,7 @@ JA = {
     "Saved to the moum player library. Stopped: {i} of {n} files have the new tags, the rest were not changed.":
         "moum player のライブラリには保存しました。中止したため、新しいタグになったのは{n}個中{i}個のファイルで、残りは変えていません。",
     "Saved to the moum player library. The tags were not written because another task is running: use Edit › Write tags to files… later (these songs are listed first there).":
-        "moum player のライブラリには保存しました。ほかの作業が実行中のため、タグは書き込んでいません。あとで 編集 › タグをファイルに書き込む… を使ってください（この曲は先頭に並びます）。",
+        "moum player のライブラリには保存しました。ほかの作業が実行中のため、タグは書き込んでいません。あとで 編集 › タグをファイルに書き込む… を使ってください（書けなかった曲はその一覧の先頭に並びます）。",
     "Saved to the moum player library, but the tags of {n} file(s) could not be written.":
         "moum player のライブラリには保存しましたが、{n}個のファイルにタグを書き込めませんでした。",
     "Saved. The tags of {n} file were written.": "保存しました。{n}個のファイルにタグを書き込みました。",
