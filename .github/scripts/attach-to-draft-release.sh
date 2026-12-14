@@ -5,7 +5,8 @@
 # build-windows.yml; run their release jobs in one concurrency group so two of them never
 # create a draft at the same time.
 #
-# Never publishes: the app's update check reads this repository's latest published release.
+# Never publishes, and never changes a published release (stops when the tag's release is
+# not a draft): the app's update check reads this repository's latest published release.
 set -euo pipefail
 tag="$1"; shift
 [ "$#" -gt 0 ] || { echo "no files to attach" >&2; exit 1; }
@@ -13,9 +14,17 @@ tag="$1"; shift
 # Look the tag up in the release list, not with "gh release view <tag>" / GET
 # releases/tags/{tag}: that endpoint only returns published releases, so a draft made by an
 # earlier run would be missed and a second draft created. The list includes drafts.
-id=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
-       --jq ".[] | select(.tag_name == \"$tag\") | .id" | sed -n 1p)   # sed reads all input: no SIGPIPE
-if [ -z "$id" ]; then
+# The tag goes to jq as a variable (--arg), never into the filter's text.
+found=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
+          | jq -r --arg t "$tag" '.[] | select(.tag_name == $t) | "\(.id) \(.draft)"' | sed -n 1p)   # sed reads all input: no SIGPIPE
+id=${found%% *}
+if [ -n "$found" ] && [ "${found##* }" != "true" ]; then
+  # A published release keeps the files it was published with: re-running the tag's workflow
+  # must not swap the installer people are downloading.
+  echo "the release of $tag is already published; its files are not replaced" >&2
+  exit 1
+fi
+if [ -z "$found" ]; then
   id=$(gh api -X POST "repos/$GH_REPO/releases" -f tag_name="$tag" -f name="$tag" -F draft=true \
          -f body="Draft with the builds attached. Add the release notes, then publish." --jq .id)
 fi
@@ -26,8 +35,8 @@ echo "release id: $id"
 # name is deleted first (what "gh release upload --clobber" does).
 for f in "$@"; do
   name=$(basename "$f")
-  old=$(gh api "repos/$GH_REPO/releases/$id/assets?per_page=100" \
-          --jq ".[] | select(.name == \"$name\") | .id")
+  old=$(gh api --paginate "repos/$GH_REPO/releases/$id/assets?per_page=100" \
+          | jq -r --arg n "$name" '.[] | select(.name == $n) | .id')
   if [ -n "$old" ]; then
     gh api -X DELETE "repos/$GH_REPO/releases/assets/$old"
   fi

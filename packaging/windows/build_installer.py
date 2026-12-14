@@ -159,10 +159,92 @@ def filtered_requirements(cfg: dict, out: Path) -> Path:
     return out
 
 
-def install_dependencies(cfg: dict, site_packages: Path, work: Path) -> None:
+_PIN = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)\s*==\s*([^\s;\\#]+)")
+_PLATFORM = re.compile(r'^sys_platform\s*(==|!=)\s*"([^"]*)"$')
+
+
+def _norm(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def windows_pins(req: Path) -> dict[str, str]:
+    """name -> version of the "==" lines that apply on Windows. A marker may only test
+    sys_platform (== / !=); anything else stops the build rather than being guessed."""
+    pins = {}
+    for raw in req.read_text(encoding="utf-8").splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if not line or line.startswith("-"):
+            continue
+        spec, _, marker = line.partition(";")
+        m = _PIN.match(spec.strip())
+        if not m:
+            raise BuildError(f"{req.name}: pin every requirement with ==, not {spec.strip()!r}")
+        marker = marker.strip()
+        if marker:
+            mm = _PLATFORM.match(marker)
+            if not mm:
+                raise BuildError(f"{req.name}: unsupported marker {marker!r} (only sys_platform == / != \"...\")")
+            if (mm.group(2) == "win32") != (mm.group(1) == "=="):
+                continue
+        pins[_norm(m.group(1))] = m.group(2)
+    return pins
+
+
+def lock_pins(lock: Path) -> dict[str, str]:
+    """name -> version in a hashed lock file (pip-compile / uv pip compile --generate-hashes);
+    every entry must carry at least one --hash."""
+    pins, current = {}, None
+    for raw in lock.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or line.startswith("--index-url"):
+            continue
+        m = _PIN.match(line)
+        if m:
+            current = _norm(m.group(1))
+            pins[current] = m.group(2)
+            continue
+        if current and line.startswith("--hash="):
+            pins.setdefault(f"{current} hashed", "yes")
+    unhashed = sorted(n for n in pins if " " not in n and f"{n} hashed" not in pins)
+    if unhashed:
+        raise BuildError(f"{lock.name}: no --hash for {', '.join(unhashed)}")
+    return {n: v for n, v in pins.items() if " " not in n}
+
+
+def check_lock(cfg: dict, req: Path) -> Path | None:
+    """The [dependencies] lock file, after checking that it pins every requirement at the same
+    version (requirements.txt stays the one place where versions are chosen)."""
+    rel = cfg.get("dependencies", {}).get("lock")
+    if not rel:
+        return None
+    lock = ROOT / rel
+    if not lock.is_file():
+        raise BuildError(f"[dependencies] lock {rel} is missing")
+    locked = lock_pins(lock)
+    for name, version in windows_pins(req).items():
+        if locked.get(name) != version:
+            raise BuildError(f"{lock.name} is out of date: {name}=={version} in the requirements, "
+                             f"{locked.get(name, 'missing')} in the lock (regenerate it, see installer.toml)")
+    return lock
+
+
+def install_dependencies(cfg: dict, site_packages: Path, work: Path, require_lock: bool = False) -> None:
+    """With a [dependencies] lock, pip installs exactly the locked files (--require-hashes:
+    every package, the dependencies of the dependencies too, with its sha256). pip still resolves
+    the dependencies (no --no-deps), so one missing from the lock stops the build instead of being
+    left out silently (review H1). A release build needs the lock."""
     req = filtered_requirements(cfg, work / "requirements-installer.txt")
-    subprocess.run([sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--no-input",
-                    "--only-binary=:all:", "--target", str(site_packages), "-r", str(req)], check=True)
+    lock = check_lock(cfg, req)
+    if lock is None and require_lock:
+        raise BuildError("[dependencies] lock is not set; a release build installs only hashed, locked packages")
+    pip = [sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--no-input",
+           "--only-binary=:all:", "--target", str(site_packages)]
+    if lock is not None:
+        pip += ["--require-hashes", "-r", str(lock)]
+    else:
+        print("WARNING: no [dependencies] lock: the dependencies of the dependencies are not pinned")
+        pip += ["-r", str(req)]
+    subprocess.run(pip, check=True)
 
 
 def smoke_test(cfg: dict, python_dir: Path) -> None:
@@ -323,7 +405,7 @@ def build(cfg: dict, version: str, stage_only: bool, skip_deps: bool,
     site_packages = python_dir / "Lib" / "site-packages"
     site_packages.mkdir(parents=True, exist_ok=True)
     if not skip_deps:
-        install_dependencies(cfg, site_packages, work)
+        install_dependencies(cfg, site_packages, work, require_lock=require_pin)
     copy_packages(cfg, app_dir)
     copy_files(cfg, stage)
     if not skip_deps:
@@ -353,16 +435,23 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--stage-only", action="store_true", help="prepare the files and the .iss, skip Inno Setup")
     ap.add_argument("--python-zip", type=Path, help="use this embeddable Python zip instead of downloading it")
     ap.add_argument("--skip-deps", action="store_true", help="do not pip-install the requirements (testing)")
+    ap.add_argument("--write-requirements", type=Path, metavar="FILE",
+                    help="write the requirements the installer uses (exclude and swap applied) and stop; "
+                         "the input for regenerating the [dependencies] lock")
     args = ap.parse_args(argv)
     try:
         cfg = load_config(args.config)
+        if args.write_requirements:
+            filtered_requirements(cfg, args.write_requirements)
+            print(f"wrote {args.write_requirements}")
+            return 0
         version = read_version(cfg)
         if args.tag:
             check_tag(version, args.tag)
         if not args.skip_deps:
             check_build_python(cfg["python"]["version"])
         build(cfg, version, args.stage_only, args.skip_deps, args.python_zip,
-              require_pin=bool(args.tag))   # a release must ship the pinned Python
+              require_pin=bool(args.tag))   # a release must ship the pinned Python and the locked packages
     except BuildError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

@@ -40,6 +40,15 @@ sha256 = "52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964"
 
 [dependencies]
 requirements = "requirements.txt"
+# The exact files pip installs, with their sha256 (the dependencies of the dependencies too).
+# A release build (--tag) installs only these, with pip --require-hashes; the build stops when
+# a version here differs from requirements.txt. After changing requirements.txt, regenerate it
+# for Windows and the bundled Python's X.Y, from the requirements the installer uses
+# (exclude and swap applied; any OS):
+#   python packaging/windows/build_installer.py --write-requirements build/req.txt
+#   uv pip compile build/req.txt --python-platform x86_64-pc-windows-msvc --python-version 3.14 \
+#     --only-binary :all: --generate-hashes --no-header -o packaging/windows/requirements-lock.txt
+lock = "packaging/windows/requirements-lock.txt"
 # test-only packages that the installed app never needs
 exclude = ["pytest", "pytest-qt"]
 # Install another distribution in place of one (same version spec). PySide6 is
