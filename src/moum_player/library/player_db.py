@@ -906,6 +906,33 @@ class PlayerDB:
                 pass
             raise PlayerDBError(str(exc)) from exc
 
+    def update_library(self, rows: list[LibRow]) -> int:
+        """Rescan's results: update only the songs that are still in the library at the same place (same id
+        and path key). A song removed, moved or converted while the rescan ran is left as it is now, so it
+        does not come back or reappear at its old path (review A5). ONE transaction; returns songs updated."""
+        self._check_writable()
+        c = self.conn
+        cols = [k for k in _LIB_COLS if k not in ("path", "added_at")]
+        # the BPM / key the song already has are kept, as in add_library (the right-hand sides see the old row)
+        sets = ", ".join(f"{k}=" + ((_KEEP.get(k) or "?").replace("library.", "").replace(f"excluded.{k}", "?"))
+                         for k in cols)
+        n = 0
+        try:
+            c.execute("BEGIN IMMEDIATE")
+            for r in rows:
+                if r.id is None:
+                    continue
+                vals = [(1 if r.missing else 0) if k == "missing" else getattr(r, k) for k in cols]
+                n += c.execute(f"UPDATE library SET {sets} WHERE id=? AND path_key=?", (*vals, r.id, r.key)).rowcount
+            c.execute("COMMIT")
+        except Exception as exc:
+            try:
+                c.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+            raise PlayerDBError(str(exc)) from exc
+        return n
+
     def relocate(self, moves: list[tuple[str, str]]) -> int:
         """Songs whose file moved (Organise files, Find missing files): [(old path, new path)]. The
         song keeps everything moum player has for it - its library row (id, added date), the edits

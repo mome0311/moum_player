@@ -318,20 +318,26 @@ def _save_covers(win, panel, picks, embed: bool, closed) -> None:
     _start(win, work, on_prog=lambda t: _alive(panel) and panel.set_progress(t), on_fin=fin)
 
 
-def _embed_all(items: list, cancelled=lambda: False, step=None) -> tuple[list, bool]:
+def _embed_all(items: list, cancelled=lambda: False, step=None, log=None) -> tuple[list, bool]:
     """items: [(path, image bytes)] -> ([(path, the file's picture before)] of the files that took the
     cover, stopped). Polls `cancelled()` between files; `step(i, n)`. No Qt, no player.db: runs on a
-    worker thread as well as inline."""
-    done = []
-    for i, (p, data) in enumerate(items):
-        if cancelled():
-            return done, True
-        old_pic = artwork.embedded_artwork(p)
-        if cover_fetch.embed_cover(p, data):
-            done.append((p, old_pic))
-        if step is not None:
-            step(i + 1, len(items))
-    return done, False
+    worker thread as well as inline.
+
+    A file whose own picture cannot be read is left alone: its Undo could not put that picture back (review
+    A7). The write goes through tag_writer.write_files with `log`, so Edit > Undo tag writes… can undo it too."""
+    from ..library import tag_writer as tw
+
+    old, todo = {}, []
+    for p, data in items:
+        try:
+            old[str(p)] = tw.read_cover(p)
+        except tw.TagWriteError as exc:
+            logger.info("cover not embedded into %s: its own picture could not be read (%s)", p, exc)
+            continue
+        todo.append((p, {}, data))
+    res = tw.write_files(todo, log, cancel=cancelled, progress=step)
+    took = set(res.written) | set(res.unchanged)             # unchanged: the file already had this cover
+    return [(str(p), old[str(p)]) for p, _v, _d in todo if str(p) in took], res.cancelled
 
 
 def _restore_covers(embedded: list, cancelled=lambda: False, step=None) -> int:
@@ -346,6 +352,14 @@ def _restore_covers(embedded: list, cancelled=lambda: False, step=None) -> int:
         if step is not None:
             step(i + 1, len(embedded))
     return len(embedded)
+
+
+def tw_log(win):
+    """The undo log of tag writes (Edit > Undo tag writes…), or None without player.db."""
+    from ..library.tag_writer import log_path_for
+
+    path = getattr(getattr(win, "pdb", None), "path", None)
+    return log_path_for(path) if path else None
 
 
 def apply_covers(win, got: list, embed: bool = False, background: bool = False, note: str = "") -> int:
@@ -425,8 +439,10 @@ def apply_covers(win, got: list, embed: bool = False, background: bool = False, 
     if background and to_embed:
         from .bg_job import run_in_overlay
 
+        log = tw_log(win)
+
         def work(step, cancelled):
-            r = _embed_all(to_embed, cancelled, step)
+            r = _embed_all(to_embed, cancelled, step, log)
             win.request_deck_rescan([p for p, _o in r[0]])
             return r
 
@@ -439,7 +455,7 @@ def apply_covers(win, got: list, embed: bool = False, background: bool = False, 
 
         run_in_overlay(win, tr("Find missing covers"), tr("Putting the cover into the files…"), work, done, back_to)
         return n_albums
-    embedded = _embed_all(to_embed)[0]
+    embedded = _embed_all(to_embed, log=tw_log(win))[0]
     win.request_deck_rescan([p for p, _o in embedded])
     toast(embedded)
     if background:

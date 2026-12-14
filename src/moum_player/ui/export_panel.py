@@ -1415,6 +1415,11 @@ class ExportPanel(QWidget):
             col.addWidget(Text(tr("moum deck is updated"), 24, 800, "INK", spacing_em=-0.02))
             col.addWidget(note(tr("{n} songs were updated. Backup: {path}", n=res.get("count", 0),
                                   path=breakable(res.get("backup", ""))), 14, 500))
+            if res.get("stale"):
+                col.addWidget(note(trn("{n:,} song was edited in moum deck after the preview, so moum deck's values "
+                                       "were kept for it. See the log.",
+                                       "{n:,} songs were edited in moum deck after the preview, so moum deck's values "
+                                       "were kept for them. See the log.", res["stale"]), 14, 600, "INK"))
             log_lines = res.get("log", [])
         else:
             col.addWidget(Text(tr("{name} is ready", name=Path(res["path"]).name), 24, 800, "INK", spacing_em=-0.02))
@@ -1608,12 +1613,14 @@ class ExportPanel(QWidget):
                 except Exception:  # noqa: BLE001 - the re-pointing is done; the folder can be added in moum deck
                     pass
             report({"phase": "deck", "frac": 1.0, "count": trn("{n:,} song", "{n:,} songs", p.total), "left": "", "file": ""})
-            return {"count": p.total, "backup": str(backup), "plan": p,
+            stale = {c.deck_id for c in p.stale}
+            return {"count": p.total - len(stale), "backup": str(backup), "plan": p, "stale": len(stale),
                     "log": [f"backup: {backup}"]
+                           + [f"{c.title}: changed in moum deck after the preview, deck's value kept" for c in p.stale]
                            + [f"{r.title}: file path {r.old} -> {r.new}" for r in p.relinked]
                            + [f"{r.title}: not moved, {r.reason} (forgotten)" for r in p.relink_skipped
                               if r.reason == deck_sync.DUP_REASON]
-                           + [f"{ch.title}: " + ", ".join(ch.fields) for ch in p.changes]}
+                           + [f"{ch.title}: " + ", ".join(ch.fields) for ch in p.changes if ch.deck_id not in stale]}
         self._go(work)
 
     def _run_file(self, f: str) -> None:
@@ -1679,9 +1686,16 @@ class ExportPanel(QWidget):
             self.show_step("error")
         elif isinstance(out, UnknownTrigger):      # the drive's library was made somewhere else: left alone
             s["error_title"] = tr("The drive's library was not changed")
-            s["error"] = tr("The moum deck library on this drive contains extra database rules (triggers) that moum deck "
-                            "does not create, so moum player did not touch the drive. Use a drive you exported to "
-                            "yourself, or delete the .moum_deck folder on it first.")
+            if getattr(out, "no_schema", False):     # review R3: say the real cause
+                s["error"] = tr("moum player could not read moum deck's library on this PC, so it could not check the "
+                                "moum deck library on this drive and did not touch the drive. Open moum deck once, "
+                                "close it, and try again.")
+            else:
+                s["error"] = tr("The moum deck library on this drive contains database rules (triggers) that moum deck "
+                                "on this PC does not create, so moum player did not touch the drive. Open moum deck "
+                                "and export to this drive once from there, or use another drive. Deleting the "
+                                ".moum_deck folder on the drive also works, but the playlists and cues on the drive "
+                                "are then lost.")
             self.show_step("error")
         elif isinstance(out, Exception):
             s["error_title"] = tr("Export failed")

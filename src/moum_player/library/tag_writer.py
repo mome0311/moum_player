@@ -297,8 +297,30 @@ def _same(k: str, new, cur) -> bool:
     return new == cur
 
 
+_PATH_LOCKS: dict[str, threading.Lock] = {}
+_PATH_LOCKS_LOCK = threading.Lock()
+
+
+def _path_lock(p: Path) -> threading.Lock:
+    """One lock per file: two writes to the same song (an online tool in a worker and the edit dialog) run one
+    after the other, and the second one reads what the first one wrote (review B17)."""
+    key = os.path.normcase(os.path.abspath(str(p)))
+    with _PATH_LOCKS_LOCK:
+        lock = _PATH_LOCKS.get(key)
+        if lock is None:
+            lock = _PATH_LOCKS[key] = threading.Lock()
+        return lock
+
+
 def write_tags(path: str | Path, values: dict, cover: bytes | None = None, drop_cover: bool = False,
                date_raw: str | None = None) -> bool:
+    """See _write_tags; writes to the same file never overlap."""
+    with _path_lock(Path(path)):
+        return _write_tags(path, values, cover, drop_cover, date_raw)
+
+
+def _write_tags(path: str | Path, values: dict, cover: bytes | None = None, drop_cover: bool = False,
+                date_raw: str | None = None) -> bool:
     """Write `values` (keys of FIELDS) and, when given, the front `cover` (JPEG / PNG bytes) into the file.
     `drop_cover` removes the front cover instead. Only what differs from the file is written. True = the file was rewritten, False = nothing to change.
     A changed year replaces only the year part of a full date tag ("2019-05-12" -> "2020-05-12"); `date_raw` (used
@@ -332,10 +354,14 @@ def write_tags(path: str | Path, values: dict, cover: bytes | None = None, drop_
             drop_cover = False
         if not vals and not cover and not drop_cover:
             return False
-        tmp = p.with_name(f".{p.name}.moum-tmp")           # not an audio extension: no scanner picks it up
-        try:
-            import shutil
+        import shutil
+        import tempfile
 
+        # a name of its own (not an audio extension: no scanner picks it up), never shared with another write
+        fd, tmp_name = tempfile.mkstemp(prefix=f".{p.name}.", suffix=".moum-tmp", dir=p.parent)
+        os.close(fd)
+        tmp = Path(tmp_name)
+        try:
             shutil.copyfile(p, tmp)
             if date_raw and vals.get("year") and str(date_raw).strip()[:4] == str(vals["year"]):
                 vals["_date"] = str(date_raw).strip()

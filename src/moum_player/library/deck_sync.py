@@ -45,6 +45,8 @@ from .export_common import ExportTrack, info_line
 WRITABLE = ("title", "artist", "album", "genre", "year", "track_number", "added_at")
 R3_COLUMNS = ("album_artist", "label", "catalog_no")      # moum deck 4+: written when the columns exist
 BACKUPS_KEPT = 5
+AUTO_BACKUPS_KEPT = 3            # automatic relinks: their own name, at most one a day (review B8)
+AUTO_BACKUP_EVERY_SEC = 24 * 3600
 LOCK_NAME = "moum_deck.lock"
 _TAG = re.compile(r"\s*\[moum player\][^\[\]]*$")
 
@@ -93,6 +95,7 @@ class SyncPlan:
     relink_skipped: list[Relink] = field(default_factory=list)   # new path already in deck / file not found
     relink_settled: list[str] = field(default_factory=list)      # player's old paths deck has no row for (nothing to do)
     relinked: list[Relink] = field(default_factory=list)         # filled by apply: really re-pointed
+    stale: list[Change] = field(default_factory=list)            # filled by apply: deck's value changed after the preview
 
     @property
     def field_count(self) -> int:
@@ -336,7 +339,7 @@ def apply(p: SyncPlan, before_write: Callable[[], None] | None = None,
     the database there. `backup=False`: no zip backup (not used by the player's own callers).
     Returns the backup's path (None without one); `p.relinked` lists the songs really re-pointed."""
     db = p.db
-    p.relinked = []
+    p.relinked, p.stale = [], []
     if before_write is not None:
         before_write()
     if is_running is _AUTO:
@@ -345,7 +348,11 @@ def apply(p: SyncPlan, before_write: Callable[[], None] | None = None,
     elif is_running is not None and is_running():
         raise DeckBusy("moum deck is running")
     # take the lock first (fails at once if anyone has the file open), back up while holding it
-    conn = sqlite3.connect(db, timeout=0, isolation_level=None)
+    # mode=rw: a database that is not there (being replaced or moved) is never created as an empty file (review B7)
+    try:
+        conn = sqlite3.connect(Path(db).resolve().as_uri() + "?mode=rw", uri=True, timeout=0, isolation_level=None)
+    except sqlite3.OperationalError as exc:
+        raise DeckBusy(str(exc)) from exc
     try:
         try:
             conn.execute("PRAGMA locking_mode=EXCLUSIVE")
@@ -354,7 +361,11 @@ def apply(p: SyncPlan, before_write: Callable[[], None] | None = None,
             conn.execute("ROLLBACK")
         except sqlite3.OperationalError as exc:
             raise DeckBusy(str(exc)) from exc
-        bpath = backup_locked(conn, db) if backup else None
+        if backup == "auto":            # an automatic relink (rel_path only): a backup at most once a day
+            bpath = None if _recent_backup(Path(db), "auto-backup") else \
+                backup_locked(conn, Path(db), AUTO_BACKUPS_KEPT, kind="auto-backup")
+        else:
+            bpath = backup_locked(conn, Path(db)) if backup else None
         cols = {r[1] for r in conn.execute("PRAGMA table_info(tracks)")}
         allowed = set(WRITABLE) | {"comment"} | set(R3_COLUMNS)
         has_scan = bool(conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='scan_state'").fetchone())
@@ -362,6 +373,9 @@ def apply(p: SyncPlan, before_write: Callable[[], None] | None = None,
         conn.execute("BEGIN EXCLUSIVE")
         try:
             for c in p.changes:                 # first: they match the rows by their OLD rel_path
+                if _changed_since_plan(conn, c, cols):
+                    p.stale.append(c)           # edited in moum deck after the preview: deck's value is kept (B6)
+                    continue
                 sets = {k: v[1] for k, v in c.fields.items() if k in allowed and k in cols}
                 if "added_at" in sets and "file_added_at" in cols:
                     sets["file_added_at"] = sets["added_at"]
@@ -388,15 +402,41 @@ def apply(p: SyncPlan, before_write: Callable[[], None] | None = None,
         conn.close()
 
 
-def backup_locked(conn: sqlite3.Connection, db: Path, keep: int = BACKUPS_KEPT) -> Path:
+def _changed_since_plan(conn: sqlite3.Connection, c: Change, cols: set[str]) -> bool:
+    """True when deck's row no longer holds the values the preview was made from (read under the write lock)."""
+    want = [k for k in c.fields if k in cols]
+    extra = ["file_added_at"] if "added_at" in c.fields and "file_added_at" in cols else []
+    if not want:
+        return False
+    row = conn.execute(f"SELECT {', '.join(want + extra)} FROM tracks WHERE id=? AND rel_path=?",
+                       (c.deck_id, c.rel_path)).fetchone()
+    if row is None:
+        return True
+    cur = dict(zip(want + extra, row))
+    if extra and cur.get("file_added_at"):
+        cur["added_at"] = cur["file_added_at"]          # the preview read it the same way
+    return any(((cur.get(k) or "") != (c.fields[k][0] or "")) if k == "comment" else cur.get(k) != c.fields[k][0]
+               for k in want)                     # the preview keeps an empty comment as ""
+
+
+def _recent_backup(db: Path, kind: str) -> bool:
+    now = time.time()
+    try:
+        return any(now - q.stat().st_mtime < AUTO_BACKUP_EVERY_SEC for q in db.parent.glob(f"{db.name}.{kind}-*.zip"))
+    except OSError:
+        return False
+
+
+def backup_locked(conn: sqlite3.Connection, db: Path, keep: int = BACKUPS_KEPT, kind: str = "backup") -> Path:
     """A consistent copy of the database (SQLite backup, through the connection holding the exclusive
-    lock) zipped next to it as <name>.backup-<time>.zip; backups beyond the newest `keep` are deleted."""
+    lock) zipped next to it as <name>.<kind>-<time>.zip; backups of that kind beyond the newest `keep` are
+    deleted (the automatic relinks' "auto-backup" ones never push out the backups of a sync the person ran)."""
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    zpath = db.with_name(f"{db.name}.backup-{stamp}.zip")
+    zpath = db.with_name(f"{db.name}.{kind}-{stamp}.zip")
     n = 1
     while zpath.exists():
         n += 1
-        zpath = db.with_name(f"{db.name}.backup-{stamp}-{n}.zip")
+        zpath = db.with_name(f"{db.name}.{kind}-{stamp}-{n}.zip")
     snap = db.with_name(f".{db.name}.snapshot-{stamp}-{os.getpid()}")
     dst = sqlite3.connect(snap)
     try:
@@ -414,7 +454,7 @@ def backup_locked(conn: sqlite3.Connection, db: Path, keep: int = BACKUPS_KEPT) 
             snap.unlink()
         except OSError:
             pass
-    olds = sorted(db.parent.glob(f"{db.name}.backup-*.zip"), key=lambda q: q.stat().st_mtime, reverse=True)
+    olds = sorted(db.parent.glob(f"{db.name}.{kind}-*.zip"), key=lambda q: q.stat().st_mtime, reverse=True)
     for old in olds[keep:]:
         try:
             old.unlink()

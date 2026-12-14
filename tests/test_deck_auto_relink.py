@@ -190,7 +190,7 @@ def test_move_with_deck_closed_relinks_at_once_and_nothing_else_changes(qtbot, t
     assert not [t for t in w.win.cache.tracks if t.missing]                     # nothing shown as missing
     assert "Updated the song locations in moum deck: 1 song" in w.win.toast.message
     assert "Moved 2 files to match their tags." in w.win.toast.message
-    assert len(list(deck_db_path.parent.glob("local_library.db.backup-*.zip"))) == 1       # a backup came first
+    assert len(list(deck_db_path.parent.glob("local_library.db.auto-backup-*.zip"))) == 1       # a backup came first
     assert w.win.deck_relink.status().pending == 0
     w.win.close()
 
@@ -327,7 +327,7 @@ def test_quit_relinks_with_the_backup_too(qtbot, tmp_path, deck_db_path):
     assert rel_paths(deck_db_path)["tracks"] == {1: str(w.a)}
     w.win.deck_relink.on_shutdown()
     assert rel_paths(deck_db_path)["tracks"] == {1: notation(w.new_a)}
-    assert len(list(deck_db_path.parent.glob("*.backup-*.zip"))) == 1               # R4: the backup comes first
+    assert len(list(deck_db_path.parent.glob("*.auto-backup-*.zip"))) == 1               # R4: the backup comes first
     w.win.close()
 
 

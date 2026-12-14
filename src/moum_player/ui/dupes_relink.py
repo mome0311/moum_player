@@ -50,7 +50,7 @@ def open_duplicates(win, tracks=None):
             return
         panel = DuplicatesPanel(groups, read_only_reason=win._read_only_reason())
         panel.closed.connect(closed)
-        panel.apply_requested.connect(lambda hide, rec: (apply_duplicates(win, hide, rec, groups), closed()))
+        panel.apply_requested.connect(lambda hide, rec: _apply_then_close(win, hide, rec, groups, closed))
         win.close_overlay()                                    # the progress panel (finished)
         win._open_overlay(panel, tr("Find duplicates"))
         panel.action_btn.setFocus()
@@ -97,25 +97,59 @@ def binnable(hide: list, groups: list | None = None) -> tuple[list, list, list]:
     return ok, shared, no_bin
 
 
-def apply_duplicates(win, hide: list, recycle: bool, groups: list | None = None) -> bool:
+def _apply_then_close(win, hide, recycle, groups, closed) -> None:
+    """The panel's Apply. With the Recycle Bin option the work runs behind its own progress panel, which
+    replaces this one and goes back to Settings by itself; otherwise the panel is closed here."""
+    if apply_duplicates(win, hide, recycle, groups) is True and recycle:
+        return
+    closed()
+
+
+def apply_duplicates(win, hide: list, recycle: bool, groups: list | None = None):
     """Hide `hide` (player override removed, Undo in the toast). With `recycle`, the player's OWN
     songs among them (songs moum deck does not have) also go to the Recycle Bin and leave the
     player's library; moum deck's files are never deleted. A file another song still uses (the same
     file under another path, `groups`) and a file on a drive without a Recycle Bin are only hidden:
-    nothing is ever deleted for good."""
-    from .bg_job import refuse_if_busy
+    nothing is ever deleted for good.
+
+    With `recycle`, the file checks (same file under another path, drives without a Recycle Bin: slow on
+    network drives) and the move to the Recycle Bin run on a worker thread behind a progress panel, and the
+    library is changed when they are done; returns True when that started. Without it, everything is done
+    here and the result (True when the songs were hidden) is returned."""
+    from .bg_job import refuse_if_busy, run_in_overlay
 
     if not hide or refuse_if_busy(win):
         return False
-    binned, failed, shared, no_bin = [], [], [], []
-    if recycle:
+    if not recycle:
+        return _finish_duplicates(win, hide, [], [], [], [])
+
+    def work(step, cancelled):
         own, shared, no_bin = binnable(hide, groups)
+        if cancelled():
+            return None                                # nothing was moved yet
+        binned, failed = [], []
         if own:
             from ..platform.recycle import recycle as to_bin
 
+            step(0, len(own))
             done, failed = to_bin([t.path for t in own])
             done_keys = {path_key(p) for p in done}
             binned = [t for t in own if path_key(t.path) in done_keys]
+        return binned, failed, shared, no_bin
+
+    def done(result, cancelled):
+        if isinstance(result, Exception):
+            win.show_toast(tr("The duplicates could not be removed: {detail}", detail=str(result)), dot="WARN")
+            return
+        if result is None:
+            win.show_toast(tr("Stopped. Nothing was hidden or moved."), 5000, dot="ACC")
+            return
+        _finish_duplicates(win, hide, *result)
+
+    return run_in_overlay(win, tr("Find duplicates"), tr("Checking the files…"), work, done) is not None
+
+
+def _finish_duplicates(win, hide, binned, failed, shared, no_bin) -> bool:
     if binned:
         try:
             win.pdb.remove_library({path_key(t.path) for t in binned})

@@ -275,13 +275,28 @@ JA = {
     "opening it sends your Windows sign-in to that computer. Include them only if you know the computer.":
         "このライブラリーの {n:,} 曲は、ネットワーク上の別の PC にあります。開くとその PC に Windows のサインイン情報が送られるため、"
         "moum player はまだ開いていません。知っている PC の場合だけ含めてください。",
+    "{n:,} song was edited in moum deck after the preview, so moum deck's values were kept for it. See the log.":
+        "{n:,} 曲はプレビューのあとに moum deck で編集されていたため、moum deck の値を残しました。詳しくはログを見てください。",
+    "{n:,} songs were edited in moum deck after the preview, so moum deck's values were kept for them. See the log.":
+        "{n:,} 曲はプレビューのあとに moum deck で編集されていたため、moum deck の値を残しました。詳しくはログを見てください。",
     "The drive's library was not changed": "ドライブのライブラリーは変更していません",
-    "The moum deck library on this drive contains extra database rules (triggers) that moum deck does not create, so "
-    "moum player did not touch the drive. Use a drive you exported to yourself, or delete the .moum_deck folder on it "
-    "first.":
-        "このドライブの moum deck ライブラリーには、moum deck が作らないデータベースの仕掛け（トリガー）が入っているため、"
-        "ドライブには手を付けていません。自分で書き出したドライブを使うか、先にドライブの .moum_deck フォルダーを削除してください。",
+    "moum player could not read moum deck's library on this PC, so it could not check the moum deck library on this "
+    "drive and did not touch the drive. Open moum deck once, close it, and try again.":
+        "この PC の moum deck のライブラリーを読めなかったため、ドライブの moum deck ライブラリーを確かめられず、"
+        "ドライブには手を付けていません。moum deck を一度開いて閉じてから、もう一度試してください。",
+    "The moum deck library on this drive contains database rules (triggers) that moum deck on this PC does not "
+    "create, so moum player did not touch the drive. Open moum deck and export to this drive once from there, or use "
+    "another drive. Deleting the .moum_deck folder on the drive also works, but the playlists and cues on the drive "
+    "are then lost.":
+        "このドライブの moum deck ライブラリーには、この PC の moum deck が作らないデータベースの仕掛け（トリガー）が"
+        "入っているため、ドライブには手を付けていません。moum deck を開いてこのドライブへ一度書き出すか、別のドライブを"
+        "使ってください。ドライブの .moum_deck フォルダーを削除しても書き出せますが、ドライブ上のプレイリストや cue は"
+        "消えます。",
     "the checksum on the GitHub mirror could not be read": "GitHub のミラーのチェックサムを読み取れませんでした",
+    "GitHub, where the checksum is checked, cannot be reached right now (too many requests from this network): try "
+    "again later":
+        "チェックサムを確かめる GitHub のミラーに今つながりません（このネットワークからの接続が多すぎます）。"
+        "しばらくしてからもう一度試してください",
     "the checksum on gyan.dev and the one on its GitHub mirror differ (a new version may be coming out: try again later)":
         "gyan.dev と GitHub のミラーでチェックサムが違います（新しい版の公開中かもしれません。しばらくしてからもう一度試してください）",
     "ffmpeg.exe was not found in the download": "ダウンロードしたファイルに ffmpeg.exe がありません",
@@ -448,9 +463,20 @@ JA = {
     "Every song moum player imported is already where its tags put it.":
         "moum player で取り込んだ曲は、すべてタグどおりの場所にあります。",
     "The files were not moved: {detail}": "ファイルは移動していません: {detail}",
+    "Finishing the running task before moum player closes…": "moum player を閉じる前に、実行中の作業を終えています…",
     "Moved {n} file to match its tags.": "{n}個のファイルをタグに合わせて移動しました。",
     "Moved {n} files to match their tags.": "{n}個のファイルをタグに合わせて移動しました。",
     "{n} file(s) could not be moved.": "{n}個のファイルは移動できませんでした。",
+    "The changes could not be saved, so the files were left where they were: {detail}":
+        "変更を保存できなかったため、ファイルは元に戻していません: {detail}",
+    "{n} file could not be moved back and stays at its new place.":
+        "{n}個のファイルは元に戻せなかったため、移動先のままにしています。",
+    "{n} files could not be moved back and stay at their new places.":
+        "{n}個のファイルは元に戻せなかったため、移動先のままにしています。",
+    "{n} file could not be moved back and is shown as missing; it is at {path}.":
+        "{n}個のファイルは元に戻せず「見つからない曲」と表示されます。ファイルの場所: {path}",
+    "{n} files could not be moved back and are shown as missing; one is at {path}.":
+        "{n}個のファイルは元に戻せず「見つからない曲」と表示されます。ファイルの場所の例: {path}",
     "Click to keep this spelling.": "クリックすると、この表記に統一します。",
     "A name with \"feat.\" is not merged unless you tick it. Ticked, it becomes the kept spelling and the "
     "featured artist is no longer in the name.":
@@ -558,6 +584,9 @@ JA = {
     "Writing file {i} of {n}…": "{i} / {n}ファイル目を書き込み中…",
     "{i} of {n}": "{i} / {n}", "Stopping…": "中止しています…", "Undo": "元に戻す",
     "Find duplicates": "重複を探す", "Looking for the same songs…": "同じ曲を探しています…",
+    "Checking the files…": "ファイルを確認しています…",
+    "The duplicates could not be removed: {detail}": "重複を外せませんでした: {detail}",
+    "Stopped. Nothing was hidden or moved.": "中止しました。何も隠したり移動したりしていません。",
     "The duplicates could not be searched: {detail}": "重複を調べられませんでした: {detail}",
     "Stopped. No duplicates were found so far.": "中止しました。ここまでに重複は見つかっていません。",
     "Stopped. These are the duplicates found so far.": "中止しました。ここまでに見つかった重複です。",
@@ -1086,8 +1115,17 @@ JA.update({
     "Something went wrong": "問題が発生しました", "Cancelled": "キャンセルしました",
     "IMPORT FROM": "取り込み元", "FOUND": "見つかった数", "NOT IMPORTED": "取り込まないもの", "SKIPPED": "スキップ",
     "GARBLED TAGS": "文字化けしたタグ", "FAILED": "失敗", "NOT SAVED": "保存できなかったもの", "MOUM DECK": "MOUM DECK",
+    "NOT IN LIBRARY": "ライブラリーにないファイル", "IMPORTED": "追加した曲",
     "FROM": "取得元", "SIZE": "サイズ", "LICENCE": "ライセンス", "SAVED TO": "保存先",
     "Keep in place": "今の場所のまま", "Copy and organise": "コピーして整理",
+    "{n} file was copied into {path} but is not in moum player's library, e.g. {name}. Import that folder again "
+    "(Keep in place) to add it.":
+        "{n}個のファイルは {path} にコピーされましたが、moum player のライブラリーに入っていません（例: {name}）。"
+        "そのフォルダーを「今の場所のまま」でもう一度取り込むと追加されます。",
+    "{n} files were copied into {path} but are not in moum player's library, e.g. {name}. Import that folder again "
+    "(Keep in place) to add them.":
+        "{n}個のファイルは {path} にコピーされましたが、moum player のライブラリーに入っていません（例: {name}）。"
+        "そのフォルダーを「今の場所のまま」でもう一度取り込むと追加されます。",
     "Artist / Album / 01 Title": "アーティスト / アルバム / 01 タイトル", "Artist / Album / Title": "アーティスト / アルバム / タイトル",
     "Artist - Album / 01 Title": "アーティスト - アルバム / 01 タイトル",
     # ---- ffmpeg ----

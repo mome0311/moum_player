@@ -234,6 +234,7 @@ def test_cd_import_writes_the_titles_as_given(qtbot, deck, monkeypatch):
     w = open_window(qtbot, win, FakeFetcher(brat_jp(cd_meta.disc_id(toc), toc)), monkeypatch)
     w.encoder = stub_encoder
     w.fmt = "wav"
+    qtbot.waitUntil(lambda: w.cover_state != "loading", timeout=5000)   # Start is off while the cover loads
     w.start()
     qtbot.waitUntil(lambda: w.state == "done", timeout=15000)
     import pathlib
@@ -273,6 +274,7 @@ def test_the_ar_summary_line_in_the_window_when_online_lookup_is_off(qtbot, deck
     w = open_window(qtbot, win, FakeFetcher(offline=True), monkeypatch)
     w.encoder = stub_encoder
     w.fmt = "wav"
+    qtbot.waitUntil(lambda: w.cover_state != "loading", timeout=5000)   # Start is off while the cover loads
     w.start()
     qtbot.waitUntil(lambda: w.state == "done", timeout=15000)
     assert "AccurateRip check skipped: online lookup is off." in w.status.text()

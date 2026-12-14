@@ -5,7 +5,8 @@ recorded in player.db (`moves`, PlayerDB.relocate). This module applies those re
 the moment moum deck is closed, so moum deck follows moum player without a trip to Export > moum deck on this PC.
 It adds no SQL of its own: it plans with `deck_sync.plan(moves=...)` and writes with `deck_sync.apply`, i.e. deck's
 own two statements (RELINK_TRACK_SQL / RELINK_SCAN_SQL) in ONE transaction under the exclusive lock, after the
-R1 lock check (`moum_deck.lock`, QLockFile, stale time 0) and - unless asked not to - a zip backup.
+R1 lock check (`moum_deck.lock`, QLockFile, stale time 0) and - unless asked not to - a zip backup (at most one
+a day, named .auto-backup-, so they never push out the backups of a sync the person ran).
 
 Rules this module adds:
   * only the configured library: the database written is the one the caller names as configured (a changed path
@@ -144,7 +145,7 @@ def _same_file(a: str | Path, b: str | Path) -> bool:
 
 
 def apply_pending(db: str | Path, configured: str | Path, moves: list[tuple[str, str]], roots=(), register: bool = False,
-                  is_running=None, backup: bool = True) -> Outcome:
+                  is_running=None, backup: bool | str = "auto") -> Outcome:
     """Re-point moum deck's rows for `moves` ([(old path, new path)], player.db `moves`). Worker thread.
     `configured`: the moum deck library the player is set to use - `db` must be that file. `roots`/`register`: folders
     the player keeps music in; with `register` the folders of relinked songs are added to deck's library sources

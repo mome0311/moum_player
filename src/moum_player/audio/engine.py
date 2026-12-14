@@ -350,10 +350,7 @@ class PlayerEngine:
                 self._cur = None
                 dead.append(cur)
         for s in dead:                               # out of the audio thread's reach: close before the replace
-            try:
-                s.close()
-            except Exception:  # noqa: BLE001 - a stream that fails to close must not stop the write
-                logger.debug("closing a held stream failed", exc_info=True)
+            self._close_quietly(s)
 
     def release_file(self, path) -> None:
         """The tag write of `path` is over (done or failed)."""
@@ -411,10 +408,18 @@ class PlayerEngine:
                 self._level_stream(stream, wait=0.25, immediate=True)
                 if self.threaded:
                     stream.wait_ready(0.15)
+                held = None
                 with self._lock:
+                    key = file_key(item.path)
+                    if key in self._held:            # a tag write began while it opened (review R1): wait for it
+                        held, stream = stream, None
+                        self._resume = (self.queue.current_index, key, start_sec,
+                                        held.duration or item.duration or 0.0)
                     old, self._cur = self._cur, stream
                     if old is not None:
                         self._graveyard.append(old)
+                if held is not None:
+                    self._close_quietly(held)
                 if not keep_state:                   # a reopen (device / exclusive switch) is not a new song
                     self._events.append(("track", self.queue.current_index))
                 if not (keep_state and self.state == PAUSED):
@@ -473,8 +478,21 @@ class PlayerEngine:
             nxt = (idx, None, str(exc))
         fade = self._fade_frames(idx) if nxt[1] is not None else 0
         with self._lock:
-            self._next = nxt
-            self._next_fade = fade
+            if nxt[1] is not None and file_key(item.path) in self._held:
+                late = nxt[1]                    # a tag write began while it opened (review R1): not kept
+            else:
+                late = None
+                self._next = nxt
+                self._next_fade = fade
+        if late is not None:
+            self._close_quietly(late)
+
+    @staticmethod
+    def _close_quietly(s) -> None:
+        try:
+            s.close()
+        except Exception:  # noqa: BLE001 - a stream that fails to close must not stop the write
+            logger.debug("closing a held stream failed", exc_info=True)
 
     def _level_stream(self, s: TrackStream, wait: float = 0.0, immediate: bool = False) -> None:
         """Set the stream's levelling gain from the resolver (a song whose tags are not read yet keeps its

@@ -97,6 +97,7 @@ def test_recycle_only_takes_the_players_own_songs(qtbot, tmp_path, deck_db_path,
     hidden = panel.picks()
     assert {t.own for t in hidden} == {True, False}
     panel.action_btn.click()
+    win.wait_jobs()
     QApplication.processEvents()
     assert binned == [str(own)]                        # deck's files never go to the bin
     assert str(own) not in {r.path for r in win.pdb.library_rows()}
@@ -140,6 +141,7 @@ def _own_copy_case(qtbot, tmp_path, deck_db_path, monkeypatch, can_bin, link=Fal
         r.check.setChecked(r.track.path != str(a))
     panel.recycle.setChecked(True)
     panel.action_btn.click()
+    win.wait_jobs()
     QApplication.processEvents()
     return win, own, binned
 
@@ -180,3 +182,35 @@ def test_binnable_sorts_the_own_songs(tmp_path, monkeypatch):
     g = dup.DupGroup(dup.SAME_FILE, [k, l_, c, f], k)
     ok, shared, no_bin = binnable([l_, c, f], [g])
     assert (ok, shared, no_bin) == ([c], [l_], [f])
+
+
+def test_recycle_checks_run_off_the_ui_thread(qtbot, tmp_path, deck_db_path, monkeypatch):
+    """R2: the same-file and Recycle Bin checks (slow on network drives) and the move itself run on a worker
+    thread behind a progress panel; the overlay goes away when they are done."""
+    import threading
+    import moum_player.platform.recycle as rec
+
+    threads = []
+    monkeypatch.setattr(rec, "can_recycle", lambda path: threads.append(threading.current_thread()) or True)
+    monkeypatch.setattr(rec, "recycle", lambda paths: (threads.append(threading.current_thread()) or list(paths), []))
+    a, _b, _c = _lib(tmp_path, deck_db_path)
+    own = tmp_path / "own" / "Song copy.flac"
+    own.parent.mkdir()
+    shutil.copy2(a, own)
+    win = build(qtbot)
+    win.pdb.add_library([LibRow(path=str(own), title="Song", artist="Artist", album="Alb", duration=1.0,
+                                file_format="flac", mode="copy")])
+    win._own_changed()
+    win.open_duplicates()
+    win.wait_jobs()
+    panel = win.overlay.panel
+    for r in panel.rows:
+        r.check.setChecked(r.track.path != str(a))
+    panel.recycle.setChecked(True)
+    panel.action_btn.click()
+    assert win.overlay is not None and win.overlay.panel is not panel   # the progress panel
+    win.wait_jobs()
+    QApplication.processEvents()
+    assert threads and all(t is not threading.main_thread() for t in threads)
+    assert win.overlay is None
+    assert str(own) not in {r.path for r in win.pdb.library_rows()}

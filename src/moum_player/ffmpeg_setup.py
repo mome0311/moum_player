@@ -263,7 +263,14 @@ def install(progress: Callable[[int, int], None] | None = None, cancel: Callable
         _download(sha_url, sha_file, None, cancel, limit=64 * 1024)
         expected = parse_sha256(sha_file.read_text(errors="ignore"))
         mirror_file = tmp / "mirror.json"
-        _download(mirror_url, mirror_file, None, cancel, limit=2 * 1024 * 1024)
+        try:
+            _download(mirror_url, mirror_file, None, cancel, limit=2 * 1024 * 1024)
+        except InstallError as exc:                  # GitHub allows 60 requests an hour per address (review R4)
+            code = getattr(exc.__cause__, "code", None)
+            if code in (403, 429):
+                raise InstallError("GitHub, where the checksum is checked, cannot be reached right now "
+                                   "(too many requests from this network): try again later") from exc
+            raise
         version, mirrored = mirror_checksum(mirror_file.read_text(encoding="utf-8", errors="ignore"))
         if mirrored != expected:
             raise InstallError("the checksum on gyan.dev and the one on its GitHub mirror differ "

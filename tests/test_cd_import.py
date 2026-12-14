@@ -363,6 +363,7 @@ def test_disc_found_shows_the_release_and_the_rip_lands_in_the_library(qtbot, de
     w.fmt = "wav"                                                             # the stub writes WAV / AIFF / FLAC
     w.rows[2].include.setChecked(False)
     w.rows[1].title.setText("Edited Title")
+    qtbot.waitUntil(lambda: w.cover_state != "loading", timeout=5000)   # Start is off while the cover loads
     w.start()
     qtbot.waitUntil(lambda: w.state == "done", timeout=15000)
     lib = Path(win.import_dest())
@@ -389,6 +390,7 @@ def test_deck_is_left_alone_when_the_setting_is_off_and_eject_when_done_works(qt
     w = open_window(qtbot, win, FakeFetcher(release_json(cd_meta.disc_id(toc), toc)), monkeypatch)
     w.encoder = stub_encoder
     w.fmt = "wav"
+    qtbot.waitUntil(lambda: w.cover_state != "loading", timeout=5000)   # Start is off while the cover loads
     w.start()
     qtbot.waitUntil(lambda: w.state == "done", timeout=15000)
     assert deck_sources(deck) == [] and backend.devices[-1].ejected
@@ -416,6 +418,7 @@ def test_offline_or_unknown_disc_gives_blank_fields_to_fill_in(qtbot, deck, monk
     w.f_artist.setText("Me")
     w.encoder = stub_encoder
     w.fmt = "wav"
+    qtbot.waitUntil(lambda: w.cover_state != "loading", timeout=5000)   # Start is off while the cover loads
     w.start()
     qtbot.waitUntil(lambda: w.state == "done", timeout=15000)
     lib = Path(win.import_dest())
@@ -465,6 +468,7 @@ def test_cancel_in_the_window_stops_and_leaves_no_partial_files(qtbot, deck, mon
     w.f_album.setText("A")
     w.f_artist.setText("B")
     backend.on_read = lambda lba, _n: w.job.cancel.set() if lba >= toc.tracks[1].start else None
+    qtbot.waitUntil(lambda: w.cover_state != "loading", timeout=5000)   # Start is off while the cover loads
     w.start()
     qtbot.waitUntil(lambda: w.state == "done", timeout=15000)
     lib = Path(win.import_dest())
@@ -530,6 +534,7 @@ def test_a_swapped_disc_is_refused_and_reopening_keeps_the_edits(qtbot, deck, mo
     assert w.f_album.text() == "Edited"
     backend.toc = small_toc(4, secs=2)                         # another disc is in the drive now
     w.encoder = stub_encoder
+    qtbot.waitUntil(lambda: w.cover_state != "loading", timeout=5000)   # Start is off while the cover loads
     w.start()
     qtbot.waitUntil(lambda: w.state == "ready" and "stopped" in w.status.text(), timeout=10000)
     assert "changed" in w.status.text() and files_under(Path(win.import_dest())) == []
@@ -635,6 +640,7 @@ def test_rip_with_a_failed_cover_works_and_retry_is_off_while_ripping(qtbot, dec
     calls = []
     w.encoder = functools.partial(stub_encoder, calls=calls)
     w.fmt = "wav"
+    qtbot.waitUntil(lambda: w.cover_state != "loading", timeout=5000)   # Start is off while the cover loads
     w.start()
     assert not w.cover_retry_btn.isEnabled()
     w.retry_cover()                                                    # ignored while ripping
@@ -770,6 +776,7 @@ def _rip_and_get_cover(qtbot, w):
     calls = []
     w.encoder = functools.partial(stub_encoder, calls=calls)
     w.fmt = "wav"
+    qtbot.waitUntil(lambda: w.cover_state != "loading", timeout=5000)   # Start is off while the cover loads
     w.start()
     qtbot.waitUntil(lambda: w.state == "done", timeout=15000)
     return {c["cover"] for c in calls}
@@ -1244,6 +1251,7 @@ def test_no_genre_leaves_the_field_empty(qtbot, deck, monkeypatch):
     calls = []
     w.encoder = functools.partial(stub_encoder, calls=calls)
     w.fmt = "wav"
+    qtbot.waitUntil(lambda: w.cover_state != "loading", timeout=5000)   # Start is off while the cover loads
     w.start()
     qtbot.waitUntil(lambda: w.state == "done", timeout=15000)
     assert all(not c["tags"].get("genre") for c in calls)
