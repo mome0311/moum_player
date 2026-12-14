@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """moum player - a music player that reads the moum deck library (read-only)."""
-__version__ = "1.3.3"
+__version__ = "1.3.4"
 APP_NAME = "moum player"
 APP_USER_MODEL_ID = "moum.player.1"   # differs from moum deck's, so the taskbar keeps them apart
 # Where "Check for updates" looks: the GitHub project as "owner/name" (e.g. "someone/moum-player"). While this is
