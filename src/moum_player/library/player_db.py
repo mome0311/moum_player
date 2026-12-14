@@ -851,15 +851,18 @@ class PlayerDB:
                                 (path_key(path),)).fetchone()
         return (row[0], int(row[1] or 0), row[2]) if row else (None, 0, None)
 
-    def set_session(self, values: dict[str, str]) -> None:
+    def set_session(self, values: dict[str, str]) -> bool:
+        """True when the values are in player.db (False: read-only, or the write failed - logged only)."""
         if not self.writable:
-            return
+            return False
         try:
             with self._txn(wrap=(sqlite3.Error,)):
                 for k, v in values.items():
                     self.conn.execute("INSERT OR REPLACE INTO session (key, value) VALUES (?, ?)", (k, v))
         except PlayerDBError:
             logger.debug("set_session failed", exc_info=True)
+            return False
+        return True
 
     def session(self, key: str) -> str | None:
         if self.conn is None:

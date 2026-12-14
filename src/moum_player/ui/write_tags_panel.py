@@ -256,30 +256,45 @@ def open_write_tags(win):
         return None
     state = {"job": None}
     tracks = [t for t in win.cache.tracks if not t.missing and tw.can_write(t.path)]
+    listed = set(win.tags_pending)                       # the marks as the scan starts (LL1)
+    # marks kept whatever the scan finds: songs whose file is away for now (a drive not plugged in) or that this
+    # panel cannot write - a song moved or deleted since has no track here, so its mark goes (review LL1)
+    keep = {path_key(t.path) for t in win.cache.tracks if t.missing or not tw.can_write(t.path)}
 
     def scan(report, cancelled):
         out, bad = [], 0
         for i, t in enumerate(tracks):
             if cancelled():
-                break
+                return out, bad, None
             if i % 40 == 0:
                 report(tr("Checking song {i} of {n}…", i=f"{i:,}", n=f"{len(tracks):,}"))
             try:
                 d = tw.diff_for_track(t)
             except tw.TagWriteError:
                 bad += 1
+                keep.add(path_key(t.path))               # unreadable now: the mark stays
                 continue
             if d:
                 out.append((t, d))
-        return out, bad
+        return out, bad, {path_key(t.path) for t, _d in out}
 
     def scanned(r):
-        if isinstance(r, Exception) or win.overlay is None or win.overlay.panel is not panel:
+        if isinstance(r, Exception):
+            return
+        out, bad, differ = r
+        if differ is not None:
+            # the whole library was checked: a marked song whose file already matches, or that is no longer in
+            # the library, needs nothing - drop its mark, so the list does not grow for ever (review LL1).
+            # Marks added while the scan ran are not touched.
+            done = listed - differ - keep
+            if done & win.tags_pending:
+                win.tags_pending -= done
+        if win.overlay is None or win.overlay.panel is not panel:
             return
         if state["job"] is not None and state["job"].cancel.is_set():
             closed()
             return
-        panel.set_preview(*r, pending=set(win.tags_pending))
+        panel.set_preview(out, bad, pending=set(win.tags_pending))
 
     def write(idx):
         items = [panel.items[i] for i in idx]
