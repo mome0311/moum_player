@@ -2,10 +2,12 @@
 with a backup folder; deck songs are recorded as moves; the settings rows. Offscreen Qt, synthetic data in tmp."""
 import dataclasses
 import os
+import sqlite3
 from pathlib import Path
 
 from PySide6.QtWidgets import QApplication
 
+from moum_player.library import deck_sync
 from moum_player.library.player_db import path_key
 from moum_player.ui.convert_window import ConvertWindow
 from test_ui_u3 import build, lib  # noqa: F401  (lib is a fixture)
@@ -43,8 +45,8 @@ def test_menu_and_context_entries(qtbot, lib):
 
 def test_run_with_backup_converts_records_deck_moves_and_keeps_deck_db(qtbot, lib, tmp_path):
     win = build(qtbot)
-    # Convert itself leaves moum deck's database alone; the automatic re-pointing that follows it (tested in
-    # test_deck_auto_relink) would race the byte comparison below, so it is off here.
+    # Convert itself leaves moum deck's database alone; the automatic re-pointing that follows it (tested below,
+    # in test_convert_then_moum_deck_points_to_the_new_files) would race the byte comparison, so it is off here.
     win.settings.set("deck_auto_relink", False)
     ts = _songs(win, 3)
     olds = [t.path for t in ts]
@@ -101,3 +103,27 @@ def test_settings_library_rows_for_convert(qtbot, lib):
     p.controls["Convert: back up originals"].setChecked(False)
     assert win.settings.get("convert_backup") is False
     win.close_settings_window()
+
+
+def test_convert_then_moum_deck_points_to_the_new_files(qtbot, lib, monkeypatch):
+    """The whole path with the automatic re-pointing on (the default): Convert records the moves, then moum deck's
+    rows are re-pointed to the converted files once moum deck is known to be closed."""
+    monkeypatch.setattr(deck_sync, "_process_state", lambda: False)     # moum deck is not running (no PowerShell)
+    win = build(qtbot)
+    assert win.settings.get("deck_auto_relink")
+    ts = _songs(win, 3)
+    olds = [t.path for t in ts]
+    news = [str(Path(p).with_suffix(".aiff")) for p in olds]
+    w = win.open_convert(ts)
+    w.start()
+
+    def settled():
+        win.wait_jobs()                     # the conversion, then the look and the write that follow it
+        QApplication.processEvents()
+        return w.state == "done" and not win.deck_relink.running and not win.pdb.pending_moves()
+
+    qtbot.waitUntil(settled, timeout=15000)
+    with sqlite3.connect(win.deck_db_path()) as c:
+        paths = {r[0] for r in c.execute("SELECT rel_path FROM tracks")}
+    assert {path_key(p) for p in news} <= {path_key(p) for p in paths}
+    assert not {path_key(p) for p in olds} & {path_key(p) for p in paths}
