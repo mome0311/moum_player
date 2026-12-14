@@ -235,6 +235,8 @@ JA = {
     "Turned off in Settings › moum deck › Show BPM and key.": "設定 › moum deck › BPM とキーを表示 でオフになっています。",
     "Not found. Needed to play M4A and ALAC files.": "見つかりません。M4A と ALAC の再生に必要です。",
     "Installed for moum player. M4A and ALAC files can be played.": "moum player 用にインストール済みです。M4A と ALAC を再生できます。",
+    "Installed for moum player (version {version}). M4A and ALAC files can be played.":
+        "moum player 用にインストール済みです（バージョン {version}）。M4A と ALAC を再生できます。",
     "Using the copy moum deck installed. M4A and ALAC files can be played.":
         "moum deck がインストールしたものを使っています。M4A と ALAC を再生できます。",
     "Found at {path}. M4A and ALAC files can be played.": "{path} にあります。M4A と ALAC を再生できます。",
@@ -248,8 +250,9 @@ JA = {
     "About {mb} MB to download. Only ffmpeg.exe is kept.": "ダウンロードは約 {mb} MB です。残すのは ffmpeg.exe だけです。",
     "ffmpeg is free software under the GNU GPL. You download it from its publisher; moum player does not include it.":
         "ffmpeg は GNU GPL のフリーソフトウェアです。配布元からあなたがダウンロードします（moum player には同梱していません）。",
-    "The download is checked against the checksum its publisher posts, and tried once, before it is used.":
-        "ダウンロードしたファイルは、配布元が公開しているチェックサムと照合し、試しに起動してから使います。",
+    "The download is checked against the checksum its publisher posts and the one on its GitHub mirror, and tried once, "
+    "before it is used.":
+        "ダウンロードしたファイルは、配布元と、その GitHub のミラーが公開しているチェックサムの両方と照合し、試しに起動してから使います。",
     "You can keep listening while ffmpeg downloads.": "ダウンロード中も再生を続けられます。",
     "Saved to {path}.": "{path} に保存しました。",
     "The download was cancelled. Nothing was installed.": "ダウンロードを取り消しました。何もインストールしていません。",
@@ -260,6 +263,15 @@ JA = {
     "the download is larger than expected": "ダウンロードが想定より大きいため中止しました",
     "the published checksum could not be read": "公開されているチェックサムを読み取れませんでした",
     "the download does not match its published checksum": "ダウンロードしたファイルが公開チェックサムと一致しません",
+    "The drive's library was not changed": "ドライブのライブラリーは変更していません",
+    "The moum deck library on this drive contains extra database rules (triggers) that moum deck does not create, so "
+    "moum player did not touch the drive. Use a drive you exported to yourself, or delete the .moum_deck folder on it "
+    "first.":
+        "このドライブの moum deck ライブラリーには、moum deck が作らないデータベースの仕掛け（トリガー）が入っているため、"
+        "ドライブには手を付けていません。自分で書き出したドライブを使うか、先にドライブの .moum_deck フォルダーを削除してください。",
+    "the checksum on the GitHub mirror could not be read": "GitHub のミラーのチェックサムを読み取れませんでした",
+    "the checksum on gyan.dev and the one on its GitHub mirror differ (a new version may be coming out: try again later)":
+        "gyan.dev と GitHub のミラーでチェックサムが違います（新しい版の公開中かもしれません。しばらくしてからもう一度試してください）",
     "ffmpeg.exe was not found in the download": "ダウンロードしたファイルに ffmpeg.exe がありません",
     "ffmpeg.exe in the download is larger than expected": "ダウンロード内の ffmpeg.exe が想定より大きいため中止しました",
     "the download is not a valid archive": "ダウンロードしたファイルが正しい zip ではありません",

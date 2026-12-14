@@ -1,6 +1,7 @@
 """ffmpeg_setup: lookup order (player copy -> moum deck's copy -> PATH) and the installer's safety measures.
 Never goes online: urllib is replaced for every test here; the "download" is a local fake zip + fake .sha256."""
 import hashlib
+import json
 import io
 import os
 import zipfile
@@ -86,9 +87,22 @@ def ran(monkeypatch):
     return runs
 
 
-def publish(files, data: bytes, sha: str | None = None):
+MIRROR_URL = ffmpeg_setup.MIRROR_URL
+
+
+def mirror_json(sha: str, version: str = "9.1") -> bytes:
+    """GitHub's release JSON: each asset carries its own digest."""
+    return json.dumps({"tag_name": version, "assets": [
+        {"name": f"ffmpeg-{version}-full_build.zip", "digest": "sha256:" + "1" * 64},
+        {"name": f"ffmpeg-{version}-essentials_build.7z", "digest": "sha256:" + "2" * 64},
+        {"name": f"ffmpeg-{version}-essentials_build.zip", "digest": "sha256:" + sha},
+    ]}).encode()
+
+
+def publish(files, data: bytes, sha: str | None = None, mirror: str | None = None):
     files[ZIP_URL] = data
     files[SHA_URL] = f"{sha or hashlib.sha256(data).hexdigest()}  ffmpeg-release-essentials.zip\n".encode()
+    files[MIRROR_URL] = mirror_json(mirror or sha or hashlib.sha256(data).hexdigest())
 
 
 def install(**kw):
@@ -107,9 +121,12 @@ def test_install_checks_and_unpacks_only_ffmpeg_exe(server, ran, tmp_path):
     path = install(progress=lambda d, t: seen.append((d, t)))
     target = ffmpeg_setup.managed_dir() / "ffmpeg.exe"
     assert path == str(target) and target.read_bytes() == EXE
-    assert os.listdir(ffmpeg_setup.managed_dir()) == ["ffmpeg.exe"]          # nothing else unpacked
+    assert sorted(os.listdir(ffmpeg_setup.managed_dir())) == ["ffmpeg.exe", "install.json"]   # nothing else unpacked
     assert ran == [EXE]                                                    # tried before it was moved
-    assert asked == [SHA_URL, ZIP_URL] and seen and seen[-1][0] == seen[-1][1]
+    assert asked == [SHA_URL, MIRROR_URL, ZIP_URL] and seen and seen[-1][0] == seen[-1][1]
+    info = ffmpeg_setup.installed_info()
+    assert info["version"] == "9.1" and info["sha256"] == hashlib.sha256(make_zip()).hexdigest()
+    assert info["source"] == ZIP_URL and info["installed"].endswith("Z")
     assert not list(tmp_path.rglob("evil.txt")) and not (tmp_path.parent / "evil.txt").exists()
     assert tree(ffmpeg_setup.paths.deck_app_data_dir()) == deck_before     # moum deck's folder untouched
     assert ffmpeg_setup.locate() == ("player", str(target))
@@ -255,3 +272,30 @@ def test_parse_sha256():
     assert ffmpeg_setup.parse_sha256(f"{h.upper()}  x.zip") == h
     with pytest.raises(ffmpeg_setup.InstallError):
         ffmpeg_setup.parse_sha256("nothing here")
+
+
+def test_checksum_swapped_on_gyan_alone_is_refused_before_the_download(server, ran):
+    """Review S1: a .sha256 that matches a replaced zip is not enough; GitHub's own digest must agree."""
+    files, asked = server
+    evil = make_zip()
+    publish(files, evil, mirror="a" * 64)
+    with pytest.raises(ffmpeg_setup.InstallError, match="GitHub mirror differ"):
+        install()
+    assert ZIP_URL not in asked and ran == []
+    assert not (ffmpeg_setup.managed_dir() / "ffmpeg.exe").exists()
+
+
+@pytest.mark.parametrize("body", [b"not json", b"[]", json.dumps({"assets": [
+    {"name": "ffmpeg-9.1-essentials_build.zip"}]}).encode(), json.dumps({"assets": [
+    {"name": "ffmpeg-9.1-essentials_build.zip", "digest": "md5:abc"}]}).encode()])
+def test_unreadable_mirror_installs_nothing(server, ran, body):
+    files, _asked = server
+    publish(files, make_zip())
+    files[MIRROR_URL] = body
+    with pytest.raises(ffmpeg_setup.InstallError, match="GitHub mirror could not be read"):
+        install()
+    assert ran == [] and ffmpeg_setup.installed_info() == {}
+
+
+def test_mirror_checksum_picks_the_essentials_zip():
+    assert ffmpeg_setup.mirror_checksum(mirror_json("c" * 64, "9.0.2").decode()) == ("9.0.2", "c" * 64)

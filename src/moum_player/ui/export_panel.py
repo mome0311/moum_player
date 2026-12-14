@@ -1662,6 +1662,7 @@ class ExportPanel(QWidget):
 
     def _on_finished(self, out) -> None:
         from ..library.deck_sync import DeckBusy
+        from ..library.export_deck_usb import UnknownTrigger
 
         s = self.state
         f = s["format"]
@@ -1674,6 +1675,12 @@ class ExportPanel(QWidget):
                           if f == "deck_pc" else
                           tr("Close moum deck and try again. Nothing was copied or written to the drive."))
             self._sync_cache = None
+            self.show_step("error")
+        elif isinstance(out, UnknownTrigger):      # the drive's library was made somewhere else: left alone
+            s["error_title"] = tr("The drive's library was not changed")
+            s["error"] = tr("The moum deck library on this drive contains extra database rules (triggers) that moum deck "
+                            "does not create, so moum player did not touch the drive. Use a drive you exported to "
+                            "yourself, or delete the .moum_deck folder on it first.")
             self.show_step("error")
         elif isinstance(out, Exception):
             s["error_title"] = tr("Export failed")

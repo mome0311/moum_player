@@ -432,10 +432,57 @@ def _copy(src: str, dst: Path, cancel: Callable[[], bool], on_bytes: Callable[[i
 
 
 # ---- the drive's library database ------------------------------------------------------------------------------------
+class UnknownTrigger(OSError):
+    """The drive's library database has a trigger that moum deck's own schema does not have (a drive from someone
+    else could make writes to it change other data): the export does not touch the drive."""
+
+
+def _norm_sql(sql: str) -> str:
+    return " ".join(str(sql or "").split()).lower()
+
+
+def _unknown_triggers(conn: sqlite3.Connection, extras: DeckExtras) -> list[str]:
+    known = {_norm_sql(x) for x in extras.schema_sql if _norm_sql(x).startswith("create trigger")}
+    return [str(n) for n, sql in conn.execute("SELECT name, sql FROM sqlite_master WHERE type = 'trigger'")
+            if _norm_sql(sql) not in known]
+
+
+def _refuse_unknown(names: list[str]) -> None:
+    if names:
+        raise UnknownTrigger("the moum deck library on the drive has triggers moum player does not know "
+                             f"({', '.join(names[:3])}); nothing was changed on the drive")
+
+
+def check_store(root: str | Path, extras: DeckExtras) -> None:
+    """Before anything is copied: raise UnknownTrigger when the drive's library has a trigger deck does not make."""
+    db = store_path(root)
+    if not db.is_file():
+        return
+    try:
+        conn = sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True, timeout=5.0)
+    except sqlite3.Error:
+        return                                       # unreadable: _create reports it as before
+    try:
+        conn.execute("PRAGMA trusted_schema = OFF")
+        names = _unknown_triggers(conn, extras)
+    except sqlite3.Error:
+        return
+    finally:
+        conn.close()
+    _refuse_unknown(names)
+
+
 def _create(db: Path, extras: DeckExtras) -> sqlite3.Connection:
     db.parent.mkdir(parents=True, exist_ok=True)
     fresh = not db.exists()
     conn = sqlite3.connect(db, timeout=5.0)
+    conn.execute("PRAGMA trusted_schema = OFF")      # a view or trigger on the drive may not call unsafe functions
+    if not fresh:
+        try:
+            _refuse_unknown(_unknown_triggers(conn, extras))
+        except UnknownTrigger:
+            conn.close()
+            raise
     conn.execute("PRAGMA foreign_keys = ON")
     if fresh:
         stmts = [s for s in extras.schema_sql if s.lstrip().upper().startswith("CREATE")]
@@ -614,6 +661,7 @@ def run(p: Plan, playlists: list[ExportPlaylist], extras: DeckExtras, opts: Opti
     prog = progress or (lambda *a: None)
     res = Result()
     root = p.root
+    check_store(root, extras)                        # before anything on the drive changes
     root.mkdir(parents=True, exist_ok=True)
     log = res.log
     log.append(f"{time.strftime('%Y-%m-%d %H:%M:%S')} moum player export to {root} ({p.mode})")

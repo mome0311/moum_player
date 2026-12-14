@@ -20,7 +20,7 @@ import unicodedata
 
 from . import cover_fetch, lookup_names, mb_names
 from .cd_meta import ReleaseMeta, TrackMeta
-from .online_lookup import Fetcher, OfflineError, get_json
+from .online_lookup import Fetcher, OfflineError, get_json, numeric_id
 
 log = logging.getLogger(__name__)
 
@@ -124,14 +124,15 @@ def deezer_releases(name: str, artist: str, fetcher: Fetcher, limit: int = PER_S
     for r in (data.get("data") or []) if isinstance(data, dict) else []:
         who = r.get("artist")
         who = who.get("name", "") if isinstance(who, dict) else ""
-        if not r.get("id") or not title_fits(r.get("title", ""), name) or not artist_fits(who, artist):
+        rid = numeric_id(r.get("id"))
+        if not rid or not title_fits(r.get("title", ""), name) or not artist_fits(who, artist):
             continue
-        full = get_json(fetcher, DEEZER_ALBUM.format(id=r["id"]), None, cancel)
+        full = get_json(fetcher, DEEZER_ALBUM.format(id=rid), None, cancel)
         if not isinstance(full, dict) or not full.get("id"):
             continue
         rows = (full.get("tracks") or {}).get("data") or []
         if _int(full.get("nb_tracks")) > len(rows):
-            more = get_json(fetcher, DEEZER_TRACKS.format(id=r["id"]), {"limit": 200}, cancel)
+            more = get_json(fetcher, DEEZER_TRACKS.format(id=rid), {"limit": 200}, cancel)
             rows = (more.get("data") or rows) if isinstance(more, dict) else rows
         album_artist = str((full.get("artist") or {}).get("name") or who).strip()
         tracks = []

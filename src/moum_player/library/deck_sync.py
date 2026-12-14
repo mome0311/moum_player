@@ -313,7 +313,9 @@ def _process_state() -> bool | None:
             return None
     try:
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
+        from ..platform.sysexe import powershell
+
+        r = subprocess.run([powershell(), "-NoProfile", "-NonInteractive", "-Command",
                             "Get-CimInstance Win32_Process | Where-Object { $_.Name -like '*moum*deck*' -or "
                             "$_.CommandLine -like '*moum_deck*' } | Where-Object { $_.CommandLine -notlike "
                             "'*moum_player*' } | Measure-Object | ForEach-Object Count"],

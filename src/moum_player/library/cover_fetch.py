@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import artwork
-from .online_lookup import Fetcher, OfflineError, mb_quote
+from .online_lookup import Fetcher, OfflineError, mb_quote, mbid
 
 logger = logging.getLogger(__name__)
 
@@ -534,7 +534,7 @@ def musicbrainz_candidates(artist: str, album: str, fetcher: Fetcher, limit: int
     data = fetcher.get_json(MB_RELEASE_URL, {"query": q, "fmt": "json", "limit": 8})
     out, seen = [], set()
     for r in data.get("releases") or []:
-        rid = r.get("id")
+        rid = mbid(r.get("id"))
         if not rid or int(r.get("score", 0) or 0) < 60 or not _title_matches(r.get("title", ""), album):
             continue
         group = (r.get("release-group") or {}).get("id") or rid

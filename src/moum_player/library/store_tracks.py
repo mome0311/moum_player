@@ -24,7 +24,7 @@ import unicodedata
 from dataclasses import dataclass, field
 
 from . import cover_fetch
-from .online_lookup import Fetcher, get_json
+from .online_lookup import Fetcher, get_json, numeric_id
 
 log = logging.getLogger(__name__)
 
@@ -103,11 +103,11 @@ def deezer_list(barcode: str, fetcher: Fetcher, cancel=None) -> StoreList | None
     if not bc:
         return None
     data = get_json(fetcher, cover_fetch.DEEZER_UPC_URL.format(upc=bc), None, cancel)
-    if not isinstance(data, dict) or not data.get("id"):
+    if not isinstance(data, dict) or not numeric_id(data.get("id")):
         return None
     rows = ((data.get("tracks") or {}).get("data") or [])
     if int(data.get("nb_tracks") or 0) > len(rows):               # the album answer lists the first 25 songs only
-        more = get_json(fetcher, DEEZER_TRACKS_URL.format(id=data["id"]), {"limit": 200}, cancel)
+        more = get_json(fetcher, DEEZER_TRACKS_URL.format(id=numeric_id(data["id"])), {"limit": 200}, cancel)
         rows = (more.get("data") or rows) if isinstance(more, dict) else rows
     out = []
     for i, r in enumerate(rows):

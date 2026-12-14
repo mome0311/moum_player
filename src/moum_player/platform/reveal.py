@@ -12,7 +12,9 @@ def reveal(path: str) -> bool:
     try:
         if sys.platform == "win32":
             if p.exists():
-                subprocess.Popen(["explorer", "/select,", os.path.normpath(str(p))])
+                from .sysexe import explorer
+
+                subprocess.Popen([explorer(), "/select,", os.path.normpath(str(p))])
             elif p.parent.exists():
                 os.startfile(str(p.parent))  # noqa: S606 - opens a folder
             else:

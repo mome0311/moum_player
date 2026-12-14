@@ -7,8 +7,8 @@ radius 28). Four steps:
   done      "ffmpeg is ready"; Play "<song>" again (when a song failed for lack of it) / Done
   failed    the reason (checksum mismatch, size, network, ...); Close / Try again
 
-The download itself is moum_player.ffmpeg_setup.install (HTTPS only, size limit, SHA-256 from a separate
-URL, only bin/ffmpeg.exe unpacked, checked to run before it is moved into place)."""
+The download itself is moum_player.ffmpeg_setup.install (HTTPS only, size limit, SHA-256 from gyan.dev and the same
+SHA-256 from its GitHub mirror, only bin/ffmpeg.exe unpacked, checked to run before it is moved into place)."""
 from __future__ import annotations
 
 import threading
@@ -144,8 +144,8 @@ class FfmpegPanel(_Panel):
             ("SAVED TO", str(ffmpeg_setup.managed_dir())),
         ]
         self.lay.addWidget(_InfoBox(items))
-        self.lay.addWidget(_wrap(tr("The download is checked against the checksum its publisher posts, and tried once, "
-                                    "before it is used.")))
+        self.lay.addWidget(_wrap(tr("The download is checked against the checksum its publisher posts and the one on "
+                                    "its GitHub mirror, and tried once, before it is used.")))
         if not can:
             self.lay.addWidget(_wrap(tr("Automatic installation is only available on Windows. Install ffmpeg from "
                                         "ffmpeg.org, then choose Locate… in Settings › Library."), 13, 600, "INK"))

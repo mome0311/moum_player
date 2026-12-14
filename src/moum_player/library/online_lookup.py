@@ -15,6 +15,7 @@ import functools
 import http.client
 import json
 import logging
+import re
 import ssl
 import threading
 import time
@@ -80,6 +81,56 @@ def get_json(fetcher, url: str, params: dict | None = None, cancel=None) -> dict
     return fetcher.get_json(url, params)
 
 
+# Covers come only from the services moum player asks (iTunes, Deezer, Cover Art Archive): an address in an
+# answer that points anywhere else (another host, the local network) is not fetched.
+IMAGE_HOSTS = ("mzstatic.com", "dzcdn.net", "deezer.com", "coverartarchive.org", "archive.org")
+
+
+def image_host_ok(url: str) -> bool:
+    """True for an https address on one of IMAGE_HOSTS (or a subdomain of one)."""
+    try:
+        parts = urllib.parse.urlsplit(str(url))
+        host = (parts.hostname or "").lower().rstrip(".")
+    except ValueError:
+        return False
+    if parts.scheme != "https" or not host:
+        return False
+    return any(host == h or host.endswith("." + h) for h in IMAGE_HOSTS)
+
+
+_DIGITS = re.compile(r"[0-9]{1,20}")
+_MBID = re.compile(r"[0-9A-Za-z-]{1,64}")         # a UUID in practice; nothing that changes the address's path
+
+
+def numeric_id(v) -> str | None:
+    """An id from an answer that goes into an address (Deezer): digits only, else None."""
+    if isinstance(v, bool):
+        return None
+    s = str(v) if isinstance(v, (int, str)) else ""
+    return s if _DIGITS.fullmatch(s) else None
+
+
+def mbid(v) -> str | None:
+    """A MusicBrainz id from an answer that goes into an address: letters, digits and hyphens only, else None."""
+    s = v if isinstance(v, str) else ""
+    return s if _MBID.fullmatch(s) else None
+
+
+class _HttpsOnlyRedirect(urllib.request.HTTPRedirectHandler):
+    """urllib follows a redirect to http:// (or ftp://) too: refuse any that leaves https, before it is opened."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if urllib.parse.urlsplit(newurl).scheme != "https":
+            raise OfflineError("only https addresses are used")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _urlopen(req, timeout: float, context):
+    """urlopen with the https-only redirects (replaced in tests)."""
+    opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=context), _HttpsOnlyRedirect())
+    return opener.open(req, timeout=timeout)
+
+
 class Fetcher:
     """get_json / get_bytes over urllib. Thread-safe; MusicBrainz calls are spaced out."""
 
@@ -113,7 +164,9 @@ class Fetcher:
             if cancel is not None and cancel():
                 raise OfflineError("stopped")
             try:
-                with urllib.request.urlopen(req, timeout=self.timeout, context=ssl_context()) as r:
+                with _urlopen(req, timeout=self.timeout, context=ssl_context()) as r:
+                    if urllib.parse.urlsplit(r.geturl() or url).scheme != "https":
+                        raise OfflineError("only https addresses are used")
                     return r.read(head if head else MAX_IMAGE_BYTES + 1)
             except urllib.error.HTTPError as exc:
                 if exc.code == 404:
@@ -135,6 +188,8 @@ class Fetcher:
             raise OfflineError("unexpected answer") from exc
 
     def get_bytes(self, url: str) -> bytes:
+        if not image_host_ok(url):
+            raise OfflineError("not a cover address moum player uses")
         data = self._open(url, None, "image/*")
         if len(data) > MAX_IMAGE_BYTES:
             raise OfflineError("image too large")
@@ -142,6 +197,8 @@ class Fetcher:
 
     def get_head(self, url: str, n: int = 65536) -> bytes:
         """The first `n` bytes of an image (enough to read its size); the rest is not downloaded."""
+        if not image_host_ok(url):
+            raise OfflineError("not a cover address moum player uses")
         return self._open(url, None, "image/*", head=n)
 
     def get_data(self, url: str) -> bytes:

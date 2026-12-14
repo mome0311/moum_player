@@ -20,7 +20,10 @@ when it runs. Nothing is bundled or redistributed with moum player: the user dow
 from __future__ import annotations
 
 import hashlib
+import json
+import logging
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -36,6 +39,12 @@ from . import paths
 WIN_ZIP_URL = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"
 WIN_SHA_URL = WIN_ZIP_URL + ".sha256"
 SOURCE_NAME = "gyan.dev (ffmpeg release essentials build for Windows)"
+# The same build is published as a GitHub release (gyan.dev links it as its mirror). GitHub shows each file's
+# SHA-256 itself, so a checksum swapped on gyan.dev alone no longer passes: both must give the same one.
+MIRROR_URL = "https://api.github.com/repos/GyanD/codexffmpeg/releases/latest"
+MIRROR_NAME = "GitHub (GyanD/codexffmpeg)"
+_MIRROR_ASSET = re.compile(r"^ffmpeg-(\d+(?:\.\d+){0,3})-essentials_build\.zip$")
+INFO_FILE = "install.json"            # managed_dir(): which version was installed, its checksum, when
 DOWNLOAD_PAGE = "https://ffmpeg.org/download.html"
 SIZE_HINT_MB = 100                    # what the dialog says ("about 100 MB")
 MAX_DOWNLOAD = 400 * 1024 * 1024      # a runaway / wrong download is cut off here
@@ -44,6 +53,8 @@ _EXE = "ffmpeg.exe" if sys.platform == "win32" else "ffmpeg"
 
 # replaced in tests (no network there)
 _urlopen = urllib.request.urlopen
+
+logger = logging.getLogger(__name__)
 
 
 class InstallError(Exception):
@@ -118,7 +129,9 @@ def locate() -> tuple[str, str] | None:
             res = (where, str(p))
             break
     if res is None:
-        w = shutil.which("ffmpeg")
+        from .platform.sysexe import which
+
+        w = which("ffmpeg")
         if w:
             res = ("path", w)
     _found = (key, now, res)
@@ -177,6 +190,30 @@ def _download(url: str, dest: Path, progress: Callable[[int, int], None] | None 
         raise InstallError(f"could not download ffmpeg: {exc}") from exc
 
 
+def mirror_checksum(text: str) -> tuple[str, str]:
+    """(version, sha256) of the essentials zip in the GitHub release JSON (MIRROR_URL)."""
+    try:
+        rel = json.loads(text)
+    except ValueError as exc:
+        raise InstallError("the checksum on the GitHub mirror could not be read") from exc
+    for a in (rel.get("assets") or []) if isinstance(rel, dict) else []:
+        m = _MIRROR_ASSET.match(str(a.get("name") or "")) if isinstance(a, dict) else None
+        digest = str(a.get("digest") or "") if m else ""
+        if m and digest.lower().startswith("sha256:"):
+            return m.group(1), parse_sha256(digest.split(":", 1)[1])
+    raise InstallError("the checksum on the GitHub mirror could not be read")
+
+
+def installed_info() -> dict:
+    """What install() wrote next to moum player's own copy: version, sha256, source, installed (UTC).
+    {} when there is none (an older install, another copy) or it cannot be read."""
+    try:
+        info = json.loads((managed_dir() / INFO_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return info if isinstance(info, dict) else {}
+
+
 def _sha256(path: Path) -> str:
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -215,7 +252,7 @@ def _verify_runs(exe: str) -> None:
 
 
 def install(progress: Callable[[int, int], None] | None = None, cancel: Callable[[], bool] | None = None,
-            zip_url: str = WIN_ZIP_URL, sha_url: str = WIN_SHA_URL) -> str:
+            zip_url: str = WIN_ZIP_URL, sha_url: str = WIN_SHA_URL, mirror_url: str = MIRROR_URL) -> str:
     """Download, check and install ffmpeg into managed_dir(); returns its path. Raises InstallError
     (Cancelled when `cancel()` turned true). Nothing is left in managed_dir() on failure."""
     if not can_install():
@@ -225,6 +262,12 @@ def install(progress: Callable[[int, int], None] | None = None, cancel: Callable
         sha_file = tmp / "ffmpeg.zip.sha256"
         _download(sha_url, sha_file, None, cancel, limit=64 * 1024)
         expected = parse_sha256(sha_file.read_text(errors="ignore"))
+        mirror_file = tmp / "mirror.json"
+        _download(mirror_url, mirror_file, None, cancel, limit=2 * 1024 * 1024)
+        version, mirrored = mirror_checksum(mirror_file.read_text(encoding="utf-8", errors="ignore"))
+        if mirrored != expected:
+            raise InstallError("the checksum on gyan.dev and the one on its GitHub mirror differ "
+                               "(a new version may be coming out: try again later)")
         archive = tmp / "ffmpeg.zip"
         _download(zip_url, archive, progress, cancel)
         if cancel is not None and cancel():
@@ -242,5 +285,12 @@ def install(progress: Callable[[int, int], None] | None = None, cancel: Callable
         part = target_dir / (_EXE + ".part")
         shutil.move(str(staged), str(part))
         os.replace(part, final)
+        info = {"version": version, "sha256": expected, "source": zip_url, "checked_with": mirror_url,
+                "installed": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+        try:
+            (target_dir / INFO_FILE).write_text(json.dumps(info, indent=1), encoding="utf-8")
+        except OSError:
+            pass                                      # only the record is missing; ffmpeg itself is in place
+        logger.info("installed ffmpeg %s (sha256 %s) from %s", version, expected, zip_url)
     invalidate()
     return str(final)

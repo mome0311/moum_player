@@ -286,6 +286,7 @@ def test_the_fetcher_waits_and_asks_again_after_a_503_and_honours_retry_after(mo
         def __enter__(self): return self
         def __exit__(self, *a): return False
         def read(self, n=-1): return self.data
+        def geturl(self): return "https://example.org/x"
 
     def urlopen(req, timeout=0, context=None):
         calls.append(1)
@@ -295,13 +296,13 @@ def test_the_fetcher_waits_and_asks_again_after_a_503_and_honours_retry_after(mo
                 h["Retry-After"] = "7"
             raise urllib.error.HTTPError(req.full_url, 503, "Service Temporarily Unavailable", h, None)
         return Resp(b'{"ok": 1}')
-    monkeypatch.setattr(online_lookup.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(online_lookup, "_urlopen", urlopen)
     monkeypatch.setattr(online_lookup, "_sleep", lambda s, cancel=None: sleeps.append(s))
     f = online_lookup.Fetcher()
     assert f.get_json("https://example.org/x") == {"ok": 1}
     assert len(calls) == 3 and sleeps[:2] == [2.0, 7.0]
     calls.clear()
-    monkeypatch.setattr(online_lookup.urllib.request, "urlopen", lambda *a, **k: (_ for _ in ()).throw(
+    monkeypatch.setattr(online_lookup, "_urlopen", lambda *a, **k: (_ for _ in ()).throw(
         urllib.error.HTTPError("https://example.org/x", 503, "Service Temporarily Unavailable", email.message.Message(), None)))
     with pytest.raises(OfflineError, match="503"):
         f.get_json("https://example.org/x")
@@ -394,7 +395,7 @@ def _busy_fetcher(monkeypatch, retry_after="15"):
         h = email.message.Message()
         h["Retry-After"] = retry_after
         raise urllib.error.HTTPError(req.full_url, 503, "Service Temporarily Unavailable", h, None)
-    monkeypatch.setattr(online_lookup.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(online_lookup, "_urlopen", urlopen)
     return Slow()
 
 

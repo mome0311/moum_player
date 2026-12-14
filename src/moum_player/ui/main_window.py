@@ -3550,7 +3550,9 @@ class MainWindow(QMainWindow):
         if where is None:
             text = tr("Not found. Needed to play M4A and ALAC files.")
         elif where == "player":
-            text = tr("Installed for moum player. M4A and ALAC files can be played.")
+            ver = str(ffmpeg_setup.installed_info().get("version") or "")
+            text = (tr("Installed for moum player (version {version}). M4A and ALAC files can be played.", version=ver)
+                    if ver else tr("Installed for moum player. M4A and ALAC files can be played."))
         elif where == "deck":
             text = tr("Using the copy moum deck installed. M4A and ALAC files can be played.")
         else:
