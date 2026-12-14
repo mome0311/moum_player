@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import threading
+from pathlib import Path
 import time
 
 from PySide6.QtWidgets import QApplication
@@ -96,3 +97,43 @@ def test_import_done_says_added_and_copied_apart(qtbot, deck_db_path):
     text = " ".join(lb.text() for lb in p.findChildren(QLabel))
     assert "0 songs added to the library (4 copied to" in text
     assert "0 songs copied to" not in text
+
+
+# ---- N3 / B23 / B16: the rewritten file keeps its permissions; write_files parses each file once --------------
+
+def test_tag_write_keeps_the_permission_bits(tmp_path):
+    import os
+    import stat
+    import sys
+
+    import pytest
+    pytest.importorskip("mutagen")
+    from moum_player.library import tag_writer as tw
+    from synth import write_audio
+    if sys.platform == "win32":
+        pytest.skip("POSIX permission bits")
+    p = write_audio(tmp_path / "song.flac", 4410)
+    os.chmod(p, 0o644)
+    assert tw.write_tags(p, {"title": "New"})
+    assert stat.S_IMODE(os.stat(p).st_mode) == 0o644
+
+
+def test_write_files_reads_each_file_once_and_logs_what_it_overwrites(tmp_path, monkeypatch):
+    import json
+
+    import pytest
+    pytest.importorskip("mutagen")
+    from moum_player.library import tag_writer as tw
+    from synth import write_audio
+    p = write_audio(tmp_path / "song.flac", 4410)
+    tw.write_tags(p, {"title": "Old"})
+    opened = []
+    real = tw._open
+    monkeypatch.setattr(tw, "_open", lambda f, *a: opened.append(Path(f).name) or real(f, *a))
+    log = tmp_path / "player_tag_log.jsonl"
+    res = tw.write_files([(p, {"title": "New"}, None)], log)
+    assert res.written
+    assert opened.count("song.flac") == 1                       # the snapshot; the write works on its temp copy
+    assert tw._canon(real(p), ".flac")["title"] == "New"
+    line = json.loads(log.read_text(encoding="utf-8").splitlines()[0])
+    assert line["old"]["title"] == "Old"
