@@ -195,7 +195,8 @@ def test_pip_installs_only_the_hashed_lock_and_a_release_needs_it(tmp_path, monk
     monkeypatch.setattr(bi.subprocess, "run", lambda cmd, **k: calls.append(cmd))
     bi.install_dependencies(CFG, tmp_path / "site", tmp_path, require_lock=True)
     cmd = calls[-1]
-    assert "--require-hashes" in cmd and "--no-deps" in cmd and "--only-binary=:all:" in cmd
+    assert "--require-hashes" in cmd and "--only-binary=:all:" in cmd
+    assert "--no-deps" not in cmd            # pip resolves the deps: one missing from the lock stops the build (H1)
     assert cmd[cmd.index("-r") + 1].endswith("requirements-lock.txt")
     no_lock = {**CFG, "dependencies": {k: v for k, v in CFG["dependencies"].items() if k != "lock"}}
     with pytest.raises(bi.BuildError, match="release build"):

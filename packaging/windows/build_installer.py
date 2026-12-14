@@ -230,8 +230,9 @@ def check_lock(cfg: dict, req: Path) -> Path | None:
 
 def install_dependencies(cfg: dict, site_packages: Path, work: Path, require_lock: bool = False) -> None:
     """With a [dependencies] lock, pip installs exactly the locked files (--require-hashes:
-    every package, the dependencies of the dependencies too, with its sha256). A release build
-    needs the lock."""
+    every package, the dependencies of the dependencies too, with its sha256). pip still resolves
+    the dependencies (no --no-deps), so one missing from the lock stops the build instead of being
+    left out silently (review H1). A release build needs the lock."""
     req = filtered_requirements(cfg, work / "requirements-installer.txt")
     lock = check_lock(cfg, req)
     if lock is None and require_lock:
@@ -239,7 +240,7 @@ def install_dependencies(cfg: dict, site_packages: Path, work: Path, require_loc
     pip = [sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--no-input",
            "--only-binary=:all:", "--target", str(site_packages)]
     if lock is not None:
-        pip += ["--require-hashes", "--no-deps", "-r", str(lock)]
+        pip += ["--require-hashes", "-r", str(lock)]
     else:
         print("WARNING: no [dependencies] lock: the dependencies of the dependencies are not pinned")
         pip += ["-r", str(req)]
