@@ -18,7 +18,7 @@ from .i18n import tr
 from .shadow import paint_shadow
 from .shell import ArtView
 from .theme import px, pxf, qc
-from .widgets import Dot, Heading, IconButton, LogoMark, Slider, Text, painter
+from .widgets import Heading, IconButton, LogoMark, Slider, Text, painter
 
 SHADOW = (24, 60, (40, 30, 20, 0.28))
 # Transparent margins around the panel for the shadow (mock-up px). The shadow reaches `blur` beyond the panel on

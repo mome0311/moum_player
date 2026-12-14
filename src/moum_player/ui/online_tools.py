@@ -14,10 +14,10 @@ import threading
 from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtGui import QImage
 
-from ..library import artwork, cover_fetch, overrides, tag_suggest
+from ..library import cover_fetch, overrides, tag_suggest
 from ..library.online_lookup import OfflineError, default_fetcher
 from ..library.player_db import Override, PlayerDBError
-from .bg_job import busy, leave
+from .bg_job import busy, leave, open_panel
 from .i18n import tr, trn
 from .net_errors import friendly
 
@@ -99,25 +99,12 @@ def _alive(panel) -> bool:
 
 
 def _open(win, panel, name: str):
-    if busy(win):                                  # a job is running: do not cancel it by opening another panel
-        win.show_toast(tr("Another task is still running. Wait for it or cancel it first."), 4000, dot="WARN")
-        return None
-    back_to = win._settings_sec
-    win.close_overlay()
-    if win.overlay is not None:
-        return None
-
-    def closed():
+    def stop_job():
         job = getattr(win, "_online_job", None)
         if job is not None:
             job.cancel.set()
-        win.close_overlay()
-        if back_to:
-            win.open_settings(back_to)
 
-    panel.closed.connect(closed)
-    win._open_overlay(panel, name)
-    return closed
+    return open_panel(win, panel, name, on_close=stop_job)
 
 
 def _refresh(win) -> None:
@@ -125,21 +112,6 @@ def _refresh(win) -> None:
     win.refresh()
     win._refresh_queue()
     win._update_now_playing()
-
-
-def _save(win, tracks, rows) -> bool:
-    try:
-        win.pdb.save_overrides(rows)
-    except PlayerDBError as exc:
-        win.show_toast(tr("The changes could not be saved: {detail}", detail=str(exc)))
-        return False
-    for t, o in zip(tracks, rows):
-        if o.is_empty():
-            win._ov.pop(win._key(t), None)
-        else:
-            win._ov[win._key(t)] = o
-    win._reapply(tracks)
-    return True
 
 
 def _back_to_settings(win, text: str) -> None:
@@ -411,7 +383,7 @@ def apply_covers(win, got: list, embed: bool = False, background: bool = False, 
             win.show_toast(tr("Another task is still running. Wait for it or cancel it first."), 4000, dot="WARN")
             return
         back = [(before[win._key(t)] or Override(path=t.path)) for t in tracks]
-        if _save(win, tracks, back):
+        if win.save_overrides(back, tracks):
             if background and embedded:
                 def restore(step, cancelled):
                     n_done = _restore_covers(embedded, cancelled, step)
@@ -465,7 +437,7 @@ def apply_covers(win, got: list, embed: bool = False, background: bool = False, 
 
 def _save_rows(win, tracks, rows, background: bool, back_to) -> bool:
     win._art_files = win.pdb.artwork_files()
-    if not _save(win, tracks, rows):
+    if not win.save_overrides(rows, tracks):
         if background:
             leave(win, back_to)
         return False
@@ -590,7 +562,7 @@ def apply_tags(win, picks: list, write_tags: bool = False, background: bool = Fa
     rows = [overrides.override_for(t, win._ov.get(win._key(t)), tag_suggest.form_for({k: (None, v, "")
                                                                                          for k, v in f.items()}))
             for t, f in picks]
-    if not _save(win, tracks, rows):
+    if not win.save_overrides(rows, tracks):
         if background:
             leave(win, back_to)
         return 0
@@ -611,7 +583,7 @@ def apply_tags(win, picks: list, write_tags: bool = False, background: bool = Fa
             win.show_toast(tr("Another task is still running. Wait for it or cancel it first."), 4000, dot="WARN")
             return
         back = [(before[win._key(t)] or Override(path=t.path)) for t in tracks]
-        if _save(win, tracks, back):
+        if win.save_overrides(back, tracks):
             files = [(p, {k: old[p][k] for k in vals}) for p, vals in tag_changes
                      if p in old and (only is None or p in only)]
             if background and files:
@@ -844,7 +816,7 @@ def _album_apply(win, sess: _AlbumSession, diff, write: bool) -> None:
             continue
         tracks.append(t)
         rows.append(overrides.override_for(t, win._ov.get(k), form))
-    if tracks and not _save(win, tracks, rows):
+    if tracks and not win.save_overrides(rows, tracks):
         return
     files = [(c.track.path, c.file_values, None) for c in changes if c.file_values and tw.can_write(c.track.path)] \
         if write else []
@@ -903,7 +875,7 @@ def _album_undo(win, applied: list) -> None:
         return
     for rec in reversed(applied):
         back = [(rec.before.get(win._key(t)) or Override(path=t.path)) for t in rec.tracks]
-        if not _save(win, rec.tracks, back):
+        if not win.save_overrides(back, rec.tracks):
             return
     _refresh(win)
     log = tw.log_path_for(win.pdb.path)

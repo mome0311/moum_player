@@ -8,7 +8,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget
 
 from . import theme
-from .edit_dialog import _Panel
+from .edit_dialog import Panel
 from .i18n import tr, trn
 from .theme import px
 from .widgets import CheckBox, Heading, PillButton, Text
@@ -45,7 +45,7 @@ class _FixRow(QWidget):
         lay.addLayout(col, 1)
 
 
-class FixGarbledPanel(_Panel):
+class FixGarbledPanel(Panel):
     """found: [(track, {field: (shown, suggested)})]."""
 
     closed = Signal()

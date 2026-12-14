@@ -9,23 +9,18 @@ from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget
 
 from . import theme
-from .edit_dialog import _Panel
+from .edit_dialog import Panel
 from .i18n import tr, trn
 from .song_list import fmt_time
 from .theme import px
-from .widgets import CheckBox, Heading, PillButton, Text, plain_tip
+from .widgets import CheckBox, Heading, PillButton, Text, plain_tip, wrap_label
 
 MAX_GROUPS = 300                  # groups listed (Hide acts on the listed ticks only)
 MAX_ROWS = 500
 
 
 def _label(text: str, size: float = 14, weight: int = 600, color: str = "INK") -> QLabel:
-    lab = QLabel(text)
-    lab.setTextFormat(Qt.TextFormat.PlainText)
-    lab.setWordWrap(True)
-    lab.setFont(theme.font(size, weight))
-    lab.setStyleSheet(f"color: {getattr(theme, color)}; background: transparent;")
-    return lab
+    return wrap_label(text, size, weight, color)
 
 
 def _short(path: str, keep: int = 3) -> str:
@@ -47,7 +42,7 @@ def _scroll(body: QWidget, rows: int, row_h: int = 64) -> QScrollArea:
     return sc
 
 
-class _CleanPanel(_Panel):
+class _CleanPanel(Panel):
     closed = Signal()
 
     def __init__(self, title: str, sub: str, intro: str, note: str, action: str, read_only_reason: str = ""):

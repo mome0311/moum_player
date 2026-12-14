@@ -21,10 +21,10 @@ from PySide6.QtWidgets import QAbstractButton, QButtonGroup, QHBoxLayout, QLabel
 from ..library import cover_fetch
 from . import theme
 from .artwork_cache import artwork_cache
-from .edit_dialog import _Panel
+from .edit_dialog import Panel
 from .i18n import tr, trn
 from .theme import px, pxf, qc
-from .widgets import CheckBox, ChoiceChip, Heading, PillButton, Text, text_width, plain_tip
+from .widgets import CheckBox, ChoiceChip, Heading, PillButton, Text, text_width, plain_tip, wrap_label
 
 MAX_ALBUMS = 200
 MAX_SONGS = 300
@@ -39,12 +39,7 @@ def size_caption(size, approx: bool = False) -> str:
 
 
 def _label(text: str, size: float = 14, weight: int = 500, color: str = "INK") -> QLabel:
-    lab = QLabel(text)
-    lab.setTextFormat(Qt.TextFormat.PlainText)
-    lab.setWordWrap(True)
-    lab.setFont(theme.font(size, weight))
-    lab.setStyleSheet(f"color: {getattr(theme, color)}; background: transparent;")
-    return lab
+    return wrap_label(text, size, weight, color)
 
 
 def _scroll(body: QWidget, min_h: int) -> QScrollArea:
@@ -302,7 +297,7 @@ class _AlbumRow(QWidget):
         return None
 
 
-class CoverPanel(_Panel):
+class CoverPanel(Panel):
     """needs: cover_fetch.AlbumNeed list. lookup_requested() / stop_requested(); apply_requested([(need,
     candidate)], embed)."""
 
@@ -526,7 +521,7 @@ class _SongRow(QWidget):
         return {f: v for f, (cb, v) in self.checks.items() if cb.isChecked()}
 
 
-class TagSuggestPanel(_Panel):
+class TagSuggestPanel(Panel):
     """suggestions: tag_suggest.Suggestion list. lookup_requested() / stop_requested();
     apply_requested([(track, {field: value})], write_tags)."""
 

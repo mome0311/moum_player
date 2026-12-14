@@ -14,6 +14,7 @@ from moum_player.library.itunes_xml import ITunesLibraryError, file_url_to_path,
 from moum_player.library.player_db import LibRow, PlayerDB, path_key
 from moum_player.library.tags import read_file_tags
 from p2_helpers import make_itunes_xml, make_song, sha, sjis_as_latin1
+from platform_marks import windows_only
 
 
 @pytest.fixture
@@ -284,6 +285,7 @@ def test_itunes_bad_files(tmp_path):
 
 
 # ---- player.db v2 + rescan -------------------------------------------------------------------------------------------------------
+@windows_only
 def test_player_db_library_rows_folders_and_pending(src):
     db = PlayerDB()
     r = scan([src])

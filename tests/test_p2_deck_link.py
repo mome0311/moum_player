@@ -13,6 +13,7 @@ from moum_player.library import deck_link
 from moum_player.library.deck_link import (ADDED, ALREADY, ERROR, INSERT_SQL, LOCKED, NO_DB, OLD_SCHEMA, collapse,
                                            deck_notation, norm, register_folders)
 from synth import make_deck_db, random_tracks
+from platform_marks import windows_only
 
 
 def sources(db) -> list[tuple]:
@@ -59,6 +60,7 @@ def deck(deck_db_path):
     return deck_db_path
 
 
+@windows_only
 def test_registers_folders_with_deck_sql_and_notation(deck, tmp_path):
     before = fingerprint(deck)
     f1 = tmp_path / "Music" / "Imported"
@@ -76,6 +78,7 @@ def test_registers_folders_with_deck_sql_and_notation(deck, tmp_path):
     assert len(again.covered) == 2
 
 
+@windows_only
 def test_folder_inside_an_existing_deck_source_is_not_added(deck):
     r = register_folders(deck, [Path("C:/Existing/Music/Artist"), Path("c:/existing/music")])
     assert r.status == ALREADY and len(sources(deck)) == 2

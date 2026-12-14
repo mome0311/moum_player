@@ -14,6 +14,7 @@ from moum_player.ui import online_tools
 from p2_helpers import make_song
 from test_p2_ui import build
 from test_ui_sources import _lib
+from platform_marks import windows_only
 
 
 def png(color="#c04040", size=40) -> bytes:
@@ -95,6 +96,7 @@ def test_parse_path(path, want):
     assert tag_suggest.parse_path(path) == want
 
 
+@windows_only
 def test_weak_fields_and_file_name_suggestions():
     t = Track(id=1, path=r"D:\Music\Neon Coast\Night Drive\02 Tail Lights.flac", title="02 Tail Lights",
               artist="Neon Coast", album="Night Drive", year=2024, track_number=None)

@@ -252,7 +252,7 @@ def test_japanese_strings(qtbot, world):
 # ---- review follow-ups: the import panel says what was left out, the toast uses the real names ----------------------
 def test_scan_counts_files_in_pruned_folders_audio_only(tmp_path):
     keep, drop = tree(tmp_path / "in")
-    (tmp_path / "in" / "_original" / "cover.jpg").write_bytes(b"x")
+    (tmp_path / "in" / "_Original" / "cover.jpg").write_bytes(b"x")   # the folder tree() made
     res = importer.scan([str(tmp_path / "in")], types=["wav"])
     assert res.skipped_folders == 3                                       # the three audio files, not the jpg
 

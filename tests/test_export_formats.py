@@ -16,6 +16,7 @@ from moum_player.library.export_common import (camelot, export_track, musical_na
                                                read_deck_extras, traktor_key)
 from p2_helpers import make_song
 from synth import make_deck_db
+from platform_marks import windows_only
 
 DECK_SRC = Path(__file__).resolve().parents[2] / "moum_deck" / "src"
 
@@ -298,6 +299,7 @@ def test_xml_clean_keeps_valid_characters():
     assert xml_clean("a\x00b\x0cc\ud800d\uffffe") == "abcde"
 
 
+@windows_only
 def test_is_drive_root():
     assert usb.is_drive_root("E:\\") and usb.is_drive_root("E:/")
     assert usb.is_drive_root("/Volumes/USB") and usb.is_drive_root("/media/me/USB") and usb.is_drive_root("/run/media/me/USB")

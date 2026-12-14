@@ -47,9 +47,10 @@ def test_startup_20k_with_own_songs_and_overrides(qtbot, deck_db_path, monkeypat
 
     # a quiet deck poll and a refresh without changes do no O(n) path work and no reload
     calls = []
-    from moum_player.ui import main_window as mw
-    real = mw.path_key
-    monkeypatch.setattr(mw, "path_key", lambda p: (calls.append(p), real(p))[1])
+    from moum_player.ui.mainwin import editing, library_load
+    real = library_load.path_key
+    for mod in (library_load, editing):
+        monkeypatch.setattr(mod, "path_key", lambda p: (calls.append(p), real(p))[1])
     t = time.perf_counter()
     for _ in range(20):
         win.load_library()                       # nothing changed: returns at once

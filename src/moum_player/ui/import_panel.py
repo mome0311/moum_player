@@ -23,17 +23,16 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtCore import QSize
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QScrollArea, QVBoxLayout, QWidget
 
 from .. import paths
 from ..library import deck_link, importer, single_remix
 from ..library.mojibake import printable
 from ..library.itunes_xml import ITunesLibraryError, parse_itunes_library
-from . import theme
-from .edit_dialog import _Panel
+from .edit_dialog import Panel
 from .i18n import tr, trn
 from .theme import px
-from .widgets import Heading, PillButton, ProgressBar, Segmented, Text, Toggle, breakable, plain_tip
+from .widgets import Heading, PillButton, ProgressBar, Segmented, Text, Toggle, breakable, clear_layout, plain_tip, wrap_label
 
 logger = logging.getLogger(__name__)
 
@@ -51,14 +50,7 @@ def size_text(n: int) -> str:
     return f"{mb:.1f} MB" if mb >= 1 else f"{max(1, round(n / 1024))} KB"
 
 
-def _wrap(text: str, size: float = 13, weight: int = 500, color: str = "MUTE") -> QLabel:
-    lab = QLabel(text)
-    lab.setTextFormat(Qt.TextFormat.PlainText)     # never HTML (review S8)
-    lab.setWordWrap(True)
-    lab.setFont(theme.font(size, weight))
-    lab.setStyleSheet(f"color: {theme.PALETTES[theme.current_name()][color]}; background: transparent;")
-    lab.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
-    return lab
+_wrap = wrap_label     # 13 px, 500, muted: the shared helper (review A21)
 
 
 class _Bridge(QObject):
@@ -82,7 +74,7 @@ class _Throttle:
             self.emit(phase, int(done), int(total), name)
 
 
-class ImportPanel(_Panel):
+class ImportPanel(Panel):
     """`win`: the MainWindow (settings, the library snapshot, storing rows). `inputs`: folders / files;
     `itunes_xml`: an iTunes / Music library export instead."""
 
@@ -185,9 +177,8 @@ class ImportPanel(_Panel):
         return QSize(s.width(), s.height() - self.scroll.sizeHint().height() + want)
 
     def rebuild(self) -> None:
-        from .export_panel import _clear
 
-        _clear(self.lay)
+        clear_layout(self.lay)
         self.buttons, self.controls = {}, {}
         self.bar = self.count = self.current = None
         self.scroll = self.body = None

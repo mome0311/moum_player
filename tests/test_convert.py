@@ -14,6 +14,7 @@ from moum_player.library import tag_writer as tw
 from moum_player.library import transcode as T
 from moum_player.library.models import Track
 from moum_player.library.player_db import LibRow, Override, PlayerDB, path_key
+from platform_marks import windows_only
 
 
 class Bin:
@@ -75,6 +76,7 @@ def test_plan_reasons(tmp_path, lib):
     assert C.plan([m4a], "aiff", ffmpeg=True)[0].skip == ""
 
 
+@windows_only
 def test_convert_own_song_updates_row_override_play_state(tmp_path, lib):
     t = _song(lib, "own")
     db = _db(tmp_path, [t])
@@ -101,6 +103,7 @@ def test_convert_own_song_updates_row_override_play_state(tmp_path, lib):
     assert sf.info(new).format == "AIFF"
 
 
+@windows_only
 def test_deck_song_records_move_and_leaves_deck_db_alone(tmp_path, lib):
     t = _song(lib, "deck", own=False)
     deck = make_deck_db(tmp_path / "deck.db", [{"rel_path": t.path.replace("\\", "/"), "title": "deck",
@@ -182,6 +185,7 @@ def test_cancel_midway_keeps_finished_ones_consistent(tmp_path, lib):
     assert [n for n in os.listdir(lib / "Artist" / "Album") if n.startswith(".")] == []
 
 
+@windows_only
 def test_encode_failure_is_reported_and_others_continue(tmp_path, lib):
     bad = _song(lib, "bad")
     Path(bad.path).write_bytes(b"not audio at all")

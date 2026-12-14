@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import logging
 import os
+from functools import partial
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QFileDialog
@@ -18,13 +19,11 @@ logger = logging.getLogger(__name__)
 
 
 def _back_to_settings(win):
-    back_to = getattr(win, "_settings_sec", None)
+    """The Settings section to go back to, and the close function of a panel opened from it."""
+    from .bg_job import leave
 
-    def closed():
-        win.close_overlay()
-        if back_to:
-            win.open_settings(back_to)
-    return back_to, closed
+    back_to = getattr(win, "_settings_sec", None)
+    return back_to, partial(leave, win, back_to)
 
 
 # ---- duplicates -------------------------------------------------------------------------------------------------------
@@ -186,15 +185,13 @@ def _finish_duplicates(win, hide, binned, failed, shared, no_bin) -> bool:
 
 # ---- missing files ----------------------------------------------------------------------------------------------------
 def open_relink(win):
-    from .bg_job import refuse_if_busy
+    from .bg_job import leave, make_room
     from .dupes_relink_panels import RelinkPanel
 
-    if refuse_if_busy(win):
+    ok, back_to = make_room(win)
+    if not ok:
         return None
-    back_to, closed = _back_to_settings(win)
-    win.close_overlay()
-    if win.overlay is not None:
-        return None
+    closed = partial(leave, win, back_to)
     missing = relink.missing_rows(list(win._own_rows))
     if not missing:
         win.show_toast(tr("No missing files: every song added to moum player is where it should be."), 5000, dot="ACC")

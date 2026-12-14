@@ -6,6 +6,7 @@ import pytest
 
 from moum_player.library import deck_rescan
 from synth import make_deck_db
+from platform_marks import not_as_root, windows_only
 
 CREATE = """CREATE TABLE IF NOT EXISTS rescan_requests (
     rel_path TEXT PRIMARY KEY, requested_at TEXT NOT NULL, source TEXT DEFAULT 'player')"""
@@ -37,6 +38,7 @@ def _tables(db):
         c.close()
 
 
+@windows_only
 def test_request_uses_exact_rel_path_and_utc_time(tmp_path):
     song = tmp_path / "Music" / "A_b%.mp3"
     db = _deck(tmp_path, [str(song), str(tmp_path / "Music" / "other.mp3")])
@@ -93,6 +95,7 @@ def test_locked_db_returns_zero_without_raising(tmp_path, monkeypatch):
     assert deck_rescan.request_rescan(db, [str(song)]) == 1          # free again
 
 
+@not_as_root
 def test_read_only_file_returns_zero(tmp_path):
     import os
     import stat

@@ -26,7 +26,7 @@ from PySide6.QtCore import QTimer
 from ..library import deck_relink as R
 from ..library import deck_sync
 from ..library.player_db import path_key
-from .i18n import tr, trn
+from .i18n import trn
 
 logger = logging.getLogger(__name__)
 

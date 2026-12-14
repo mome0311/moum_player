@@ -16,10 +16,10 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from ..library.health_check import ISSUES, HealthReport, run
 from . import theme
-from .edit_dialog import _Panel
+from .edit_dialog import Panel
 from .i18n import tr
-from .theme import px, pxf, qc
-from .widgets import DbPill, Heading, PillButton, Text, Tile
+from .theme import px
+from .widgets import DbPill, Heading, PillButton, Text, Tile, wrap_label
 
 logger = logging.getLogger(__name__)
 
@@ -33,12 +33,7 @@ TOOLS = {"missing": "open_relink", "duplicates": "open_duplicates", "garbled": "
 
 
 def _label(text: str, size: float = 14, weight: int = 500, color: str = "INK") -> QLabel:
-    lab = QLabel(text)
-    lab.setTextFormat(Qt.TextFormat.PlainText)
-    lab.setWordWrap(True)
-    lab.setFont(theme.font(size, weight))
-    lab.setStyleSheet(f"color: {getattr(theme, color)}; background: transparent;")
-    return lab
+    return wrap_label(text, size, weight, color)
 
 
 def _when(iso: str) -> str:
@@ -86,7 +81,7 @@ class HealthPill(DbPill):
 
 
 # ---- the panel --------------------------------------------------------------------------------------------------------
-class HealthPanel(_Panel):
+class HealthPanel(Panel):
     """Library check: one row per kind of issue (count + Open… into its tool), Check now / Close."""
 
     closed = Signal()

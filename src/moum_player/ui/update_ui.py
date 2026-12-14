@@ -11,7 +11,7 @@ from __future__ import annotations
 import datetime
 import logging
 
-from PySide6.QtCore import QTimer, QUrl
+from PySide6.QtCore import QUrl
 from PySide6.QtGui import QDesktopServices
 
 from ..library import updates

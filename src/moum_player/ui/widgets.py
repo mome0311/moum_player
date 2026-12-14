@@ -51,6 +51,34 @@ def text_width(text: str, font) -> float:
     return QFontMetricsF(font).horizontalAdvance(text)
 
 
+def wrap_label(text: str = "", size: float = 13, weight: int = 500, color: str = "MUTE", wrap: bool = True,
+               line: float | None = None) -> QLabel:
+    """Plain text in a theme colour: never read as HTML (review S8), not selectable. `line` = a CSS line-height,
+    the extra leading split above / below. The one helper behind every panel's wrapped labels (review A21)."""
+    lab = QLabel(text)
+    lab.setTextFormat(Qt.TextFormat.PlainText)
+    if line is not None:
+        extra = max(0, int(round((pxf(size) * line - QFontMetricsF(theme.font(size, weight)).height()) / 2)))
+        lab.setContentsMargins(0, extra, 0, extra)
+    lab.setWordWrap(wrap)
+    lab.setFont(theme.font(size, weight))
+    lab.setStyleSheet(f"color: {theme.PALETTES[theme.current_name()][color]}; background: transparent;")
+    lab.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
+    return lab
+
+
+def clear_layout(lay) -> None:
+    """Remove (and delete later) every widget and sub-layout of `lay`."""
+    while lay.count():
+        it = lay.takeAt(0)
+        w = it.widget()
+        if w is not None:
+            w.hide()
+            w.deleteLater()
+        elif it.layout() is not None:
+            clear_layout(it.layout())
+
+
 # ---- surfaces ------------------------------------------------------------------------------------------
 class Tile(QFrame):
     """A rounded surface (README radius: tile 24, list panel 24, banner 18 ...)."""
