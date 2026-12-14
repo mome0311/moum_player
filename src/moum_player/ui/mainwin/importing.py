@@ -210,8 +210,8 @@ class ImportMixin:
                 self.pdb.add_folders([(f, kind) for f in res.folders])
             except PlayerDBError:
                 logger.info("music folders could not be stored", exc_info=True)
-            if panel.opts["deck"] and self.settings.get("deck_register"):
-                self.note_deck_registration(res.folders, link)
+            if panel.opts["deck"] and self.settings.get("deck_register") and res.deck_folders:
+                self.note_deck_registration(res.deck_folders, link)
         self._own_changed()
         self._auto_analyze()
 

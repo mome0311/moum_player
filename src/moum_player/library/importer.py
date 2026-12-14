@@ -561,7 +561,8 @@ class RunResult:
     failed: list[tuple[str, str]] = field(default_factory=list)
     skipped: int = 0                                 # duplicates skipped
     cancelled: bool = False
-    folders: list[str] = field(default_factory=list)  # for moum deck (D6) and Settings › Library
+    folders: list[str] = field(default_factory=list)  # for Settings › Library
+    deck_folders: list[str] = field(default_factory=list)  # the folders to add to moum deck (D6): not OGG-only ones
     fixes: dict = field(default_factory=dict)        # new path -> {field: repaired value}
     seconds: float = 0.0
 
@@ -594,6 +595,16 @@ def link_folders(scan_res: ScanResult, items: list[Item]) -> list[str]:
         else:
             out.append(os.path.dirname(it.path))
     return collapse(out)
+
+
+def deck_folders(folders: list[str], paths: list[str]) -> list[str]:
+    """The folders worth adding to moum deck: those holding at least one imported song that moum deck can
+    play. moum deck does not play OGG (Ogg Vorbis / Opus), so a folder of only OGG songs is left out (O4)."""
+    from ..audio.sources import OGG_EXTENSIONS
+    from .deck_link import is_under
+
+    playable = [p for p in paths if os.path.splitext(p)[1].lower() not in OGG_EXTENSIONS]
+    return [f for f in folders if any(is_under(p, f) for p in playable)]
 
 
 def run(scan_res: ScanResult, mode: str = "link", dest_root: str | Path = "", layout: str = DEFAULT_LAYOUT,
@@ -675,6 +686,7 @@ def run(scan_res: ScanResult, mode: str = "link", dest_root: str | Path = "", la
         else:
             done = {r.key for r in res.added}
             res.folders = link_folders(scan_res, [it for it in items if it.key in done])
+        res.deck_folders = deck_folders(res.folders, [r.path for r in res.added])
     res.seconds = time.perf_counter() - t0
     return res
 

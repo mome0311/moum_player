@@ -705,7 +705,8 @@ def test_edit_writes_the_tags_on_a_worker_thread(qtbot, lib, monkeypatch):
 
 def test_e4_tags_not_written_while_busy_are_remembered_and_listed_first(qtbot, lib, monkeypatch):
     """Review E4: an Edit save while another task runs keeps the library but not the files; those songs are
-    remembered and Edit › Write tags to files… lists them first, then forgets them once written."""
+    remembered (also after a restart) and Edit › Write tags to files… lists them first, then forgets them once
+    written."""
     from moum_player.library import tag_writer as tw
     from moum_player.library.player_db import path_key
     from moum_player.ui import bg_job
@@ -722,6 +723,9 @@ def test_e4_tags_not_written_while_busy_are_remembered_and_listed_first(qtbot, l
     assert win._write_edit_tags([(t.path, tw.values_from_track(t), None)]) is None
     assert "listed first" in win.toast.message
     assert win.tags_pending == {path_key(t.path)}
+    again = build(qtbot)                                         # a restart: the list is kept in player.db
+    assert again.tags_pending == {path_key(t.path)}
+    again.close()
     monkeypatch.undo()
     panel = win.open_write_tags()
     win.wait_jobs()
@@ -733,3 +737,4 @@ def test_e4_tags_not_written_while_busy_are_remembered_and_listed_first(qtbot, l
     qtbot.waitUntil(lambda: panel.state == "result", timeout=5000)
     assert win.tags_pending == set()
     win.close()
+    assert build(qtbot).tags_pending == set()                    # forgotten for good once written

@@ -24,6 +24,38 @@ logger = logging.getLogger(__name__)
 
 
 class EditingMixin:
+    # ==== songs whose edits are not in their files yet (E4) ==========================================================
+    TAGS_PENDING_KEY = "tags_pending"
+
+    @property
+    def tags_pending(self) -> set[str]:
+        """Path keys of songs edited while another task was running, so their tags were not written then.
+        Edit › Write tags to files… lists them first. Kept in player.db, so the list outlives a restart."""
+        return self._tags_pending
+
+    @tags_pending.setter
+    def tags_pending(self, keys: set[str]) -> None:
+        keys = set(keys)
+        if keys != getattr(self, "_tags_pending_saved", None):
+            import json
+
+            self.pdb.set_session({self.TAGS_PENDING_KEY: json.dumps(sorted(keys), ensure_ascii=False)})
+            self._tags_pending_saved = set(keys)
+        self._tags_pending = keys
+
+    def _load_tags_pending(self) -> set[str]:
+        import json
+
+        import sqlite3
+
+        try:
+            keys = json.loads(self.pdb.session(self.TAGS_PENDING_KEY) or "[]")
+        except (ValueError, TypeError, sqlite3.Error):
+            keys = []
+        keys = {k for k in keys if isinstance(k, str) and k} if isinstance(keys, list) else set()
+        self._tags_pending_saved = set(keys)
+        return keys
+
     # ==== moum player library: Edit properties, Remove from library (player.db) =======================================
     def _selected_tracks(self) -> list[lm.Track]:
         p = self.page.page() if getattr(self, "page", None) else ""
