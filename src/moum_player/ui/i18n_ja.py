@@ -1112,8 +1112,17 @@ JA.update({
     "Something went wrong": "問題が発生しました", "Cancelled": "キャンセルしました",
     "IMPORT FROM": "取り込み元", "FOUND": "見つかった数", "NOT IMPORTED": "取り込まないもの", "SKIPPED": "スキップ",
     "GARBLED TAGS": "文字化けしたタグ", "FAILED": "失敗", "NOT SAVED": "保存できなかったもの", "MOUM DECK": "MOUM DECK",
+    "NOT IN LIBRARY": "ライブラリーにないファイル", "IMPORTED": "追加した曲",
     "FROM": "取得元", "SIZE": "サイズ", "LICENCE": "ライセンス", "SAVED TO": "保存先",
     "Keep in place": "今の場所のまま", "Copy and organise": "コピーして整理",
+    "{n} file was copied into {path} but is not in moum player's library, e.g. {name}. Import that folder again "
+    "(Keep in place) to add it.":
+        "{n}個のファイルは {path} にコピーされましたが、moum player のライブラリーに入っていません（例: {name}）。"
+        "そのフォルダーを「今の場所のまま」でもう一度取り込むと追加されます。",
+    "{n} files were copied into {path} but are not in moum player's library, e.g. {name}. Import that folder again "
+    "(Keep in place) to add them.":
+        "{n}個のファイルは {path} にコピーされましたが、moum player のライブラリーに入っていません（例: {name}）。"
+        "そのフォルダーを「今の場所のまま」でもう一度取り込むと追加されます。",
     "Artist / Album / 01 Title": "アーティスト / アルバム / 01 タイトル", "Artist / Album / Title": "アーティスト / アルバム / タイトル",
     "Artist - Album / 01 Title": "アーティスト - アルバム / 01 タイトル",
     # ---- ffmpeg ----

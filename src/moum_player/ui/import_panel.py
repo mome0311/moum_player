@@ -15,6 +15,7 @@ The import itself is library/importer.py; the rows are stored by MainWindow (pla
 on the UI thread); moum deck gets the folders through library/deck_link.py (worker thread, short write)."""
 from __future__ import annotations
 
+import logging
 import os
 import threading
 import time
@@ -33,6 +34,8 @@ from .edit_dialog import _Panel
 from .i18n import tr, trn
 from .theme import px
 from .widgets import Heading, PillButton, ProgressBar, Segmented, Text, Toggle, breakable, plain_tip
+
+logger = logging.getLogger(__name__)
 
 LAYOUT_LABELS = {"artist_album_track": "Artist / Album / 01 Title", "artist_album": "Artist / Album / Title",
                  "artist_dash_album": "Artist - Album / 01 Title"}
@@ -112,6 +115,7 @@ class ImportPanel(_Panel):
         self.link: deck_link.LinkResult | None = None
         self.error = ""
         self.store_error = ""
+        self.unsaved: list[str] = []                # copied into the library folder, but not saved (review A11)
         self.prog = ("finding", 0, 0, "")
         self._cancel = threading.Event()
         self._thread: threading.Thread | None = None
@@ -429,17 +433,17 @@ class ImportPanel(_Panel):
         from .ffmpeg_panel import _InfoBox
 
         res = self.run_res
-        n = len(res.added)
+        n = max(0, len(res.added) - len(self.unsaved))     # songs not saved in the library are not "added"
         if res.cancelled:
             self._head(tr("Import cancelled"), trn("{n:,} song added", "{n:,} songs added", n))
         else:
             self._head(tr("Import finished"), trn("{n:,} song added", "{n:,} songs added", n))
         items = []
         if self.opts["mode"] == "copy":
-            items.append(("ADDED", tr("{n} songs copied to {path}", n=f"{n:,}", path=breakable(self.opts["dest"]))
+            items.append(("IMPORTED", tr("{n} songs copied to {path}", n=f"{n:,}", path=breakable(self.opts["dest"]))
                           + (" " + tr("({n} of them were already there)", n=f"{res.reused:,}") if res.reused else "")))
         else:
-            items.append(("ADDED", tr("{n} songs, kept where they are", n=f"{n:,}")))
+            items.append(("IMPORTED", tr("{n} songs, kept where they are", n=f"{n:,}")))
         if res.skipped:
             items.append(("SKIPPED", trn("{count} duplicate was not imported", "{count} duplicates were not imported", res.skipped, count=f"{res.skipped:,}")))
         if self._skipped_text():
@@ -452,6 +456,13 @@ class ImportPanel(_Panel):
                                        name=os.path.basename(p), why=why) + (" …" if len(res.failed) > 1 else "")))
         if self.store_error:
             items.append(("NOT SAVED", tr("The library could not be saved: {detail}", detail=self.store_error)))
+        if self.unsaved:
+            items.append(("NOT IN LIBRARY", trn(
+                "{n} file was copied into {path} but is not in moum player's library, e.g. {name}. Import that "
+                "folder again (Keep in place) to add it.",
+                "{n} files were copied into {path} but are not in moum player's library, e.g. {name}. Import that "
+                "folder again (Keep in place) to add them.", len(self.unsaved),
+                path=breakable(self.opts["dest"]), name=os.path.basename(self.unsaved[0]))))
         items.append(("MOUM DECK", self.deck_text()))
         self.lay.addWidget(_InfoBox(items))
         self._foot([("Done", "ink", self.closed)])
@@ -588,13 +599,18 @@ class ImportPanel(_Panel):
             b.setFocus()
 
     def _on_batch(self, rows, fixes) -> None:
-        if self.store_error:
-            return
-        try:
-            self.win.store_import_rows(rows, fixes)
-        except Exception as exc:  # noqa: BLE001 - PlayerDBError: stop, say so
-            self.store_error = str(exc)
-            self._cancel.set()
+        if not self.store_error:
+            try:
+                self.win.store_import_rows(rows, fixes)
+                return
+            except Exception as exc:  # noqa: BLE001 - PlayerDBError: stop, say so
+                self.store_error = str(exc)
+                self._cancel.set()
+        # not saved: the files copied for these rows are listed on the done screen, not forgotten (review A11)
+        copied = [r.path for r in rows if getattr(r, "mode", "") == "copy"]
+        if copied:
+            self.unsaved += copied
+            logger.warning("import: copied but not saved in player.db: %s", copied)
 
     def _on_finished(self, res, link) -> None:
         self.run_res, self.link = res, link

@@ -399,3 +399,23 @@ def test_closing_waits_for_a_slow_overlay_task_and_stores_its_result(qtbot, tmp_
     win._quitting = True
     win.close()
     assert stored == ["moved one file"]
+
+
+# ---- A11: files copied after the library could not be saved are listed, not forgotten ---------------------------
+
+def test_import_lists_copied_files_that_were_not_saved():
+    import threading
+    from types import SimpleNamespace
+
+    from moum_player.library.player_db import LibRow, PlayerDBError
+    from moum_player.ui.import_panel import ImportPanel
+
+    def store(rows, fixes):
+        raise PlayerDBError("disk full")
+
+    me = SimpleNamespace(store_error="", unsaved=[], _cancel=threading.Event(),
+                         win=SimpleNamespace(store_import_rows=store))
+    ImportPanel._on_batch(me, [LibRow(path="D:/Music/A/1.flac", mode="copy")], {})
+    ImportPanel._on_batch(me, [LibRow(path="D:/Music/A/2.flac", mode="copy"), LibRow(path="E:/x.flac", mode="link")], {})
+    assert me.store_error == "disk full" and me._cancel.is_set()
+    assert me.unsaved == ["D:/Music/A/1.flac", "D:/Music/A/2.flac"]
