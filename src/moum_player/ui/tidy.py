@@ -409,13 +409,37 @@ def _move_now(win, p: organise.Plan, root: str, blocked: bool) -> int:
     return _finish_moves(win, done, failed, root, held=held)
 
 
+def _not_back(done: list[tuple[str, str]], back: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """The moves of `done` that `organise.undo` could not take back: the file is still at its new place."""
+    gone = {(path_key(a), path_key(b)) for a, b in back}
+    return [(a, b) for a, b in done if (path_key(a), path_key(b)) not in gone]
+
+
+def _stuck_text(win, moves: list[tuple[str, str]]) -> str:
+    """Files that are not where player.db says: record their real place if player.db takes it, and say so."""
+    try:
+        win.pdb.relocate(moves)
+        _relocated(win, moves)
+        return trn("{n} file could not be moved back and stays at its new place.",
+                   "{n} files could not be moved back and stay at their new places.", len(moves))
+    except PlayerDBError:
+        logger.warning("organise: files at a place player.db does not know: %s", moves)
+        return trn("{n} file could not be moved back and is shown as missing; it is at {path}.",
+                   "{n} files could not be moved back and are shown as missing; one is at {path}.",
+                   len(moves), path=moves[0][1])
+
+
 def _finish_moves(win, done, failed, root, stopped: str = "", remix: bool = False, held: int = 0) -> int:
     if done:
         try:
             win.pdb.relocate(done)
         except PlayerDBError as exc:
-            organise.undo(done)
-            win.show_toast(tr("The files were not moved: {detail}", detail=str(exc)))
+            back = organise.undo(done)
+            text = tr("The files were not moved: {detail}", detail=str(exc))
+            stuck = _not_back(done, back)
+            if stuck:                                 # still at the new place: player.db has to follow (review A6)
+                text += " " + _stuck_text(win, stuck)
+            win.show_toast(text, 9000, dot="WARN")
             return 0
         organise.remove_empty_dirs([a for a, _b in done], root)
         _relocated(win, done)
@@ -426,7 +450,14 @@ def _finish_moves(win, done, failed, root, stopped: str = "", remix: bool = Fals
             try:
                 win.pdb.relocate([(dst, src) for src, dst in back])
             except PlayerDBError as exc:
-                win.show_toast(tr("The changes could not be saved: {detail}", detail=str(exc)))
+                # player.db still has the new place: the files go there again, so they match (review A6)
+                again, _failed = organise.apply([organise.Move(src, dst) for src, dst in back])
+                text = tr("The changes could not be saved, so the files were left where they were: {detail}",
+                          detail=str(exc))
+                if len(again) < len(back):
+                    left = _not_back([(dst, src) for src, dst in back], [(dst, src) for src, dst in again])
+                    text += " " + _stuck_text(win, left)
+                win.show_toast(text, 9000, dot="WARN")
                 return
             organise.remove_empty_dirs([dst for _src, dst in back], root)
             _relocated(win, [(dst, src) for src, dst in back])

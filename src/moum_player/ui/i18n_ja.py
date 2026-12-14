@@ -455,6 +455,16 @@ JA = {
     "Moved {n} file to match its tags.": "{n}個のファイルをタグに合わせて移動しました。",
     "Moved {n} files to match their tags.": "{n}個のファイルをタグに合わせて移動しました。",
     "{n} file(s) could not be moved.": "{n}個のファイルは移動できませんでした。",
+    "The changes could not be saved, so the files were left where they were: {detail}":
+        "変更を保存できなかったため、ファイルは元に戻していません: {detail}",
+    "{n} file could not be moved back and stays at its new place.":
+        "{n}個のファイルは元に戻せなかったため、移動先のままにしています。",
+    "{n} files could not be moved back and stay at their new places.":
+        "{n}個のファイルは元に戻せなかったため、移動先のままにしています。",
+    "{n} file could not be moved back and is shown as missing; it is at {path}.":
+        "{n}個のファイルは元に戻せず「見つからない曲」と表示されます。ファイルの場所: {path}",
+    "{n} files could not be moved back and are shown as missing; one is at {path}.":
+        "{n}個のファイルは元に戻せず「見つからない曲」と表示されます。ファイルの場所の例: {path}",
     "Click to keep this spelling.": "クリックすると、この表記に統一します。",
     "A name with \"feat.\" is not merged unless you tick it. Ticked, it becomes the kept spelling and the "
     "featured artist is no longer in the name.":

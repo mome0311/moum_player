@@ -231,3 +231,64 @@ def test_rescan_results_update_only_songs_still_in_place(tmp_path):
     assert rows[a.path].title == "A" and rows[a.path].missing and rows[a.path].bpm == 120.0   # BPM kept
     assert rows[str(tmp_path / "moved" / "c.flac")].title == "c"
     db.close()
+
+
+# ---- A6: when player.db cannot follow an Organise, the files and player.db still agree --------------------------------
+
+class _FakePDB:
+    def __init__(self, fail):
+        self.fail, self.calls = list(fail), []
+
+    def relocate(self, moves):
+        from moum_player.library.player_db import PlayerDBError
+        self.calls.append(list(moves))
+        if self.fail and self.fail.pop(0):
+            raise PlayerDBError("disk full")
+        return len(moves)
+
+    def load_overrides(self):
+        return {}
+
+
+def _fake_win(pdb):
+    from types import SimpleNamespace
+    toasts, actions = [], []
+    relink = SimpleNamespace(announce_move=lambda done, text, ms, acts, dot, kind: actions.extend(acts) or
+                             toasts.append(text), after_move=lambda moves: None)
+    win = SimpleNamespace(pdb=pdb, show_toast=lambda text, *a, **k: toasts.append(str(text)), deck_relink=relink,
+                          engine=SimpleNamespace(queue=SimpleNamespace(items=[])), _own_changed=lambda: None)
+    return win, toasts, actions
+
+
+def _two_moved(tmp_path):
+    root = tmp_path / "lib"
+    pairs = []
+    for n in ("a", "b"):
+        src, dst = root / "old" / f"{n}.flac", root / "new" / f"{n}.flac"
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes(n.encode())
+        pairs.append((str(src), str(dst)))
+    (root / "old").mkdir()
+    return root, pairs
+
+
+def test_organise_rollback_records_files_that_could_not_go_back(tmp_path):
+    from moum_player.ui import tidy
+    root, done = _two_moved(tmp_path)
+    Path(done[1][0]).write_bytes(b"someone else")       # b's old place is taken: b cannot go back
+    win, toasts, _ = _fake_win(_FakePDB([True, False]))
+    assert tidy._finish_moves(win, done, [], str(root)) == 0
+    assert Path(done[0][0]).read_bytes() == b"a" and Path(done[1][1]).read_bytes() == b"b"
+    assert win.pdb.calls[-1] == [done[1]]               # player.db follows b to its new place
+    assert "1 file could not be moved back" in toasts[-1]
+
+
+def test_organise_undo_puts_files_back_when_player_db_fails(tmp_path):
+    from moum_player.ui import tidy
+    root, done = _two_moved(tmp_path)
+    win, toasts, actions = _fake_win(_FakePDB([False, True]))
+    tidy._finish_moves(win, done, [], str(root))
+    undo = next(a[1] for a in actions if a[0] == "Undo")
+    undo()
+    assert all(Path(dst).is_file() and not Path(src).exists() for src, dst in done)   # same as player.db
+    assert "left where they were" in toasts[-1]
