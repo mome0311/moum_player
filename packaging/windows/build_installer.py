@@ -173,8 +173,11 @@ def windows_pins(req: Path) -> dict[str, str]:
     pins = {}
     for raw in req.read_text(encoding="utf-8").splitlines():
         line = raw.split("#", 1)[0].strip()
-        if not line or line.startswith("-"):
+        if not line:
             continue
+        if line.startswith("-"):
+            # -r / -c / --index-url ...: the check would not see what they add, pip would (review L1)
+            raise BuildError(f"{req.name}: option lines are not supported ({line!r}); list every requirement here")
         spec, _, marker = line.partition(";")
         m = _PIN.match(spec.strip())
         if not m:
@@ -192,19 +195,28 @@ def windows_pins(req: Path) -> dict[str, str]:
 
 def lock_pins(lock: Path) -> dict[str, str]:
     """name -> version in a hashed lock file (pip-compile / uv pip compile --generate-hashes);
-    every entry must carry at least one --hash."""
+    every entry must carry at least one --hash. Only "name==version" lines, their --hash= lines and
+    comments are allowed: the lock is exactly what pip installs, with no option line (an index, another
+    file) that this check would not see (review L2), and each package is in it once (review L3)."""
     pins, current = {}, None
     for raw in lock.read_text(encoding="utf-8").splitlines():
         line = raw.strip()
-        if not line or line.startswith("#") or line.startswith("--index-url"):
+        if not line or line.startswith("#"):
             continue
         m = _PIN.match(line)
-        if m:
+        rest = line[m.end():].strip() if m else ""
+        if m and (rest in ("", "\\") or rest.startswith((";", "--hash="))):
             current = _norm(m.group(1))
+            if current in pins:
+                raise BuildError(f"{lock.name}: {current} is listed twice")
             pins[current] = m.group(2)
+            if "--hash=" in rest:
+                pins.setdefault(f"{current} hashed", "yes")
             continue
         if current and line.startswith("--hash="):
             pins.setdefault(f"{current} hashed", "yes")
+            continue
+        raise BuildError(f"{lock.name}: unexpected line {line!r} (only name==version, --hash= and # lines)")
     unhashed = sorted(n for n in pins if " " not in n and f"{n} hashed" not in pins)
     if unhashed:
         raise BuildError(f"{lock.name}: no --hash for {', '.join(unhashed)}")

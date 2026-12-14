@@ -39,8 +39,8 @@ class EditingMixin:
         if keys != getattr(self, "_tags_pending_saved", None):
             import json
 
-            self.pdb.set_session({self.TAGS_PENDING_KEY: json.dumps(sorted(keys), ensure_ascii=False)})
-            self._tags_pending_saved = set(keys)
+            if self.pdb.set_session({self.TAGS_PENDING_KEY: json.dumps(sorted(keys), ensure_ascii=False)}):
+                self._tags_pending_saved = set(keys)     # not saved: the next change tries again (review LL2)
         self._tags_pending = keys
 
     def _load_tags_pending(self) -> set[str]:

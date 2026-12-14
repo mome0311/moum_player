@@ -35,6 +35,12 @@ echo "release id: $id"
 # name is deleted first (what "gh release upload --clobber" does).
 for f in "$@"; do
   name=$(basename "$f")
+  # Read the draft flag again before each file: someone may have published the draft by hand since
+  # the check above, and a published release keeps its files (review R1).
+  if [ "$(gh api "repos/$GH_REPO/releases/$id" --jq .draft)" != "true" ]; then
+    echo "the release of $tag was published meanwhile; $name and the files after it are not attached" >&2
+    exit 1
+  fi
   old=$(gh api --paginate "repos/$GH_REPO/releases/$id/assets?per_page=100" \
           | jq -r --arg n "$name" '.[] | select(.name == $n) | .id')
   if [ -n "$old" ]; then
