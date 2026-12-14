@@ -125,3 +125,33 @@ def test_the_tag_build_asks_for_the_pin(monkeypatch):
     version = bi.read_version(CFG)
     assert bi.main(["--tag", f"v{version}", "--stage-only"]) == 0 and seen["require_pin"] is True
     assert bi.main(["--stage-only"]) == 0 and seen["require_pin"] is False
+
+
+def test_the_license_and_the_notices_go_where_the_notices_page_reads_them(tmp_path):
+    """Review I1: the installer bundles Qt, numpy and Python, so LICENSE and THIRD_PARTY_NOTICE.md go into the
+    install folder, which is where ui/notices_panel.py looks (three folders above its own file)."""
+    zpath = tmp_path / "embed.zip"
+    with zipfile.ZipFile(zpath, "w") as z:
+        z.writestr("python314._pth", "python314.zip\n.\n#import site\n")
+    work = tmp_path / "work"
+    bi.build(UNPINNED, "9.8.7", stage_only=True, skip_deps=True, python_zip=zpath, work=work,
+             out_dir=tmp_path / "dist")
+    stage = work / "stage"
+    for name in ("LICENSE", "THIRD_PARTY_NOTICE.md"):
+        assert (stage / name).read_bytes() == (ROOT / name).read_bytes()
+    # the notices page, as installed: <install>\app\moum_player\ui\notices_panel.py -> parents[3] == <install>
+    panel = stage / "app" / "moum_player" / "ui" / "notices_panel.py"
+    assert panel.resolve().parents[3] == stage.resolve()
+    text = (stage / "THIRD_PARTY_NOTICE.md").read_text(encoding="utf-8")
+    assert "Windows installer (Setup.exe) bundles them" in text
+    for name in ("PySide6", "numpy", "Python", "soundfile", "sounddevice", "mutagen"):
+        assert name in text
+    # and Inno Setup takes everything under the stage folder
+    assert f'Source: "{stage}\\*"' in (work / "moum_player.iss").read_text(encoding="utf-8-sig")
+
+
+def test_a_file_entry_must_stay_inside_the_install_folder(tmp_path):
+    with pytest.raises(bi.BuildError):
+        bi.copy_files({"files": [{"src": "LICENSE", "dest": "../LICENSE"}]}, tmp_path)
+    with pytest.raises(bi.BuildError):
+        bi.copy_files({"files": [{"src": "no-such-file", "dest": "x"}]}, tmp_path)

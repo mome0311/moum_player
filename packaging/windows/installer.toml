@@ -61,3 +61,13 @@ imports = [
 [[packages]]
 src = "src/moum_player"
 dest = "moum_player"
+
+# Single files copied into <install dir> (dest is relative to it). The notices sit where the app's
+# "Third-party notices" page looks for them: the folder above app\moum_player (ui/notices_panel.py).
+[[files]]
+src = "LICENSE"
+dest = "LICENSE"
+
+[[files]]
+src = "THIRD_PARTY_NOTICE.md"
+dest = "THIRD_PARTY_NOTICE.md"

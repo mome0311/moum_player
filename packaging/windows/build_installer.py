@@ -186,6 +186,18 @@ def copy_packages(cfg: dict, app_dir: Path) -> None:
         shutil.copytree(src, app_dir / pkg["dest"], ignore=ignore)
 
 
+def copy_files(cfg: dict, stage: Path) -> None:
+    """[[files]]: single files (LICENSE, the third-party notices) copied to `dest` under the install folder."""
+    for f in cfg.get("files", []):
+        src, dest = ROOT / f["src"], Path(f["dest"])
+        if not src.is_file():
+            raise BuildError(f"[[files]] src {f['src']} is not a file")
+        if dest.is_absolute() or ".." in dest.parts:
+            raise BuildError(f"[[files]] dest {f['dest']} must stay inside the install folder")
+        (stage / dest).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, stage / dest)
+
+
 def iss_escape(text: str) -> str:
     """Inno Setup reads { as the start of a constant; a literal one is written {{."""
     return text.replace("{", "{{")
@@ -313,6 +325,7 @@ def build(cfg: dict, version: str, stage_only: bool, skip_deps: bool,
     if not skip_deps:
         install_dependencies(cfg, site_packages, work)
     copy_packages(cfg, app_dir)
+    copy_files(cfg, stage)
     if not skip_deps:
         smoke_test(cfg, python_dir)
     if not skip_deps:   # the build Python is the bundled one's X.Y, so its .pyc files are valid there
