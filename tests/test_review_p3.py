@@ -1,6 +1,7 @@
 """Fixes from the review's P3 list and the notes (N1-N5) of the fix/review-p2 re-review."""
 from __future__ import annotations
 
+import sqlite3
 import threading
 from pathlib import Path
 import time
@@ -8,6 +9,7 @@ import time
 from PySide6.QtWidgets import QApplication
 
 from synth import make_deck_db
+from test_export_formats import lib  # noqa: F401  (the fixture of the export tests)
 
 
 def _slow_overlay_job(win, seconds, stored):
@@ -288,3 +290,31 @@ def test_rescan_request_from_a_worker_uses_the_target_noted_on_the_ui_thread(qtb
     t.start()
     t.join(5)
     assert out == [1] and seen == [win.deck_db_path()]
+
+
+def test_e2_a_failed_moum_deck_read_says_why_instead_of_reading_forever(qtbot, lib, tmp_path, monkeypatch):
+    from moum_player.library import deck_sync
+    from moum_player.ui.export_panel import ExportContext, ExportPanel
+
+    calls = []
+
+    def broken(*a, **k):
+        calls.append(1)
+        raise sqlite3.OperationalError("database is locked")
+    monkeypatch.setattr(deck_sync, "plan", broken)
+    ctx = ExportContext(tracks=list(lib["data"].tracks), playlists=list(lib["data"].playlists), deck_db=lib["db"],
+                        roots=[str(lib["music"])])
+    drives = [{"id": "folder", "name": "Choose folder…", "kind": "Folder", "fs": "", "cap": 0, "free": 0, "last": ""}]
+    p = ExportPanel(drives, len(ctx.tracks), 3.0, [], ctx=ctx)
+    qtbot.addWidget(p)
+    p.state.update(dest="folder", folder=str(tmp_path / "x"), format="deck_pc")
+    p.rebuild()
+    assert p.sync_pending()
+    qtbot.waitUntil(lambda: not p.sync_pending(), timeout=5000)
+    ok, why = p.can_export()
+    assert not ok and "could not be read" in why and "database is locked" in why
+    p.rebuild()
+    p.rebuild()
+    assert len(calls) == 1                                       # not tried again on every repaint
+    p.set_value("comment", not p.state["comment"])               # a change tries again
+    qtbot.waitUntil(lambda: len(calls) == 2, timeout=5000)
