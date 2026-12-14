@@ -159,6 +159,8 @@ def test_panel_forget_button_drops_the_record(qtbot, lib, tmp_path):
     qtbot.addWidget(p)
     p.state.update(dest="folder", folder=str(tmp_path / "x"), format="deck_pc")
     p.rebuild()
+    assert p.sync_pending() and p.can_export()[0] is False      # read on a worker thread (review A9)
+    assert p.wait_plan()                                         # the panel rebuilds when it arrives
     assert p.sync_plan().forgettable == [str(files[0])]
     assert "already has a song" in p.preview_box.toPlainText()
     assert p.forget_btn is not None

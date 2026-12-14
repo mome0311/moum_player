@@ -1067,7 +1067,7 @@ JA.update({
     "Minimise": "最小化", "Maximise": "最大化", "Restore down": "元のサイズに戻す", "moum player is starting": "moum player を起動しています",
     "moum player logo": "moum player のロゴ", "Notification": "通知", "Drop to import": "ドロップして取り込む",
     "Opening library": "ライブラリを開いています", "Opening library…": "ライブラリを開いています…",
-    "Reading moum deck database": "moum deck のデータベースを読み込んでいます", "Checking {n} files": "{n}ファイルを確認しています",
+    "Reading moum deck database": "moum deck のデータベースを読み込んでいます", "Reading moum deck's library…": "moum deck のライブラリを読み込んでいます…", "Checking {n} files": "{n}ファイルを確認しています",
     "Loading artwork": "ジャケットを読み込んでいます", "Ready": "準備完了",
     "deck DB · connected": "deck DB · 接続済み", "deck DB · locked": "deck DB · 使用中", "deck DB · not found": "deck DB · 見つかりません",
     "deck DB · error": "deck DB · エラー",

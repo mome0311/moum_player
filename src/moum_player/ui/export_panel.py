@@ -15,6 +15,7 @@ doing the work. FORMAT picks what is written:
 thread (progress, Cancel); closing the panel while it runs cancels it first."""
 from __future__ import annotations
 
+import logging
 import os
 import threading
 import time
@@ -30,6 +31,8 @@ from . import theme
 from .i18n import tr, trn
 from .theme import px, pxf, qc
 from .widgets import CheckBox, FitScroll, Heading, PillButton, ProgressBar, Segmented, Text, Tile, _Button, breakable, elide, painter
+
+logger = logging.getLogger(__name__)
 
 PRESETS = {
     "dj": ("DJ USB", "Music, artwork, playlists and analysis, laid out the way moum deck reads a USB.",
@@ -407,6 +410,7 @@ class _Bridge(QObject):
     finished = Signal(object)
     plan_progress = Signal(object, int, int)       # plan key, files checked, files in all
     planned = Signal(object, object)               # plan key, the finished plan (None: the destination cannot be read)
+    synced = Signal(object, object)                # moum deck on this PC: plan key, the finished deck_sync plan
 
 
 class ExportPanel(QWidget):
@@ -446,6 +450,8 @@ class ExportPanel(QWidget):
         self._bridge.finished.connect(self._on_finished)
         self._bridge.plan_progress.connect(self._on_plan_progress)
         self._bridge.planned.connect(self._on_planned)
+        self._bridge.synced.connect(self._on_synced)
+        self._sync_run: tuple | None = None          # (key, thread) of the moum deck on this PC plan being made
         self._plan_run: tuple | None = None          # (key, cancel Event, thread, [checked, total]) of the plan being made
         self._check_lbls: list[QLabel] = []          # the labels that show "Checking files… n/total"
         self._last_paint = 0.0
@@ -632,8 +638,11 @@ class ExportPanel(QWidget):
         run = self._plan_run
         if run is not None:
             run[2].join(timeout)
+        srun = self._sync_run
+        if srun is not None:
+            srun[1].join(timeout)
         QCoreApplication.processEvents()
-        return self._plan_run is None
+        return self._plan_run is None and self._sync_run is None
 
     def dest_warning(self) -> str:
         """moum deck USB: why this destination will not be found by moum deck ("" = nothing to warn about).
@@ -649,21 +658,68 @@ class ExportPanel(QWidget):
                   "USB or external drive, so it will not find this one. Fine for staging: copy the folder's "
                   "contents to the drive's top folder afterwards.", path=root)
 
-    def sync_plan(self):
-        """moum deck on this PC: what would change (read-only, cached)."""
+    def _sync_key(self):
         s = self.state
         if self.ctx is None or self.ctx.deck_db is None:
             return None
-        key = (s["scope"], tuple(sorted(s["pls"])), tuple(sorted(s["srcs"])), s["comment"], len(self.ctx.tracks),
-               len(self.ctx.moves))
+        return (s["scope"], tuple(sorted(s["pls"])), tuple(sorted(s["srcs"])), s["comment"], len(self.ctx.tracks),
+                len(self.ctx.moves))
+
+    def sync_plan(self, wait: bool = True):
+        """moum deck on this PC: what would change (read-only, cached). It reads moum deck's whole library, so
+        the panel (wait=False) has it made on a worker thread and rebuilds itself when it arrives (review A9);
+        None meanwhile (`sync_pending()`). The steps that act on it (wait=True) make it here if it is missing."""
+        key = self._sync_key()
+        if key is None:
+            return None
         if self._sync_cache is not None and self._sync_cache[0] == key:
             return self._sync_cache[1]
+        if not wait:
+            self._start_sync(key)
+            return None
         from ..library import deck_sync
 
+        s = self.state
         p = deck_sync.plan(self.ctx.deck_db, self._export_tracks(), with_comment=s["comment"],
                            moves=list(self.ctx.moves))
         self._sync_cache = (key, p)
+        self._sync_run = None                            # a run in flight for it: its answer is not needed
         return p
+
+    def sync_pending(self) -> bool:
+        key = self._sync_key()
+        return key is not None and self._sync_run is not None and self._sync_run[0] == key
+
+    def _start_sync(self, key) -> None:
+        if self._sync_run is not None and self._sync_run[0] == key:
+            return                                       # already on it (an older run's answer is dropped)
+        from ..library import deck_sync
+
+        s = self.state
+        db, tracks, comment, moves = self.ctx.deck_db, self._export_tracks(), s["comment"], list(self.ctx.moves)
+        bridge = self._bridge
+
+        def body() -> None:
+            try:
+                p = deck_sync.plan(db, tracks, with_comment=comment, moves=moves)
+            except Exception:  # noqa: BLE001 - made again (here, on the UI thread) by the step that needs it
+                logger.info("moum deck plan failed", exc_info=True)
+                p = None
+            bridge.synced.emit(key, p)
+        t = threading.Thread(target=body, name="moum-export-sync-plan", daemon=True)
+        self._sync_run = (key, t)
+        t.start()
+
+    def _on_synced(self, key, p) -> None:
+        run = self._sync_run
+        if run is None or run[0] != key:
+            return                                       # a stale answer
+        self._sync_run = None
+        if p is None:
+            return
+        self._sync_cache = (key, p)
+        if self.state["step"] in ("setup", "again"):
+            self.rebuild()
 
     def can_export(self) -> tuple[bool, str]:
         """(can start, why not)."""
@@ -688,7 +744,9 @@ class ExportPanel(QWidget):
                 return False, tr("Not enough space on the drive.")
             return True, ""
         if f == "deck_pc":
-            p = self.sync_plan()
+            p = self.sync_plan(wait=False)
+            if p is None and self.sync_pending():
+                return False, tr("Reading moum deck's library…")
             if p is None or p.error:
                 return False, (p.error if p is not None and p.error else tr("moum deck's library was not found."))
             if not p.changes and not p.relinks:
@@ -993,7 +1051,7 @@ class ExportPanel(QWidget):
         r = self._songs_rows(g, 0)
         g.setColumnStretch(1, 1)
         left.addLayout(g)
-        p = self.sync_plan()
+        p = self.sync_plan(wait=False)                    # made on a worker thread: the panel rebuilds when it is there
         cols = p is not None and p.has_columns            # moum deck 4+: album artist / label / catalog number columns
         cb = CheckBox(tr("Remove the \"[moum player] ...\" note an earlier version added to the comments") if cols else
                       tr("Also write label, catalog number, source and purchase into the comment"))
