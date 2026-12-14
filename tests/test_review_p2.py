@@ -292,3 +292,41 @@ def test_organise_undo_puts_files_back_when_player_db_fails(tmp_path):
     undo()
     assert all(Path(dst).is_file() and not Path(src).exists() for src, dst in done)   # same as player.db
     assert "left where they were" in toasts[-1]
+
+
+# ---- A7: embedding a cover never loses the file's own picture ------------------------------------------------------
+
+def _png(color=(255, 0, 0)):
+    import struct
+    import zlib
+
+    def chunk(t, d):
+        return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
+    raw = b"\x00" + bytes(color)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0)) +
+            chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+
+
+def test_cover_embed_skips_unreadable_files_and_is_in_the_undo_log(tmp_path, monkeypatch):
+    from moum_player.library import tag_writer as tw
+    from moum_player.ui import online_tools
+    from p2_helpers import make_song
+    a = make_song(tmp_path / "a.flac", "A", "X", "Al", track=1)
+    b = make_song(tmp_path / "b.flac", "B", "X", "Al", track=2)
+    tw.write_tags(b, {}, cover=_png((0, 0, 255)))               # b has its own picture
+    real = tw.read_cover
+
+    def flaky(p):                                               # b's picture cannot be read just now
+        if str(p) == str(b):
+            raise tw.TagWriteError("locked")
+        return real(p)
+
+    monkeypatch.setattr(tw, "read_cover", flaky)
+    log = tmp_path / "tag_writes.jsonl"
+    done, stopped = online_tools._embed_all([(str(a), _png()), (str(b), _png())], log=log)
+    assert [p for p, _old in done] == [str(a)] and not stopped and done[0][1] is None
+    assert real(b) == _png((0, 0, 255))                         # b untouched, so its Undo cannot remove it
+    batches = tw.list_batches(log)
+    assert len(batches) == 1                                    # Edit > Undo tag writes… can take it back
+    tw.restore_batch(log, batches[0])
+    assert real(a) is None

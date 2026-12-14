@@ -189,13 +189,13 @@ def test_apply_covers_embeds_off_thread_and_cancel_keeps_done(qtbot, tmp_path, d
     n_files = len(need.own_paths)
     main = threading.current_thread()
     threads = []
-    real = cover_fetch.embed_cover
+    real = tag_writer.write_tags
 
-    def spy(p, data):
+    def spy(p, values, cover=None, **kw):
         threads.append(threading.current_thread())
-        return real(p, data)
+        return real(p, values, cover, **kw)
 
-    monkeypatch.setattr(cover_fetch, "embed_cover", spy)
+    monkeypatch.setattr(tag_writer, "write_tags", spy)       # embedding goes through write_files (review A7)
     assert online_tools.apply_covers(win, [(need, png())], embed=True, background=True) >= 1
     win.wait_jobs()
     assert len(threads) == n_files and all(t is not main for t in threads)
