@@ -83,6 +83,12 @@ def find_ffmpeg() -> str | None:
     return _find()
 
 
+def ffmpeg_path_arg(path) -> str:
+    from ..audio.sources import ffmpeg_path_arg as _arg
+
+    return _arg(path)
+
+
 def available_formats() -> list[str]:
     """The format keys that can be written on this machine (ffmpeg-only formats need ffmpeg)."""
     have = find_ffmpeg() is not None
@@ -183,7 +189,8 @@ def _ffmpeg_out_args(info: FormatInfo, quality: dict | None, rate: int, hint: in
 
 
 def _ffmpeg_cmd(exe: str, input_args: list[str], out_args: list[str], tmp: Path) -> list[str]:
-    return [exe, "-v", "error", "-nostdin", "-y", *input_args, "-vn", "-map_metadata", "-1", *out_args, str(tmp)]
+    return [exe, "-v", "error", "-nostdin", "-y", *input_args, "-vn", "-map_metadata", "-1", *out_args,
+            ffmpeg_path_arg(tmp)]
 
 
 def _ffmpeg_fail(stderr: bytes | str | None) -> TranscodeError:
@@ -346,7 +353,7 @@ def encode_pcm(frames: np.ndarray, rate: int, dst: Path, fmt: str, quality: dict
                           _ffmpeg_out_args(info, quality, rate, hint), _temp_for(dst))
 
         def write(tmp: Path) -> None:
-            cmd[-1] = str(tmp)
+            cmd[-1] = ffmpeg_path_arg(tmp)
             _ffmpeg_pcm(cmd, a, cancel)
     else:
         params = _sf_params(info, quality, hint)
@@ -406,11 +413,11 @@ def encode_file(src: Path, dst: Path, fmt: str, quality: dict | None = None, cop
             if reader is not None:
                 reader.close()
                 reader = None
-            cmd = _ffmpeg_cmd(find_ffmpeg(), ["-i", str(src), "-map", "0:a:0"],
+            cmd = _ffmpeg_cmd(find_ffmpeg(), ["-i", ffmpeg_path_arg(src), "-map", "0:a:0"],
                               _ffmpeg_out_args(info, quality, rate, hint), _temp_for(dst))
 
             def write(tmp: Path) -> None:
-                cmd[-1] = str(tmp)
+                cmd[-1] = ffmpeg_path_arg(tmp)
                 if progress is not None:
                     progress(0.0)
                 _ffmpeg_file(cmd, cancel, progress)

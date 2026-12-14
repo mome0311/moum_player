@@ -72,7 +72,7 @@ def _mono_resampled(data: np.ndarray, sr: int) -> np.ndarray:
 
 def _decode_middle(path: str, duration: float) -> np.ndarray | None:
     """The middle 60 s of the file, mono at RATE."""
-    from ..audio.sources import FFMPEG_EXTENSIONS, find_ffmpeg
+    from ..audio.sources import FFMPEG_EXTENSIONS, ffmpeg_path_arg, find_ffmpeg
 
     ext = Path(path).suffix.lower()
     if ext not in (".m4a", ".alac", ".aac"):
@@ -94,7 +94,7 @@ def _decode_middle(path: str, duration: float) -> np.ndarray | None:
     if exe is None:
         return None
     start = max(0.0, duration / 2 - MID_SEC) if duration else 0.0
-    cmd = [exe, "-v", "error", "-nostdin", "-ss", f"{start:.2f}", "-t", f"{2 * MID_SEC:.0f}", "-i", path,
+    cmd = [exe, "-v", "error", "-nostdin", "-ss", f"{start:.2f}", "-t", f"{2 * MID_SEC:.0f}", "-i", ffmpeg_path_arg(path),
            "-vn", "-ac", "1", "-ar", str(RATE), "-f", "f32le", "-"]
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
     try:

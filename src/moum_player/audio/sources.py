@@ -46,6 +46,12 @@ class FormatUnavailable(SourceError):
     """The format needs a decoder that is not installed (ffmpeg)."""
 
 
+def ffmpeg_path_arg(path) -> str:
+    """A local file for ffmpeg's -i (or as its output): with the file: protocol, so a name that starts with
+    something like "concat:" or "subfile," is never read as another protocol (review: OGG note)."""
+    return "file:" + os.fspath(path)
+
+
 def find_ffmpeg() -> str | None:
     """MOUM_PLAYER_FFMPEG, then the lookup order of moum_player.ffmpeg_setup (the player's own copy,
     moum deck's copy, PATH)."""
@@ -110,7 +116,7 @@ class FfmpegSource:
         cmd = [self._exe, "-v", "error", "-nostdin"]
         if offset_sec > 0:
             cmd += ["-ss", f"{offset_sec:.3f}"]
-        cmd += ["-i", self.path, "-vn", "-f", "f32le", "-ac", "2", "-ar", str(self.samplerate), "-"]
+        cmd += ["-i", ffmpeg_path_arg(self.path), "-vn", "-f", "f32le", "-ac", "2", "-ar", str(self.samplerate), "-"]
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
         try:
             self._proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
