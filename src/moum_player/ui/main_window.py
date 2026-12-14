@@ -236,6 +236,7 @@ class MainWindow(QMainWindow):
         self._quitting = False                               # a real quit (tray Exit, File > Exit): not hidden to the tray
         self._shutdown_done = False                          # the shutdown steps run once
         self._skip_wait = False                              # closing: "Close now" on the waiting note
+        self._rescan_target = None                           # (target,) noted on the UI thread for workers (A20)
         self._tray_max: bool | None = None                   # was the window maximized when it went to the tray?
         from .folder_watch_ui import WatchController
         from .tray import TrayController
@@ -2455,13 +2456,31 @@ class MainWindow(QMainWindow):
                 items.append((t.path, vals, cover))
         return items
 
+    def _deck_rescan_target(self):
+        """(UI thread) where a rescan request goes: (deck db path, its change watcher or None), or None when no
+        request may be written (the player is read-only, deck's library is missing)."""
+        if self.pdb.read_only or self._db_state == lm.MISSING:
+            return None
+        db = self.deck_db_path()
+        w = self._deck_watch
+        return db, (w if w is not None and w.path == db else None)
+
+    def _note_rescan_target(self) -> None:
+        """(UI thread) keep a copy of the target for worker threads, so they never read this window's changing
+        state themselves (review A20). Refreshed when a job starts and at every tick."""
+        try:
+            self._rescan_target = (self._deck_rescan_target(),)
+        except Exception:  # noqa: BLE001
+            self._rescan_target = None
+
     def request_deck_rescan(self, paths) -> int:
         """After tags were written into `paths`: ask moum deck (this PC's library) to re-read them. Only the files
         that are deck songs; nothing when the deck DB is missing or the player is read-only. Safe on a worker
-        thread (library/deck_rescan.py opens its own connection). Never raises."""
+        thread: it uses the target noted on the UI thread (library/deck_rescan.py opens its own connection; the
+        watcher locks itself and a closed one simply moves nothing). Never raises."""
         try:
             paths = list(paths)
-            if not paths or self.pdb.read_only or self._db_state == lm.MISSING:
+            if not paths:
                 return 0
             from ..library import deck_rescan
 
@@ -2469,11 +2488,13 @@ class MainWindow(QMainWindow):
 
             # on the UI thread wait only briefly: a dropped request is picked up by deck's next Rescan anyway
             ui = threading.current_thread() is threading.main_thread()
-            w = self._deck_watch
-            if w is not None and w.path != self.deck_db_path():
-                w = None
+            noted = None if ui else self._rescan_target
+            target = noted[0] if noted is not None else self._deck_rescan_target()
+            if target is None:
+                return 0
+            db, w = target
             # our own rescan_requests commit must not make the player re-read deck's whole library
-            return deck_rescan.request_rescan(self.deck_db_path(), paths, 250 if ui else None, watcher=w)
+            return deck_rescan.request_rescan(db, paths, 250 if ui else None, watcher=w)
         except Exception:
             logger.info("deck rescan request failed", exc_info=True)
             return 0
@@ -2839,6 +2860,8 @@ class MainWindow(QMainWindow):
         thread. Returns the job (its .thread, .cancel event)."""
         import threading
 
+        self._note_rescan_target()
+
         from PySide6.QtCore import QObject, Signal
 
         class _B(QObject):
@@ -3176,6 +3199,7 @@ class MainWindow(QMainWindow):
 
     # ==== periodic tick ==============================================================================================
     def tick(self) -> None:
+        self._note_rescan_target()
         self.engine.service()
         if self.media_keys is not None:
             self.media_keys.poll()

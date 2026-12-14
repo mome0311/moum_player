@@ -269,3 +269,22 @@ def test_export_panel_is_busy_until_its_result_arrives(qtbot):
     assert ExportPanel.busy(p) and ExportPanel.wait(p, 0.1)
     p._thread = None                                    # _on_finished has run
     assert not ExportPanel.busy(p)
+
+
+# ---- A20: a worker thread uses the deck target noted on the UI thread ---------------------------------------------
+
+def test_rescan_request_from_a_worker_uses_the_target_noted_on_the_ui_thread(qtbot, deck_db_path, monkeypatch):
+    from moum_player.library import deck_rescan
+    from test_p2_ui import build
+    make_deck_db(deck_db_path, [])
+    win = build(qtbot)
+    win._note_rescan_target()
+    seen = []
+    monkeypatch.setattr(deck_rescan, "request_rescan", lambda db, paths, busy, watcher=None: seen.append(db) or 1)
+    monkeypatch.setattr(type(win), "_deck_rescan_target",
+                        lambda self: (_ for _ in ()).throw(AssertionError("read on the worker")))
+    out = []
+    t = threading.Thread(target=lambda: out.append(win.request_deck_rescan(["/m/a.flac"])))
+    t.start()
+    t.join(5)
+    assert out == [1] and seen == [win.deck_db_path()]
