@@ -284,45 +284,22 @@ class ImportMixin:
 
     # ---- background jobs (Rescan, moum deck registration) ------------------------------------------------------------
     def run_job(self, fn, done=None, progress=None):
-        """Run `fn(report)` on a worker thread; `done(result)` and `progress(text)` come back on the UI
-        thread. Returns the job (its .thread, .cancel event)."""
-        import threading
+        """Run `fn(report, cancelled)` on a worker thread; `done(result)` and `progress(text)` come back on the UI
+        thread. Returns the job (a ui.worker.Worker: its .thread, .cancel event)."""
+        return self.start_worker(lambda job: fn(job.report, job.cancelled), done=done, progress=progress)
+
+    def start_worker(self, fn, done=None, progress=None, batch=None, name: str = "moum-job"):
+        """The shared background job (review A22): `fn(job)` on a worker thread, see ui.worker.Worker. The job is
+        listed in self._jobs until its result arrives (closing cancels and waits for them); once the window is
+        closing, `done` is not called any more."""
+        from ..worker import Worker
 
         self._note_rescan_target()
-
-        from PySide6.QtCore import QObject, Signal
-
-        class _B(QObject):
-            fin = Signal(object)
-            prog = Signal(str)
-
-        b = _B()
-        job = type("Job", (), {})()
-        job.bridge, job.cancel, job.result = b, threading.Event(), None
-
-        def finished(r):
-            job.result = r
-            if job in self._jobs:
-                self._jobs.remove(job)
-            if done is not None and not self._closing:
-                done(r)
-
-        b.fin.connect(finished)
-        if progress is not None:
-            b.prog.connect(progress)
-
-        def work():
-            try:
-                r = fn(b.prog.emit, job.cancel.is_set)
-            except Exception as exc:  # noqa: BLE001 - a background job never takes the window down
-                logger.warning("background job failed", exc_info=True)
-                r = exc
-            b.fin.emit(r)
-
-        job.thread = threading.Thread(target=work, name="moum-job", daemon=True)
+        job = Worker(fn, name=name, on_progress=progress, on_batch=batch, on_done=done,
+                     gate=lambda: getattr(self, "_closing", False))
+        job.ended.append(lambda: self._jobs.remove(job) if job in self._jobs else None)
         self._jobs.append(job)
-        job.thread.start()
-        return job
+        return job.start()
 
     def wait_jobs(self, timeout: float = 30.0) -> None:
         """Tests: wait for the background jobs, then deliver their results."""
@@ -385,26 +362,18 @@ class ImportMixin:
                 if r.bpm is None and not r.bpm_origin and not r.missing]
         if not todo:
             return None
-        from PySide6.QtCore import QObject, Signal
-
-        class _Saver(QObject):
-            batch = Signal(object)
-
-        saver = self._bpm_saver = _Saver()
-        saver.batch.connect(self._save_bpm_batch)
-
-        def work(_report, cancelled):
+        def work(job):
             got: dict[str, dict] = {}
             for i, (key, path, dur) in enumerate(todo, 1):
-                if cancelled():
+                if job.cancelled():
                     break
                 bpm = bpm_estimate.analyze_file(path, dur)
                 got[key] = {"bpm": bpm, "bpm_origin": "analysis"}
                 if len(got) >= 100 or i == len(todo):
-                    saver.batch.emit(got)
+                    job.send(got)
                     got = {}
             if got:
-                saver.batch.emit(got)
+                job.send(got)
             return len(todo)
 
         def done(_r):
@@ -412,7 +381,7 @@ class ImportMixin:
             self._bpm_show_now()                     # the last values on screen at once
 
         startup_log.mark("bpm_analysis_started")
-        self._bpm_job = self.run_job(work, done)
+        self._bpm_job = self.start_worker(work, done, batch=self._save_bpm_batch, name="moum-bpm")
         return self._bpm_job
 
     BPM_SHOW_EVERY_MS = 10_000

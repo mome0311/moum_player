@@ -321,14 +321,15 @@ def test_find_missing_files_skips_the_recycle_bin(tmp_path):
 # ---- A19: the export panel stays busy until the worker's result has been handled --------------------------------
 
 def test_export_panel_is_busy_until_its_result_arrives(qtbot):
+    from PySide6.QtWidgets import QApplication
+
     from moum_player.ui.export_panel import ExportPanel
+    from moum_player.ui.worker import Worker
     p = ExportPanel.__new__(ExportPanel)
-    t = threading.Thread(target=lambda: None)
-    t.start()
-    t.join()
-    p._thread = t                                       # ended, result still queued
+    p.job = Worker(lambda job: None).start()
+    p.job.join(5)                                       # ended, result still queued
     assert ExportPanel.busy(p) and ExportPanel.wait(p, 0.1)
-    p._thread = None                                    # _on_finished has run
+    QApplication.processEvents()                        # the result has arrived (_on_finished would run now)
     assert not ExportPanel.busy(p)
 
 

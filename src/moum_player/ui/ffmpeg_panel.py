@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import threading
 
-from PySide6.QtCore import QObject, QRectF, Qt, Signal
+from PySide6.QtCore import QRectF, Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 
 from .. import ffmpeg_setup
@@ -21,6 +21,7 @@ from .edit_dialog import Panel
 from .i18n import tr
 from .theme import px, pxf, qc
 from .widgets import Heading, PillButton, ProgressBar, Text, painter, clear_layout, wrap_label
+from .worker import Worker
 
 
 def _mb(n: int) -> str:
@@ -52,12 +53,6 @@ class _InfoBox(QWidget):
         p.drawRoundedRect(QRectF(self.rect()), pxf(16), pxf(16))
 
 
-class _Bridge(QObject):
-    progress = Signal(int, int)
-    finished = Signal(str)
-    failed = Signal(str, bool)
-
-
 class FfmpegPanel(Panel):
     """`retry_title`: the song that could not be played (offers to play it again when done)."""
 
@@ -73,11 +68,7 @@ class FfmpegPanel(Panel):
         self.error = ""
         self.done_bytes = self.total_bytes = 0
         self._cancel = threading.Event()
-        self._thread: threading.Thread | None = None
-        self.bridge = _Bridge()
-        self.bridge.progress.connect(self._on_progress)
-        self.bridge.finished.connect(self._on_finished)
-        self.bridge.failed.connect(self._on_failed)
+        self.job: Worker | None = None
         self.setAccessibleName(tr("Install ffmpeg"))
         self.lay = QVBoxLayout(self)
         self.lay.setContentsMargins(px(28), px(28), px(28), px(28))
@@ -175,29 +166,28 @@ class FfmpegPanel(Panel):
 
     # ---- the work ---------------------------------------------------------------------------------------------
     def start(self) -> None:
-        if self._thread is not None and self._thread.is_alive():
+        if self.job is not None and self.job.running():
             return
         self._cancel.clear()
         self.done_bytes = self.total_bytes = 0
         self.step = "running"
         self.rebuild()
-        b = self.bridge
 
-        def work():
-            try:
-                path = self.installer(progress=lambda d, t: b.progress.emit(int(d), int(t)),
-                                      cancel=self._cancel.is_set)
-            except ffmpeg_setup.Cancelled:
-                b.failed.emit("cancelled", True)
-            except ffmpeg_setup.InstallError as exc:
-                b.failed.emit(str(exc), False)
-            except Exception as exc:  # noqa: BLE001 - any surprise ends in the failed step, not a crash
-                b.failed.emit(f"unexpected error: {exc}", False)
-            else:
-                b.finished.emit(path)
+        def work(job):
+            return self.installer(progress=lambda d, t: job.report((int(d), int(t))), cancel=job.cancelled)
 
-        self._thread = threading.Thread(target=work, name="ffmpeg-install", daemon=True)
-        self._thread.start()
+        self.job = Worker(work, name="ffmpeg-install", cancel=self._cancel, parent=self,
+                          expected=(ffmpeg_setup.Cancelled, ffmpeg_setup.InstallError),
+                          on_progress=lambda a: self._on_progress(*a), on_done=self._on_finished,
+                          on_failed=self._on_error).start()
+
+    def _on_error(self, exc: BaseException) -> None:
+        if isinstance(exc, ffmpeg_setup.Cancelled):
+            self._on_failed("cancelled", True)
+        elif isinstance(exc, ffmpeg_setup.InstallError):
+            self._on_failed(str(exc), False)
+        else:                                       # any surprise ends in the failed step, not a crash
+            self._on_failed(f"unexpected error: {exc}", False)
 
     def cancel(self) -> None:
         self._cancel.set()
@@ -209,8 +199,8 @@ class FfmpegPanel(Panel):
 
     def wait(self, timeout: float = 10.0) -> None:
         """Tests: wait for the worker (its result still arrives through the event loop)."""
-        if self._thread is not None:
-            self._thread.join(timeout)
+        if self.job is not None:
+            self.job.join(timeout)
 
     def _on_progress(self, done: int, total: int) -> None:
         self.done_bytes, self.total_bytes = done, total
