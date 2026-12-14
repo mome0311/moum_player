@@ -1,7 +1,11 @@
 """The review's data P2 points (B4-B8, B17, B18, A5-A7, A10, A11) and the two notes on the P0/P1 fix (R1, R2)."""
 from __future__ import annotations
 
+import dataclasses
+import json
+import shutil
 import sqlite3
+from pathlib import Path
 
 import pytest
 
@@ -146,3 +150,63 @@ def test_song_started_during_a_tag_write_waits_for_it(tmp_path, monkeypatch):
     e.release_file(b.path)
     e.service()
     assert e._cur is not None and str(e._cur.path) == str(b.path)
+
+
+# ---- B4: a song moved in the player keeps its place on the drive -----------------------------------------------------
+
+def _moved(ts, new_src):
+    t = ts[0]
+    Path(new_src).parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(t.src, new_src)
+    return [dataclasses.replace(t, src=str(new_src))] + ts[1:]
+
+
+@pytest.mark.parametrize("mode", ["add", "mirror"])
+def test_moved_song_keeps_its_file_on_the_drive(lib, tmp_path, mode):
+    from moum_player.library import export_deck_usb as usb
+    ts, ex, pls = _export(lib)
+    drive = tmp_path / "drive"
+    drive.mkdir()
+    usb.run(usb.plan(ts, drive, "deck", mode), pls, ex, usb.Options())
+    first = usb.plan(ts, drive, "deck", mode).items[0].rel
+    ts2 = _moved(ts, tmp_path / "Organised" / "One.flac")
+    p = usb.plan(ts2, drive, "deck", mode)
+    assert p.items[0].rel == first and "(2)" not in p.items[0].rel
+    assert p.removed == []
+    usb.run(p, pls, ex, usb.Options())
+    music = sorted(x.name for x in (drive).rglob("*.flac"))
+    assert len(music) == 3 and not any("(2)" in m for m in music)
+    side = json.loads((drive / usb.STORE_DIR / usb.SIDECAR).read_text(encoding="utf-8"))
+    assert sorted(side["files"].values()) == sorted(set(side["files"].values()))   # one owner per place
+    assert usb.plan(ts2, drive, "deck", mode).items[0].status == usb.UNCHANGED
+
+
+def test_a_different_file_with_the_same_id_is_not_taken_for_the_old_one(lib, tmp_path):
+    from moum_player.library import export_deck_usb as usb
+    ts, ex, pls = _export(lib)
+    drive = tmp_path / "drive"
+    drive.mkdir()
+    usb.run(usb.plan(ts, drive, "deck", "add"), pls, ex, usb.Options())
+    new = tmp_path / "Other" / "One.flac"
+    ts2 = _moved(ts, new)
+    with open(new, "ab") as f:
+        f.write(b"\0" * 10)                          # not the same size: not the same file
+    p = usb.plan(ts2, drive, "deck", "add")
+    assert p.rekeyed == {}
+
+
+# ---- B5: the drive's record is written in one step and survives a cut ---------------------------------------------
+
+def test_sidecar_written_atomically_with_a_backup(lib, tmp_path):
+    from moum_player.library import export_deck_usb as usb
+    ts, ex, pls = _export(lib)
+    drive = tmp_path / "drive"
+    drive.mkdir()
+    usb.run(usb.plan(ts, drive, "deck", "add"), pls, ex, usb.Options())
+    usb.run(usb.plan(ts, drive, "deck", "add"), pls, ex, usb.Options())
+    d = drive / usb.STORE_DIR
+    assert (d / (usb.SIDECAR + ".bak")).is_file() and not (d / (usb.SIDECAR + ".tmp")).exists()
+    (d / usb.SIDECAR).write_text('{"files": {"x', encoding="utf-8")        # cut short
+    p = usb.plan(ts, drive, "deck", "add")
+    assert [i.status for i in p.items] == [usb.UNCHANGED] * 3
+    assert not any("(2)" in i.rel for i in p.items)

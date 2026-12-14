@@ -128,6 +128,7 @@ class Plan:
     items: list[Item] = field(default_factory=list)
     removed: list[str] = field(default_factory=list)      # rels this export wrote before, not exported now
     mode: str = "add"
+    rekeyed: dict[str, str] = field(default_factory=dict)  # old source path key -> new, found by id (review B4)
 
     def count(self, status: str) -> int:
         return sum(1 for i in self.items if i.status == status)
@@ -172,11 +173,45 @@ def store_path(root: str | Path) -> Path:
 
 
 def _sidecar(root: Path) -> dict:
+    """The drive's record of the player's songs on it. A record cut short (the drive unplugged while it was
+    written) falls back to the one before it (review B5)."""
+    for name in (SIDECAR, SIDECAR + ".bak"):
+        try:
+            d = json.loads((root / STORE_DIR / name).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(d, dict):
+            return d
+    return {}
+
+
+def _write_sidecar(root: Path, side: dict) -> None:
+    """Written to a temp file, flushed and put in place in one step; the previous record is kept as .bak."""
+    d = root / STORE_DIR
+    path, tmp = d / SIDECAR, d / (SIDECAR + ".tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(json.dumps(side, ensure_ascii=False, indent=1))
+        f.flush()
+        os.fsync(f.fileno())
+    if path.is_file():
+        try:
+            shutil.copyfile(path, d / (SIDECAR + ".bak"))
+        except OSError:
+            pass
+    os.replace(tmp, path)
+
+
+def _sidecar_ids(side: dict) -> dict[str, list]:
+    """uid -> [drive path, file size]: finds a song again after its file moved in the player (review B4)."""
+    d = side.get("ids")
+    return d if isinstance(d, dict) else {}
+
+
+def _file_size(path: str) -> int | None:
     try:
-        d = json.loads((root / STORE_DIR / SIDECAR).read_text(encoding="utf-8"))
-        return d if isinstance(d, dict) else {}
-    except (OSError, ValueError):
-        return {}
+        return os.stat(path).st_size
+    except OSError:
+        return None
 
 
 def _safe_rel(root: Path, rel) -> bool:
@@ -275,9 +310,27 @@ def plan(tracks: list[ExportTrack], root: str | Path, layout: str = "deck", mode
     progress(done, total) after each song; cancel() true -> raises Cancelled."""
     root = Path(root)
     side = _sidecar(root)
-    before: dict[str, str] = side.get("files", {}) if isinstance(side.get("files"), dict) else {}
+    before: dict[str, str] = dict(side.get("files", {})) if isinstance(side.get("files"), dict) else {}
     out = Plan(root=root, mode=mode)
     mine = {path_key(t.src) for t in tracks}
+    # a song whose file moved in the player (Organise, Convert, Find missing files) is found by its id: it keeps
+    # its place on the drive instead of a second copy (and, when mirroring, its cues and loops on the drive)
+    ids, owner = _sidecar_ids(side), {}
+    for k, v in before.items():
+        if isinstance(v, str):
+            owner.setdefault(v.casefold(), k)
+    for t in tracks:
+        k = path_key(t.src)
+        if k in before:
+            continue
+        was = ids.get(str(t.uid))
+        if not (isinstance(was, list) and len(was) == 2 and isinstance(was[0], str)):
+            continue
+        old_key = owner.get(was[0].casefold())
+        if old_key is None or old_key in mine or was[1] != _file_size(t.src):
+            continue                             # the place is someone else's now, or not the same file
+        before[k] = before.pop(old_key)
+        out.rekeyed[old_key] = k
     taken = {v.casefold() for k, v in before.items() if isinstance(v, str) and k not in mine}
     total = len(tracks)
     for n_done, t in enumerate(tracks):
@@ -739,21 +792,32 @@ def run(p: Plan, playlists: list[ExportPlaylist], extras: DeckExtras, opts: Opti
     prog("library", 0, 1, done_b[0], total_b, STORE_DB)
     side = _sidecar(root)
     files = side.get("files", {}) if isinstance(side.get("files"), dict) else {}
+    ids = _sidecar_ids(side)
+    for old_key in p.rekeyed:                    # songs found again by id: their old path is gone
+        files.pop(old_key, None)
     for rel in removed:
         for k in [k for k, v in files.items() if _native(v) == rel]:
             files.pop(k, None)
+        for u in [u for u, v in ids.items() if isinstance(v, list) and v and _native(str(v[0])) == rel]:
+            ids.pop(u, None)
+    now = {it.rel.replace(os.sep, "/").casefold(): path_key(it.track.src) for it in present}
+    for k in [k for k, v in files.items() if isinstance(v, str) and now.get(v.casefold(), k) != k]:
+        files.pop(k, None)                       # one place on the drive belongs to one song
     for it in present:
-        files[path_key(it.track.src)] = it.rel.replace(os.sep, "/")
+        rel = it.rel.replace(os.sep, "/")
+        files[path_key(it.track.src)] = rel
+        ids[str(it.track.uid)] = [rel, _file_size(it.track.src)]
     db, _ids = write_store(root, present, playlists, extras, opts, removed, side.get("playlists", []),
                            mirror=p.mode == "mirror" and not res.cancelled)
     res.store = db
     if opts.player_db and not res.cancelled:
         _copy_player_data(root, opts, log)
-    side = {"files": files, "playlists": [pl.name for pl in playlists], "exported_at": _now(), "mode": p.mode}
+    side = {"files": files, "ids": ids, "playlists": [pl.name for pl in playlists], "exported_at": _now(),
+            "mode": p.mode}
     try:
-        (root / STORE_DIR / SIDECAR).write_text(json.dumps(side, ensure_ascii=False, indent=1), encoding="utf-8")
-    except OSError:
-        pass
+        _write_sidecar(root, side)
+    except OSError as exc:
+        log.append(f"the record of exported songs was not saved: {exc}")
     log.append(f"copied {res.copied}, unchanged {res.unchanged}, removed {res.removed}, failed {len(res.failed)}"
                + (" (cancelled)" if res.cancelled else ""))
     try:
