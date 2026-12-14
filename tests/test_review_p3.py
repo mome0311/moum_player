@@ -296,10 +296,11 @@ def test_e2_a_failed_moum_deck_read_says_why_instead_of_reading_forever(qtbot, l
     from moum_player.library import deck_sync
     from moum_player.ui.export_panel import ExportContext, ExportPanel
 
-    calls = []
+    calls, go = [], threading.Event()
 
     def broken(*a, **k):
         calls.append(1)
+        go.wait(5)                                               # still reading while the panel is looked at
         raise sqlite3.OperationalError("database is locked")
     monkeypatch.setattr(deck_sync, "plan", broken)
     ctx = ExportContext(tracks=list(lib["data"].tracks), playlists=list(lib["data"].playlists), deck_db=lib["db"],
@@ -310,6 +311,7 @@ def test_e2_a_failed_moum_deck_read_says_why_instead_of_reading_forever(qtbot, l
     p.state.update(dest="folder", folder=str(tmp_path / "x"), format="deck_pc")
     p.rebuild()
     assert p.sync_pending()
+    go.set()
     qtbot.waitUntil(lambda: not p.sync_pending(), timeout=5000)
     ok, why = p.can_export()
     assert not ok and "could not be read" in why and "database is locked" in why
