@@ -85,12 +85,15 @@ def test_theme_language_size_apply_at_once_saved_and_settings_stays_open(qtbot, 
     win = build(qtbot)
     win.open_settings("general")
     panel(win).controls["Theme"].changed.emit("dark")
-    assert theme.is_dark() and Settings().get("theme") == "dark"
+    qtbot.waitUntil(theme.is_dark)                                # applied once the control's handler is done
+    assert Settings().get("theme") == "dark"
     p = panel(win)                                               # rebuilt with the shell, still open
     assert p.section == "general" and p.controls["Theme"].current == "dark"
     p.controls["Display size"].changed.emit("110")
+    qtbot.waitUntil(lambda: theme.zoom_pct() == 110)
     assert theme.zoom_pct() == 110 and Settings().get("display_scale") == 110
     panel(win).controls["Language"].changed.emit("ja")
+    qtbot.waitUntil(lambda: i18n.language() == "ja")
     assert i18n.language() == "ja" and Settings().get("language") == "ja"
     p = panel(win)
     assert p.nav["general"].text() == "一般"                                 # Y: tab labels are Japanese too
@@ -414,7 +417,8 @@ def test_settings_controls_have_accessible_names_and_keyboard(qtbot, lib):
 
     # the Settings window is a window of its own (not always the "active" one offscreen): hand the key over
     seg.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Right, Qt.KeyboardModifier.NoModifier))
-    assert theme.is_dark()
+    assert not theme.is_dark()                                   # the shell is rebuilt after the key, not inside it
+    qtbot.waitUntil(theme.is_dark)
     assert all(r.accessibleName() for r in panel(win).rows)
 
 

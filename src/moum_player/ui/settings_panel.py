@@ -121,6 +121,13 @@ def choice_pill(name: str, options: list[tuple[str, str]], current: str, on_chan
     return b
 
 
+def _after_input(fn):
+    """A look change (theme, size, language) rebuilds the shell and closes this Settings window: run it once the
+    control has finished handling its click or key, not from inside it (the control would be deleted under its own
+    event handler)."""
+    return lambda v: QTimer.singleShot(0, lambda: fn(v))
+
+
 class Row(QWidget):
     """One settings row: label (+ status dot) and hint on the left, controls on the right, a 1 px --raised
     rule under it. `extra` goes under the hint (folders, key list)."""
@@ -529,12 +536,13 @@ class SettingsPanel(QWidget):
 
         rows = [
             Row(tr("Language"), tr("The language of the menus, labels and messages."),
-                [self._seg("Language", [("en", "English"), ("ja", "日本語")], i18n.language(), w.set_language)]),
+                [self._seg("Language", [("en", "English"), ("ja", "日本語")], i18n.language(),
+                           _after_input(w.set_language))]),
             Row(tr("Theme"), "", [self._seg("Theme", [("light", "Light"), ("dark", "Dark")], theme.current_name(),
-                                        w.set_theme)]),
+                                        _after_input(w.set_theme))]),
             Row(tr("Display size"), tr("Also Ctrl + / Ctrl − / Ctrl 0."),
                 [self._seg("Display size", [(str(z), f"{z}%") for z in theme.ZOOM_STEPS], str(theme.zoom_pct()),
-                           lambda v: w.set_zoom(int(v)))]),
+                           _after_input(lambda v: w.set_zoom(int(v))))]),
             *self._signin_rows(),
             Row(tr("Show splash screen"), tr("While the library and the moum deck database load."),
                 [self._tog("Show splash screen", bool(s.get("show_splash")),

@@ -452,6 +452,7 @@ class ExportPanel(QWidget):
         self._bridge.planned.connect(self._on_planned)
         self._bridge.synced.connect(self._on_synced)
         self._sync_run: tuple | None = None          # (key, thread) of the moum deck on this PC plan being made
+        self._sync_failed: tuple | None = None       # (key, why) when that plan could not be made (review E2)
         self._plan_run: tuple | None = None          # (key, cancel Event, thread, [checked, total]) of the plan being made
         self._check_lbls: list[QLabel] = []          # the labels that show "Checking files… n/total"
         self._last_paint = 0.0
@@ -675,7 +676,8 @@ class ExportPanel(QWidget):
         if self._sync_cache is not None and self._sync_cache[0] == key:
             return self._sync_cache[1]
         if not wait:
-            self._start_sync(key)
+            if self._sync_failed is None or self._sync_failed[0] != key:
+                self._start_sync(key)                    # a failed one is not tried again on every repaint
             return None
         from ..library import deck_sync
 
@@ -702,9 +704,9 @@ class ExportPanel(QWidget):
         def body() -> None:
             try:
                 p = deck_sync.plan(db, tracks, with_comment=comment, moves=moves)
-            except Exception:  # noqa: BLE001 - made again (here, on the UI thread) by the step that needs it
-                logger.info("moum deck plan failed", exc_info=True)
-                p = None
+            except Exception as exc:  # noqa: BLE001 - shown on the panel instead of "Reading…" forever (E2)
+                logger.warning("moum deck plan failed", exc_info=True)
+                p = str(exc) or type(exc).__name__
             bridge.synced.emit(key, p)
         t = threading.Thread(target=body, name="moum-export-sync-plan", daemon=True)
         self._sync_run = (key, t)
@@ -715,9 +717,10 @@ class ExportPanel(QWidget):
         if run is None or run[0] != key:
             return                                       # a stale answer
         self._sync_run = None
-        if p is None:
-            return
-        self._sync_cache = (key, p)
+        if isinstance(p, str):                           # the plan could not be made: say why (E2)
+            self._sync_failed = (key, p)
+        else:
+            self._sync_cache = (key, p)
         if self.state["step"] in ("setup", "again"):
             self.rebuild()
 
@@ -747,6 +750,10 @@ class ExportPanel(QWidget):
             p = self.sync_plan(wait=False)
             if p is None and self.sync_pending():
                 return False, tr("Reading moum deck's library…")
+            failed = self._sync_failed
+            if p is None and failed is not None and failed[0] == self._sync_key():
+                return False, tr("moum deck's library could not be read: {detail}. Close moum deck, then change "
+                                 "a setting here or open Export library again to try again.", detail=failed[1])
             if p is None or p.error:
                 return False, (p.error if p is not None and p.error else tr("moum deck's library was not found."))
             if not p.changes and not p.relinks:
@@ -762,6 +769,7 @@ class ExportPanel(QWidget):
         self.rebuild()
 
     def set_value(self, key: str, value) -> None:
+        self._sync_failed = None                         # any change tries moum deck's library again
         if key == "preset":
             p = PRESETS[value]
             self.state.update(preset=value, incl=dict(p[2]), mode=p[3], layout=p[4])
@@ -1092,7 +1100,13 @@ class ExportPanel(QWidget):
                     lines.append(f"    {k}: {old if old not in (None, '') else '—'}  →  {new if new not in (None, '') else '—'}")
             if len(p.changes) > PREVIEW_ROWS:
                 lines.append(tr("… {n} more", n=f"{len(p.changes) - PREVIEW_ROWS:,}"))
-        box.setPlainText("\n".join(lines) if lines else tr("Nothing to change."))
+        failed = self._sync_failed if p is None and self._sync_failed is not None and \
+            self._sync_failed[0] == self._sync_key() else None
+        if p is None:                                     # not read yet, or could not be read (E2): no counts to show
+            box.setPlainText(tr("The moum deck database could not be read: {detail}", detail=failed[1]) if failed
+                             else tr("Reading moum deck's library…"))
+        else:
+            box.setPlainText("\n".join(lines) if lines else tr("Nothing to change."))
         self.preview_box = box
         left.addWidget(box, 1)
         grid.addLayout(left, 1)
@@ -1105,13 +1119,16 @@ class ExportPanel(QWidget):
         tl.addWidget(label(tr("SUMMARY")))
         nch = len(p.changes) if p is not None else 0
         nmv = len(p.relinks) if p is not None else 0
-        tl.addWidget(Heading(trn("{n:,} song", "{n:,} songs", p.total if p else 0),
-                             trn("{n:,} change", "{n:,} changes", (p.field_count + nmv) if p else 0),
+        tl.addWidget(Heading(trn("{n:,} song", "{n:,} songs", p.total) if p else "—",
+                             trn("{n:,} change", "{n:,} changes", p.field_count + nmv) if p else "",
                              28, 1.02, -0.02))
         sg = QGridLayout()
         sg.setSpacing(px(8))
-        for i, (k, val) in enumerate(((tr("Changed"), f"{nch:,}"), (tr("Unchanged"), f"{p.unchanged if p else 0:,}"),
-                                      (tr("Not in deck"), f"{p.not_in_deck if p else 0:,}"), (tr("Moved"), f"{nmv:,}"))):
+        dash = "—"
+        for i, (k, val) in enumerate(((tr("Changed"), f"{nch:,}" if p else dash),
+                                      (tr("Unchanged"), f"{p.unchanged:,}" if p else dash),
+                                      (tr("Not in deck"), f"{p.not_in_deck:,}" if p else dash),
+                                      (tr("Moved"), f"{nmv:,}" if p else dash))):
             sg.addWidget(_Stat(k, val), i // 2, i % 2)
         tl.addLayout(sg)
         if self.ctx is not None and self.ctx.deck_db is not None:
@@ -1539,7 +1556,9 @@ class ExportPanel(QWidget):
 
     # ---- running the export -----------------------------------------------------------------------------------
     def busy(self) -> bool:
-        return self._thread is not None and self._thread.is_alive()
+        """Running - and also when the worker has ended but its result has not reached _on_finished yet: closing
+        then would skip deck's reload, forgetting the settled moves and remembering the run (review A19)."""
+        return self._thread is not None
 
     def cancel(self) -> None:
         """Esc / clicking outside while running: stop (the drive's library is still written for what was
@@ -1557,7 +1576,7 @@ class ExportPanel(QWidget):
         t = self._thread
         if t is not None:
             t.join(timeout)
-        return not self.busy()
+        return t is None or not t.is_alive()
 
     def start(self) -> None:
         ok, _why = self.can_export()

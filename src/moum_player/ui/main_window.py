@@ -74,12 +74,12 @@ _TEXT_KEYS = {Qt.Key.Key_Space, Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_Up
               Qt.Key.Key_Backspace}
 
 
-def open_url(url: str) -> bool:
-    """The browser (How to install ffmpeg). A module function so tests can replace it."""
-    from PySide6.QtCore import QUrl
-    from PySide6.QtGui import QDesktopServices
+def open_url(url: str) -> None:
+    """The browser (How to install ffmpeg). A module function so tests can replace it; the one way pages are
+    opened is update_ui.open_url (review A25)."""
+    from . import update_ui
 
-    return QDesktopServices.openUrl(QUrl(url))
+    update_ui.open_url(url)
 
 
 def queue_item(t: lm.Track) -> QueueItem:
@@ -132,6 +132,20 @@ class MainWindow(QMainWindow):
         self._deck_watch: DeckChangeWatcher | None = None
         self._lib_stale = False
         self._lib_reading = None                 # the periodic refresh reading moum deck in the background
+        # state that other methods look at before it is first set (review A25: set here, not getattr defaults)
+        self._closing = False                    # shutting down: results arriving now are not stored
+        self._shutdown_done = False              # the shutdown steps run once
+        self._frame_failed = False
+        self._drag_start = None                  # a panel border drag in progress: the width it started from
+        self._drag_saved = (None, None, False)
+        self._drop_hint = None
+        self._focus_before = None                # the widget that had the focus before an edit panel opened
+        self._bpm_show_timer = None
+        self._bpm_shown_once = False
+        self._bpm_pending = False
+        self._marks = None                       # cue points / loops of the playing song (read from moum deck)
+        self._marks_tid = None
+        self._toast_args = None
         self._db_state = lm.MISSING
         self._db_detail = ""
         self.view = settings.get("last_view") if settings.get("last_view") in VIEWS else "songs"
@@ -234,7 +248,9 @@ class MainWindow(QMainWindow):
 
         self.autostart = Autostart()                         # Settings > General > Open at sign-in (tests: a fake backend)
         self._quitting = False                               # a real quit (tray Exit, File > Exit): not hidden to the tray
-        self._shutdown_done = False                          # the shutdown steps run once
+        self._skip_wait = False                              # closing: "Close now" on the waiting note
+        self._rescan_target = None                           # (target,) noted on the UI thread for workers (A20)
+        self.tags_pending: set[str] = set()                  # path keys whose edits are not in the files yet (E4)
         self._tray_max: bool | None = None                   # was the window maximized when it went to the tray?
         from .folder_watch_ui import WatchController
         from .tray import TrayController
@@ -446,7 +462,7 @@ class MainWindow(QMainWindow):
         super().showEvent(e)
         startup_log.watch_first_paint(self.centralWidget())
         f = self.frame
-        if f is not None and not f.installed and not getattr(self, "_frame_failed", False):
+        if f is not None and not f.installed and not self._frame_failed:
             if not f.install():                      # fall back to the standard frame
                 self._frame_failed = True
                 self.frame = None
@@ -576,7 +592,7 @@ class MainWindow(QMainWindow):
     def _drag_panel(self, key: str, sign: int, dx: int) -> None:
         """While a handle is dragged by `dx`: the panel next to it follows the mouse (sign -1: it is on the
         right of the handle). Stays within its limits and leaves the list its minimum width."""
-        start = getattr(self, "_drag_start", None)
+        start = self._drag_start
         if start is None:
             return
         lo, hi = self._panel_limits(key)
@@ -608,7 +624,7 @@ class MainWindow(QMainWindow):
 
     def _end_panel_drag(self) -> None:
         self._drag_start = None
-        key, was, was_collapsed = getattr(self, "_drag_saved", (None, None, False))
+        key, was, was_collapsed = self._drag_saved
         if key is None or self.settings.get(key) != was or (
                 key == "sidebar_width" and self.sidebar_collapsed() != was_collapsed):   # a plain click writes nothing
             self.settings.save()
@@ -765,7 +781,7 @@ class MainWindow(QMainWindow):
                                                             self.songs_pane.selectionModel().SelectionFlag.Select)
 
     def _rebuild_shell(self) -> None:
-        if getattr(self, "_drag_start", None) is not None:
+        if self._drag_start is not None:
             self._end_panel_drag()                 # a border drag in progress belongs to the old widgets: keep its width
         sw = self._settings_win                    # Settings stays open across a theme / size / language change
         reopen = sw.panel.section if sw is not None and sw.isVisible() else None
@@ -853,7 +869,7 @@ class MainWindow(QMainWindow):
         """Read moum deck's library and show it. `background` (the periodic refresh after deck changed): the
         read runs on a worker thread and the result is applied here when it is done (review A9: a large
         library froze the window every time moum deck wrote)."""
-        if getattr(self, "_shutdown_done", False) or getattr(self, "_closing", False):
+        if self._shutdown_done or self._closing:
             return                                   # a late timer / job signal must not reopen moum deck's DB
         rl = getattr(self, "deck_relink", None)
         if rl is not None and rl.running:
@@ -866,7 +882,7 @@ class MainWindow(QMainWindow):
             w = self._deck_watch = DeckChangeWatcher(path)
         if not force and not self._lib_stale and self.cache.status == lm.OK and not w.poll():
             return
-        if getattr(self, "_lib_reading", None) is not None:
+        if self._lib_reading is not None:
             if background:
                 return                           # a read is under way: its result is about to be shown
             self._lib_reading = None             # a forced read now: the running one's result is dropped
@@ -2284,7 +2300,7 @@ class MainWindow(QMainWindow):
         if ov is not None:
             ov.hide()
             ov.deleteLater()
-            fb = getattr(self, "_focus_before", None)
+            fb = self._focus_before
             try:
                 if fb is not None and fb.isVisible():
                     fb.setFocus()
@@ -2396,11 +2412,16 @@ class MainWindow(QMainWindow):
             self.request_deck_rescan(res.written)          # worker thread: deck_rescan has its own connection
             return res
 
+        keys = {path_key(it[0]) for it in items}
+
         def done(res, cancelled):
             if isinstance(res, Exception):
                 self.show_toast(tr("Saved to the moum player library, but the tags could not be written: {detail}",
                                    detail=str(res)), 6000, dot="WARN")
+                self.tags_pending |= keys
                 return
+            done_keys = {path_key(p) for p in list(res.written) + list(res.unchanged)}
+            self.tags_pending = (self.tags_pending | keys) - done_keys   # failed / stopped ones stay listed first
             for path, why in res.failed:
                 logger.info("tag write failed for %s: %s", path, why)
             written, failed = len(res.written), len(res.failed)
@@ -2416,8 +2437,11 @@ class MainWindow(QMainWindow):
 
         job = run_in_overlay(self, tr("Write tags to files"), tr("Writing the tags into the files…"), work, done)
         if job is None:                                    # another task is running: the library is saved anyway
+            self.tags_pending |= keys                      # Edit › Write tags to files… lists these first (E4)
+            logger.warning("tags not written (another task was running), %d file(s): %s", len(items),
+                           "; ".join(str(it[0]) for it in items))
             self.show_toast(tr("Saved to the moum player library. The tags were not written because another task "
-                               "is running: use Edit › Write tags to files… later."), 8000, dot="WARN")
+                               "is running: use Edit › Write tags to files… later (these songs are listed first there)."), 8000, dot="WARN")
         return job
 
     def _edit_tag_items(self, kind: str, tracks, changed: set, art) -> list:
@@ -2454,13 +2478,31 @@ class MainWindow(QMainWindow):
                 items.append((t.path, vals, cover))
         return items
 
+    def _deck_rescan_target(self):
+        """(UI thread) where a rescan request goes: (deck db path, its change watcher or None), or None when no
+        request may be written (the player is read-only, deck's library is missing)."""
+        if self.pdb.read_only or self._db_state == lm.MISSING:
+            return None
+        db = self.deck_db_path()
+        w = self._deck_watch
+        return db, (w if w is not None and w.path == db else None)
+
+    def _note_rescan_target(self) -> None:
+        """(UI thread) keep a copy of the target for worker threads, so they never read this window's changing
+        state themselves (review A20). Refreshed when a job starts and at every tick."""
+        try:
+            self._rescan_target = (self._deck_rescan_target(),)
+        except Exception:  # noqa: BLE001
+            self._rescan_target = None
+
     def request_deck_rescan(self, paths) -> int:
         """After tags were written into `paths`: ask moum deck (this PC's library) to re-read them. Only the files
         that are deck songs; nothing when the deck DB is missing or the player is read-only. Safe on a worker
-        thread (library/deck_rescan.py opens its own connection). Never raises."""
+        thread: it uses the target noted on the UI thread (library/deck_rescan.py opens its own connection; the
+        watcher locks itself and a closed one simply moves nothing). Never raises."""
         try:
             paths = list(paths)
-            if not paths or self.pdb.read_only or self._db_state == lm.MISSING:
+            if not paths:
                 return 0
             from ..library import deck_rescan
 
@@ -2468,11 +2510,13 @@ class MainWindow(QMainWindow):
 
             # on the UI thread wait only briefly: a dropped request is picked up by deck's next Rescan anyway
             ui = threading.current_thread() is threading.main_thread()
-            w = self._deck_watch
-            if w is not None and w.path != self.deck_db_path():
-                w = None
+            noted = None if ui else self._rescan_target
+            target = noted[0] if noted is not None else self._deck_rescan_target()
+            if target is None:
+                return 0
+            db, w = target
             # our own rescan_requests commit must not make the player re-read deck's whole library
-            return deck_rescan.request_rescan(self.deck_db_path(), paths, 250 if ui else None, watcher=w)
+            return deck_rescan.request_rescan(db, paths, 250 if ui else None, watcher=w)
         except Exception:
             logger.info("deck rescan request failed", exc_info=True)
             return 0
@@ -2727,7 +2771,7 @@ class MainWindow(QMainWindow):
         garbled tags as player overrides (the files keep their tags). `discs`: {path: (disc number, number of
         discs)} of a CD import - kept as overrides too (only for a disc that is not a single first one), so a song
         that moum deck owns shows the right disc before deck has read the file again."""
-        if getattr(self, "_closing", False):
+        if self._closing:
             raise PlayerDBError("moum player is closing")
         self.pdb.add_library(rows)
         fixes = dict(fixes or {})
@@ -2752,7 +2796,7 @@ class MainWindow(QMainWindow):
         show the new songs."""
         from ..library import deck_link
 
-        if getattr(self, "_closing", False):
+        if self._closing:
             return
         if res.added and res.folders:
             kind = "copy" if panel.opts["mode"] == "copy" else "link"
@@ -2819,7 +2863,7 @@ class MainWindow(QMainWindow):
     def _show_drop_hint(self, on: bool) -> None:
         from .widgets import DropHint
 
-        hint = getattr(self, "_drop_hint", None)
+        hint = self._drop_hint
         if on:
             if hint is None or hint.parent() is not self.centralWidget():
                 hint = self._drop_hint = DropHint(self.centralWidget())
@@ -2838,6 +2882,8 @@ class MainWindow(QMainWindow):
         thread. Returns the job (its .thread, .cancel event)."""
         import threading
 
+        self._note_rescan_target()
+
         from PySide6.QtCore import QObject, Signal
 
         class _B(QObject):
@@ -2852,7 +2898,7 @@ class MainWindow(QMainWindow):
             job.result = r
             if job in self._jobs:
                 self._jobs.remove(job)
-            if done is not None and not getattr(self, "_closing", False):
+            if done is not None and not self._closing:
                 done(r)
 
         b.fin.connect(finished)
@@ -2918,7 +2964,7 @@ class MainWindow(QMainWindow):
 
     # ---- provisional BPM ------------------------------------------------------------------------------------------
     def _auto_analyze(self) -> None:
-        if self.settings.get("analyze_bpm") and not getattr(self, "_closing", False):
+        if self.settings.get("analyze_bpm") and not self._closing:
             self.analyze_bpm()
 
     def analyze_bpm(self):
@@ -2927,8 +2973,8 @@ class MainWindow(QMainWindow):
         analysed once - a failed one is not tried again (bpm_origin = analysis)."""
         from ..library import bpm_estimate
 
-        if getattr(self, "_bpm_job", None) is not None or not self.pdb.writable:
-            return getattr(self, "_bpm_job", None)
+        if self._bpm_job is not None or not self.pdb.writable:
+            return self._bpm_job
         todo = [(r.key, r.path, r.duration) for r in self._own_rows
                 if r.bpm is None and not r.bpm_origin and not r.missing]
         if not todo:
@@ -2974,21 +3020,21 @@ class MainWindow(QMainWindow):
             logger.debug("saving analysed BPM failed", exc_info=True)
             return
         self._own_rows = self._load_own_rows()
-        t = getattr(self, "_bpm_show_timer", None)
+        t = self._bpm_show_timer
         if t is None:
             t = self._bpm_show_timer = QTimer(self)
             t.setSingleShot(True)
             t.timeout.connect(self._bpm_show_now)
         if not t.isActive():
-            t.start(0 if getattr(self, "_bpm_shown_once", False) is False else self.BPM_SHOW_EVERY_MS)
+            t.start(0 if self._bpm_shown_once is False else self.BPM_SHOW_EVERY_MS)
             self._bpm_shown_once = True
         self._bpm_pending = True
 
     def _bpm_show_now(self) -> None:
-        t = getattr(self, "_bpm_show_timer", None)
+        t = self._bpm_show_timer
         if t is not None:
             t.stop()
-        if getattr(self, "_bpm_pending", False) and not getattr(self, "_closing", False):
+        if self._bpm_pending and not self._closing:
             self._bpm_pending = False
             self._own_changed()
 
@@ -3175,6 +3221,7 @@ class MainWindow(QMainWindow):
 
     # ==== periodic tick ==============================================================================================
     def tick(self) -> None:
+        self._note_rescan_target()
         self.engine.service()
         if self.media_keys is not None:
             self.media_keys.poll()
@@ -3274,7 +3321,7 @@ class MainWindow(QMainWindow):
 
     def _mirror_toast(self, timeout_ms: int) -> None:
         """Show the player's toast on the Settings window too (it would sit behind that window)."""
-        sw, args = self._settings_win, getattr(self, "_toast_args", None)
+        sw, args = self._settings_win, self._toast_args
         if sw is None or args is None or not self.toast.isVisible():
             return
         text, actions, dot, kind = args                # actions are already wrapped
@@ -3380,7 +3427,7 @@ class MainWindow(QMainWindow):
         t = self.cache.by_id.get(it.track_id) if it is not None else None
         tid = t.id if (t is not None and t.id < OWN_ID_BASE and self._db_state == lm.OK
                        and self.settings.get("show_cues")) else None
-        if tid != getattr(self, "_marks_tid", None) or getattr(self, "_marks", None) is None:
+        if tid != self._marks_tid or self._marks is None:
             self._marks_tid = tid
             self._marks = read_marks(self.deck_db_path(), tid) if tid is not None else TrackMarks()
         m = self._marks
@@ -3538,7 +3585,7 @@ class MainWindow(QMainWindow):
     @property
     def _settings_sec(self) -> str | None:
         """The tab of the Settings window while it is open (panels opened from Settings return to it)."""
-        w = getattr(self, "_settings_win", None)
+        w = self._settings_win
         if w is None or not w.isVisible():
             return None
         if self.isActiveWindow() and not w.isActiveWindow():     # started from the player's own window
@@ -4046,26 +4093,59 @@ class MainWindow(QMainWindow):
         super().closeEvent(e)
 
     SHUTDOWN_WAIT = 600.0                             # seconds; past it the app closes anyway (and says so in the log)
+    SESSION_END_WAIT = 5.0                            # while Windows logs off / shuts down: do not hold it up
 
     def wait_threads(self, threads, limit: float | None = None) -> bool:
         """Closing: wait for worker threads that change files (they stop between files after a cancel), with a
-        note on screen, so their results are stored (review A10). Only past `limit` does the app close without
-        them, with a warning in the log. True when they all finished."""
-        limit = self.SHUTDOWN_WAIT if limit is None else limit
+        note on screen, so their results are stored (review A10). The window cannot be used meanwhile (no new task
+        can start); the note has a button to close without waiting. Only past `limit` (a few seconds while the OS
+        logs off) or on that button does the app close without them, with a warning in the log. True when they all
+        finished."""
+        if limit is None:
+            limit = self.SESSION_END_WAIT if self._saving_session() else self.SHUTDOWN_WAIT
+        if not any(t.is_alive() for t in threads):
+            return True
         start = time.monotonic()
         noted = False
-        while any(t.is_alive() for t in threads):
-            waited = time.monotonic() - start
-            if not noted and waited > 0.3:
-                noted = True
-                self.show_toast(tr("Finishing the running task before moum player closes…"), 0, dot="ACC")
-            if waited > limit:
-                logger.warning("closing: a task did not finish within %.0f s; its result is not stored", limit)
-                return False
-            for t in threads:
-                t.join(0.05)
-            QApplication.processEvents()
-        return True
+        self._skip_wait = False
+        locked = self._lock_for_wait()
+        try:
+            while any(t.is_alive() for t in threads):
+                waited = time.monotonic() - start
+                if not noted and waited > 0.3:
+                    noted = True
+                    self.show_toast(tr("Finishing the running task before moum player closes…"), 0,
+                                    [(tr("Close now"), self._close_without_waiting, False)], dot="ACC")
+                if self._skip_wait or waited > limit:
+                    why = "the user chose to close now" if self._skip_wait else f"it did not finish within {limit:g} s"
+                    logger.warning("closing: a task is still running (%s); its result is not stored", why)
+                    return False
+                for t in threads:
+                    t.join(0.05)
+                QApplication.processEvents()
+            return True
+        finally:
+            for wdg in locked:
+                wdg.setEnabled(True)
+            if noted:
+                self._hide_toasts()
+
+    def _close_without_waiting(self) -> None:
+        self._skip_wait = True
+
+    def _lock_for_wait(self) -> list:
+        """Everything but the toast is disabled while closing waits for a task: nothing new can be started."""
+        locked = []
+        root = self.centralWidget()
+        widgets = [w for w in (root.findChildren(QWidget, options=Qt.FindChildOption.FindDirectChildrenOnly)
+                               if root is not None else []) if w is not self.toast]
+        if self.menuWidget() is not None and self.menuWidget() is not root:
+            widgets.append(self.menuWidget())
+        for wdg in widgets:
+            if wdg.isEnabled():
+                wdg.setEnabled(False)
+                locked.append(wdg)
+        return locked
 
     @staticmethod
     def _saving_session() -> bool:

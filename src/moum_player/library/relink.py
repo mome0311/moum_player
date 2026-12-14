@@ -29,12 +29,14 @@ def missing_rows(rows: list[LibRow]) -> list[LibRow]:
 
 
 def _audio_files(folder: str, cancelled=None):
-    for d, _dirs, files in os.walk(folder):
+    """The same walk as the import (review B21): no recycle bin / system folders, no symlinks or junctions."""
+    from .importer import iter_files
+
+    for p in iter_files(folder):
         if cancelled is not None and cancelled():
             return
-        for f in files:
-            if os.path.splitext(f)[1].lower() in AUDIO_EXT:
-                yield os.path.join(d, f)
+        if os.path.splitext(p)[1].lower() in AUDIO_EXT:
+            yield p
 
 
 def _size(p: str) -> int | None:

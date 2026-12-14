@@ -96,8 +96,9 @@ def read_library(db_path: str | Path, skip_names=None) -> LibraryData:
         return out
     conn = None
     try:
-        conn = sqlite3.connect(_ro_uri(path), uri=True, timeout=BUSY_TIMEOUT_SEC)
+        conn = sqlite3.connect(_ro_uri(path), uri=True, timeout=BUSY_TIMEOUT_SEC, isolation_level=None)
         conn.execute("PRAGMA query_only=ON")
+        conn.execute("BEGIN")             # one read transaction: songs and playlists from the same commit (B22)
         tcols = _columns(conn, "tracks")
         if not {"id", "rel_path"} <= tcols:
             out.status, out.message = ERROR, "not a moum deck library"
@@ -115,6 +116,7 @@ def read_library(db_path: str | Path, skip_names=None) -> LibraryData:
                 pt_rows = conn.execute(
                     "SELECT playlist_id, track_id FROM playlist_tracks ORDER BY playlist_id, position"
                 ).fetchall()
+        conn.execute("COMMIT")
     except sqlite3.OperationalError as exc:
         msg = str(exc).lower()
         if "locked" in msg or "busy" in msg:

@@ -33,19 +33,25 @@ def linear_to_db(gain) -> float | None:
     return db if abs(db) <= MAX_DB else None
 
 
-def _row(conn, col: str, rel_path: str):
+def _row(conn, col: str, rel_path: str, db_path=None):
     """The value of `col` for a song: exact path first, then the same path the way moum player compares paths
-    (case, slashes), like deck_rescan does."""
+    (case, slashes), like deck_rescan does - through a map built once per state of the database (review B19)."""
     row = conn.execute(f"SELECT {col} FROM tracks WHERE rel_path=?", (rel_path,)).fetchone()
     if row is not None:
         return row
+    from .deck_paths import rel_path_index
     from .player_db import path_key
 
-    want = path_key(rel_path)
-    for rp, val in conn.execute(f"SELECT rel_path, {col} FROM tracks"):
-        if isinstance(rp, str) and path_key(rp) == want:
-            return (val,)
-    return None
+    if db_path is None:
+        want = path_key(rel_path)
+        for rp, val in conn.execute(f"SELECT rel_path, {col} FROM tracks"):
+            if isinstance(rp, str) and path_key(rp) == want:
+                return (val,)
+        return None
+    stored = rel_path_index(conn, db_path).get(path_key(rel_path))
+    if stored is None or stored == rel_path:
+        return None
+    return conn.execute(f"SELECT {col} FROM tracks WHERE rel_path=?", (stored,)).fetchone()
 
 
 def read_deck_gain_db(db_path: str | Path, rel_path: str) -> float | None:
@@ -58,7 +64,7 @@ def read_deck_gain_db(db_path: str | Path, rel_path: str) -> float | None:
         conn.execute("PRAGMA query_only=ON")
         cols = {r[1] for r in conn.execute("PRAGMA table_info(tracks)")}
         if "auto_gain_db" in cols:
-            row = _row(conn, "auto_gain_db", rel_path)
+            row = _row(conn, "auto_gain_db", rel_path, path)
             if row is None or row[0] is None:
                 return None
             try:
@@ -67,7 +73,7 @@ def read_deck_gain_db(db_path: str | Path, rel_path: str) -> float | None:
                 return None
             return db if math.isfinite(db) and abs(db) <= MAX_DB else None
         if "auto_gain" in cols:
-            row = _row(conn, "auto_gain", rel_path)
+            row = _row(conn, "auto_gain", rel_path, path)
             return linear_to_db(row[0]) if row else None
         return None
     except sqlite3.Error:
