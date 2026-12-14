@@ -1,0 +1,63 @@
+# Settings for packaging/windows/build_installer.py: everything app-specific is here, so
+# the same build script and workflow can be copied into another app's repository and
+# only this file changes. Paths are relative to the repository root.
+
+[app]
+name = "moum_player"               # Add/Remove Programs name, install folder, file names
+display_name = "moum player"       # "Launch ..." text and the version shown in Add/Remove Programs
+publisher = "moum"
+# The AppId of the installed app. It must stay the same for every release: a different
+# AppId installs a second copy instead of updating. Keep the GUID only (no braces).
+# The same as the v1.0.0-v1.3.0 installers (mome_packager), so this one updates them in place.
+app_id = "BAF5C376-A1F2-5EED-861E-ED0119CE0FE5"
+# Windows AppUserModelID the app sets on its window (moum_player.APP_USER_MODEL_ID), so a pinned
+# shortcut and the running window share one taskbar button. The v1.3.0 shortcuts carry the same.
+app_user_model_id = "moum.player.1"
+# The v1.0.0-v1.3.0 installers named the Start menu and desktop shortcuts "moum_player": the same
+# name makes an update replace them instead of adding a second pair.
+shortcut_name = "moum_player"
+# Where it goes: per-user, no admin rights (Inno Setup constant, not a real path). An update
+# keeps the folder of the installed version (v1.3.0: %LOCALAPPDATA%\Programs\moum_player).
+install_dir = "{localappdata}\\Programs\\moum_player"
+icon = "src/moum_player/ui/assets/app_icon.ico"
+# Started as: <install dir>\python\pythonw.exe -m <module>
+module = "moum_player.main"
+# Read the version from this file (a line like __version__ = "1.2.3").
+version_file = "src/moum_player/__init__.py"
+# Installer file name; {name} and {version} are filled in (the same names as earlier releases).
+output_name = "{name}-{version}-Setup"
+languages = ["english", "japanese"]
+desktop_icon = true                # offered as an unticked option (an update keeps the earlier choice)
+
+[python]
+# The bundled Python (the official "embeddable package" from python.org). The build must run
+# on the same X.Y so the installed wheels match it. v1.3.0 bundled Python 3.14 too.
+version = "3.14.11"
+# python.org's release page lists only the sha256 for 3.14 (no md5), so md5 stays empty and the
+# sha256 below (from that page) is checked on every download.
+md5 = ""
+sha256 = "52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964"
+
+[dependencies]
+requirements = "requirements.txt"
+# test-only packages that the installed app never needs
+exclude = ["pytest", "pytest-qt"]
+# Install another distribution in place of one (same version spec). PySide6 is
+# PySide6_Essentials (QtCore, QtGui, QtWidgets, QtSvg, ...) plus PySide6_Addons (WebEngine,
+# 3D, Multimedia, ...); the app only uses QtCore / QtGui / QtWidgets / QtSvg, and Addons would
+# make the installer about three times larger.
+swap = { "PySide6" = "PySide6_Essentials" }
+
+# After installing, the build imports these with the bundled Python (fails the build if one
+# does not import), so a missing DLL or package shows up here and not on a user's PC.
+[smoke]
+imports = [
+  "numpy", "sounddevice", "soundfile", "mutagen", "truststore",
+  "PySide6.QtWidgets", "PySide6.QtSvg",
+  "moum_player.ui.main_window",
+]
+
+# Folders copied into <install dir>\app (put on the bundled Python's path).
+[[packages]]
+src = "src/moum_player"
+dest = "moum_player"
