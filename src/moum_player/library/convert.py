@@ -35,7 +35,7 @@ SKIP_TEXT = {
     SKIP_PATH: "Not a file on this PC",
     SKIP_DUP: "Another song would get the same new name",
 }
-_READABLE = {".wav", ".aiff", ".aif", ".flac", ".mp3"}
+_READABLE = {".wav", ".aiff", ".aif", ".flac", ".mp3", ".ogg", ".oga", ".opus"}
 _NEEDS_FFMPEG = {".m4a", ".alac", ".aac"}
 DECK_NOTE = ("moum deck: its song locations are updated automatically when moum deck is closed (cues are kept; "
              "lossy formats can shift cue positions slightly).")

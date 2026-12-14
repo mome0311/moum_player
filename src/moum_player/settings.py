@@ -69,7 +69,7 @@ DEFAULTS: dict = {
     "remix_folder_name": "Remix",   # that subfolder's name (library/single_remix.py)
     "import_duplicates": "skip",  # skip | import
     "import_fix_garbled": True,   # store the suggested repair of garbled tags (player.db only)
-    "import_types": ["flac", "mp3", "m4a", "wav", "aiff"],   # Settings › Library › File types
+    "import_types": ["flac", "mp3", "m4a", "wav", "aiff", "ogg"],   # Settings › Library › File types
     "deck_register": True,     # moum deck › Add imported folders to moum deck (DECK_CHANGES_PROPOSAL D6)
     "deck_auto_relink": True,  # moum deck › re-point moum deck's rows of songs moum player moved (library/deck_relink.py)
     "last_rescan": "",         # ISO time of the last Rescan library

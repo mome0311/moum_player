@@ -228,7 +228,7 @@ def open_relink(win):
         start = os.path.dirname(old) if os.path.isdir(os.path.dirname(old)) else (win.import_dest() or "")
         ext = os.path.splitext(old)[1]
         f, _ = QFileDialog.getOpenFileName(win, tr("Locate"), start,
-                                           f"{os.path.basename(old)} (*{ext});;Audio (*.flac *.mp3 *.m4a *.wav *.aiff *.aif *.ogg)")
+                                           f"{os.path.basename(old)} (*{ext});;Audio (*.flac *.mp3 *.m4a *.wav *.aiff *.aif *.ogg *.oga *.opus)")
         if f:
             if path_key(f) in taken:
                 win.show_toast(tr("That file is already another song of the library."))

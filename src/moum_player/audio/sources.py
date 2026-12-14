@@ -1,11 +1,12 @@
 """Decoders. Every source yields float32 frames shaped (n, channels) at its own sample rate.
 
-soundfile (libsndfile) reads wav / aiff / flac and, with libsndfile >= 1.1, mp3.
-m4a / alac (and mp3 if libsndfile cannot open it) go through an ffmpeg subprocess, if ffmpeg is
+soundfile (libsndfile) reads wav / aiff / flac, Ogg (Vorbis and Opus) and, with libsndfile >= 1.1, mp3.
+m4a / alac (and mp3 / Ogg if libsndfile cannot open them) go through an ffmpeg subprocess, if ffmpeg is
 available; otherwise `FormatUnavailable` is raised and the UI shows "cannot play".
 """
 from __future__ import annotations
 
+import functools
 import os
 import subprocess
 import sys
@@ -14,8 +15,26 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-SOUNDFILE_EXTENSIONS = {".wav", ".aiff", ".aif", ".flac", ".mp3"}
-FFMPEG_EXTENSIONS = {".m4a", ".alac", ".aac", ".mp3"}
+OGG_EXTENSIONS = {".ogg", ".oga", ".opus"}       # Ogg Vorbis / Ogg Opus (libsndfile 1.0.29+ reads both)
+SOUNDFILE_EXTENSIONS = {".wav", ".aiff", ".aif", ".flac", ".mp3"} | OGG_EXTENSIONS
+FFMPEG_EXTENSIONS = {".m4a", ".alac", ".aac", ".mp3"} | OGG_EXTENSIONS   # mp3 / Ogg: when libsndfile cannot
+
+
+@functools.lru_cache(maxsize=65536)
+def is_opus(path: str) -> bool:
+    """Ogg Opus by its content, not only its name: some tools save Opus as .ogg / .oga. The first Ogg page of an
+    Opus stream holds "OpusHead" (RFC 7845). Unreadable files: False."""
+    ext = os.path.splitext(path or "")[1].lower()
+    if ext == ".opus":
+        return True
+    if ext not in OGG_EXTENSIONS:
+        return False
+    try:
+        with open(path, "rb") as f:
+            head = f.read(128)
+    except (OSError, ValueError):
+        return False
+    return head.startswith(b"OggS") and b"OpusHead" in head
 SUPPORTED_EXTENSIONS = SOUNDFILE_EXTENSIONS | FFMPEG_EXTENSIONS
 
 
@@ -140,6 +159,6 @@ def open_source(path: str, out_rate: int, duration: float | None = None):
     try:
         return SoundFileSource(path)
     except SourceError:
-        if ext == ".mp3" and find_ffmpeg() is not None:
+        if ext in FFMPEG_EXTENSIONS and find_ffmpeg() is not None:   # mp3 / Ogg that libsndfile cannot open
             return FfmpegSource(path, out_rate, duration)
         raise

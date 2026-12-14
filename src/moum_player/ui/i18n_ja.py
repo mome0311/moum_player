@@ -552,7 +552,10 @@ JA = {
         "moum player に追加したフォルダーです。外すとその曲を moum player のライブラリから外します（ファイルはそのまま）。",
     "Add a folder, or drop music files on the window. Folders of your library:":
         "フォルダーを追加するか、音楽ファイルをウィンドウにドロップしてください。ライブラリのフォルダー:",
-    "OGG files cannot be played by moum player yet.": "OGG ファイルはまだ moum player で再生できません。",
+    "Click to import OGG files (Ogg Vorbis and Opus) or not. moum deck and rekordbox cannot play them, so they are left out of those exports.":
+        "クリックで OGG ファイル（Ogg Vorbis と Opus）を取り込むかどうかを切り替えます。moum deck と rekordbox では再生できないため、それらへの書き出しには含めません。",
+    "{n} {kind} song is left out: {app} cannot play them.": "{kind} の{n}曲は、{app} で再生できないため書き出しません。",
+    "{n} {kind} songs are left out: {app} cannot play them.": "{kind} の{n}曲は、{app} で再生できないため書き出しません。",
     "Needs ffmpeg (below).": "ffmpeg が必要です（下の項目）。",
     "Click to import {kind} files or not.": "{kind} ファイルを取り込むかどうかを切り替えます。",
     "Folders, music files or an iTunes library XML.": "フォルダー、音楽ファイル、iTunes ライブラリの XML。",
@@ -1171,7 +1174,7 @@ JA.update({
     ".": "。", ", ": "、", "Choose folder…": "フォルダーを選択…",
     "Verify files after copying": "コピー後にファイルを確認する", "Eject when finished": "完了したら取り出す",
     "DJ USB": "DJ 用 USB", "Backup": "バックアップ", "Another PC": "別の PC",
-    "Music files": "音楽ファイル", "FLAC, MP3, M4A, WAV": "FLAC, MP3, M4A, WAV", "Artwork": "ジャケット", "Album covers": "アルバムのジャケット",
+    "Music files": "音楽ファイル", "FLAC, MP3, M4A, WAV, AIFF, OGG": "FLAC, MP3, M4A, WAV, AIFF, OGG", "Artwork": "ジャケット", "Album covers": "アルバムのジャケット",
     "From moum deck": "moum deck から", "moum deck analysis": "moum deck の解析値", "BPM, key, cues, beat grid": "BPM、キー、キュー、ビートグリッド",
     "Library edits": "ライブラリの編集内容", "Properties and sources changed here": "ここで変えたプロパティと購入元",
     "Library database & settings": "ライブラリのデータベースと設定", "Needed to open the library on another PC": "別の PC でライブラリを開くのに必要です",

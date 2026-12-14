@@ -214,7 +214,7 @@ def test_cancel_while_copying_keeps_what_was_done(qtbot, lib, deck_db_path, monk
 def test_nothing_to_import_and_unreadable_itunes(qtbot, lib, tmp_path):
     empty = tmp_path / "empty"
     empty.mkdir()
-    (empty / "a.ogg").write_bytes(b"OggS")
+    (empty / "a.wma").write_bytes(b"OggS")
     win = build(qtbot)
     p = scanned(qtbot, win.start_import([str(empty)]))
     assert p.step == "empty" and p.heading.lines() == ("Nothing to import", "No music files found")
@@ -436,7 +436,13 @@ def test_settings_library_folders_rescan_and_file_types(qtbot, lib, monkeypatch)
     assert sp.controls["Rescan now"].isEnabled() and sp.controls["Change library folder"].isEnabled()
     rows = [r for r in sp.folder_rows if r.accessibleName() == str(lib["inc"])]
     assert len(rows) == 1 and not rows[0].x.isVisibleTo(sp)              # the library folder: shown, not removable
-    assert sp.controls["type:flac"].isEnabled() and not sp.controls["type:ogg"].isEnabled()
+    assert sp.controls["type:flac"].isEnabled() and sp.controls["type:ogg"].isEnabled()     # OGG plays now
+    sp.controls["type:ogg"].click()
+    assert "ogg" not in Settings().get("import_types")
+    sp = win.settings_panel()
+    sp.controls["type:ogg"].click()
+    assert "ogg" in Settings().get("import_types")
+    sp = win.settings_panel()
     # File types: off -> not imported next time
     sp.controls["type:wav"].click()
     assert "wav" not in Settings().get("import_types")
@@ -514,7 +520,7 @@ def test_pending_registration_is_retried_by_the_timer(qtbot, lib, deck_db_path):
 # ---- languages / themes -----------------------------------------------------------------------------------------------------
 def test_import_screens_in_japanese_have_every_text(qtbot, lib, tmp_path):
     g = make_song(lib["inc"] / "jp.wav", sjis_as_latin1("テスト"), "A", "B", latin1=True, value=0.7)
-    (lib["inc"] / "x.ogg").write_bytes(b"OggS")
+    (lib["inc"] / "x.wma").write_bytes(b"OggS")
     win = build(qtbot)
     win.set_language("ja")
     p = scanned(qtbot, win.start_import([str(lib["inc"]), str(lib["known"] / "k1.flac")]))

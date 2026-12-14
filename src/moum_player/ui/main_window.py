@@ -2637,7 +2637,7 @@ class MainWindow(QMainWindow):
             if refuse_if_busy(self):
                 return
             files, _ =QFileDialog.getOpenFileNames(self, tr("Add files"), self._import_start_dir(),
-                                                    tr("Music") + " (*.flac *.mp3 *.m4a *.wav *.aif *.aiff);;" + tr("All files") + " (*)")
+                                                    tr("Music") + " (*.flac *.mp3 *.m4a *.wav *.aif *.aiff *.ogg *.oga *.opus);;" + tr("All files") + " (*)")
         if files:
             self.settings.set("last_import_dir", str(Path(files[0]).parent))
             self.settings.save()

@@ -94,9 +94,9 @@ def test_mp3_decodes_if_libsndfile_supports_it(tmp_path):
 def test_missing_file_and_unsupported_extension(tmp_path):
     with pytest.raises(SourceError):
         sources.open_source(str(tmp_path / "nope.wav"), 44100)
-    (tmp_path / "x.ogg").write_bytes(b"x")
+    (tmp_path / "x.wma").write_bytes(b"x")
     with pytest.raises(SourceError):
-        sources.open_source(str(tmp_path / "x.ogg"), 44100)
+        sources.open_source(str(tmp_path / "x.wma"), 44100)
 
 
 def test_corrupt_audio_file(tmp_path):

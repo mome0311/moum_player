@@ -40,13 +40,13 @@ from .tags import FileTags, read_file_tags
 
 logger = logging.getLogger(__name__)
 
-# File types (Settings › Library). m4a (AAC / ALAC) plays only through ffmpeg.
+# File types (Settings › Library). m4a (AAC / ALAC) plays only through ffmpeg. ogg = Ogg Vorbis and Opus.
 TYPES: dict[str, tuple[str, ...]] = {"flac": (".flac",), "mp3": (".mp3",), "m4a": (".m4a",), "wav": (".wav",),
-                                     "aiff": (".aif", ".aiff")}
-DEFAULT_TYPES = ("flac", "mp3", "m4a", "wav", "aiff")
+                                     "aiff": (".aif", ".aiff"), "ogg": (".ogg", ".oga", ".opus")}
+DEFAULT_TYPES = ("flac", "mp3", "m4a", "wav", "aiff", "ogg")
 FFMPEG_TYPES = ("m4a",)
 # audio-like files moum player does not import (counted, so the summary can say so)
-OTHER_AUDIO = {".ogg", ".oga", ".opus", ".wma", ".ape", ".wv", ".aac", ".alac", ".m4p", ".m4b", ".mp4", ".dsf",
+OTHER_AUDIO = {".wma", ".ape", ".wv", ".aac", ".alac", ".m4p", ".m4b", ".mp4", ".dsf",
                ".dff", ".mka", ".aifc", ".mpc", ".tta", ".mp2", ".ac3", ".caf"}
 _EXT_TYPE = {e: k for k, exts in TYPES.items() for e in exts}
 

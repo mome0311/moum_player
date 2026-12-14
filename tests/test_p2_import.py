@@ -26,7 +26,7 @@ def src(tmp_path):
     make_song(root / "single.wav", "Lone", "Beta", "", value=0.3)
     make_song(root / "deep" / "x" / "aif song.aiff", "Aiff Song", "Gamma", "G", track=7, value=0.4)
     (root / "deep" / "notes.txt").write_text("hello")
-    (root / "deep" / "voice.ogg").write_bytes(b"OggS" + b"\0" * 40)
+    (root / "deep" / "voice.wma").write_bytes(b"OggS" + b"\0" * 40)
     (root / "._t1.flac").write_bytes(b"\0" * 10)                  # macOS sidecar: never imported
     return root
 
@@ -54,7 +54,7 @@ def test_scan_finds_supported_files_and_counts_the_rest(src):
     r = scan([src])
     names = sorted(Path(it.path).name for it in r.items)
     assert names == ["aif song.aiff", "single.wav", "t1.flac", "t2.flac", "t3.flac"]
-    assert r.skipped_types == {".ogg": 1} and r.folder_inputs == [str(src)]
+    assert r.skipped_types == {".wma": 1} and r.folder_inputs == [str(src)]
     off = scan([src], types=("flac",))
     assert len(off.items) == 3 and off.skipped_types[".wav"] == 1 and off.skipped_types[".aiff"] == 1
 

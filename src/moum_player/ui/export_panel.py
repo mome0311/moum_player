@@ -27,12 +27,19 @@ from PySide6.QtCore import QObject, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QPen
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QPlainTextEdit, QVBoxLayout, QWidget
 
+from ..audio.sources import OGG_EXTENSIONS, is_opus
 from . import theme
 from .i18n import tr, trn
 from .theme import px, pxf, qc
 from .widgets import CheckBox, FitScroll, Heading, PillButton, ProgressBar, Segmented, Text, Tile, _Button, breakable, elide, painter
 
 logger = logging.getLogger(__name__)
+
+
+def _ext(path: str) -> str:
+    """The file type as the export sees it: an Ogg file whose content is Opus counts as .opus, whatever its name."""
+    ext = os.path.splitext(path or "")[1].lower()
+    return ".opus" if ext in (".ogg", ".oga") and is_opus(path) else ext
 
 PRESETS = {
     "dj": ("DJ USB", "Music, artwork, playlists and analysis, laid out the way moum deck reads a USB.",
@@ -43,7 +50,7 @@ PRESETS = {
                          "that copy are this PC's: moum player does not rewrite them for the other PC.",
            {"music": True, "art": True, "pls": True, "ana": True, "edits": True, "db": True}, "mirror", "keep"),
 }
-INCL = (("music", "Music files", "FLAC, MP3, M4A, WAV"), ("art", "Artwork", "Album covers"),
+INCL = (("music", "Music files", "FLAC, MP3, M4A, WAV, AIFF, OGG"), ("art", "Artwork", "Album covers"),
         ("pls", "Playlists", "From moum deck"), ("ana", "moum deck analysis", "BPM, key, cues, beat grid"),
         ("edits", "Library edits", "Properties and sources changed here"),
         ("db", "Library database & settings", "Needed to open the library on another PC"))
@@ -481,8 +488,30 @@ class ExportPanel(QWidget):
                     {"id": "folder", "name": tr("Choose folder…"), "kind": "Folder", "fs": "", "cap": 0, "free": 0,
                      "last": ""})
 
+    def left_out_exts(self) -> frozenset[str]:
+        """File types this export leaves out because where it goes cannot play them: moum deck and rekordbox read no
+        Ogg (Vorbis / Opus), Traktor reads Ogg Vorbis but not Opus (told by the content: `_ext`). A moum deck USB
+        made as a Backup or for Another PC keeps them (moum player on that PC plays them)."""
+        f = self.state["format"]
+        if f in ("deck_pc", "rekordbox") or (f == "deck" and self.state["preset"] == "dj"):
+            return frozenset(OGG_EXTENSIONS)
+        if f == "traktor":
+            return frozenset({".opus"})
+        return frozenset()
+
+    def left_out(self) -> list:
+        """The chosen songs `left_out_exts` keeps out of this export."""
+        out = self.left_out_exts()
+        return [t for t in self._chosen_all() if _ext(t.path) in out] if out else []
+
     def chosen_tracks(self) -> list:
-        """The songs the SONGS choice stands for (the library's shown values)."""
+        """The songs the SONGS choice stands for (the library's shown values), less the ones where the export goes
+        cannot play (`left_out_exts`)."""
+        out = self.left_out_exts()
+        songs = self._chosen_all()
+        return [t for t in songs if _ext(t.path) not in out] if out else songs
+
+    def _chosen_all(self) -> list:
         if self.ctx is None:
             return []
         s, c = self.state, self.ctx
@@ -558,7 +587,7 @@ class ExportPanel(QWidget):
         if s["format"] != "deck" or not root or self.ctx is None:
             return None
         return (root, s["scope"], tuple(sorted(s["pls"])), tuple(sorted(s["srcs"])), s["layout"], s["mode"],
-                s["incl"]["edits"], len(self.ctx.tracks))
+                s["incl"]["edits"], len(self.ctx.tracks), self.left_out_exts())
 
     def plan(self):
         """The moum deck USB plan for the current choices, from the cache. It stats every file (slow on a USB stick
@@ -880,6 +909,14 @@ class ExportPanel(QWidget):
                 chips.addWidget(b)
             chips.addStretch(1)
             g.addLayout(chips, r, 1)
+            r += 1
+        gone = self.left_out()
+        if gone:
+            app = {"rekordbox": "rekordbox", "traktor": "Traktor"}.get(s["format"], "moum deck")
+            kind = "Opus" if s["format"] == "traktor" else "OGG"
+            g.addWidget(note(trn("{n} {kind} song is left out: {app} cannot play them.",
+                                 "{n} {kind} songs are left out: {app} cannot play them.",
+                                 len(gone), kind=kind, app=app)), r, 1)
             r += 1
         return r
 
