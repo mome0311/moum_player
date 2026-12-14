@@ -155,3 +155,56 @@ def test_a_file_entry_must_stay_inside_the_install_folder(tmp_path):
         bi.copy_files({"files": [{"src": "LICENSE", "dest": "../LICENSE"}]}, tmp_path)
     with pytest.raises(bi.BuildError):
         bi.copy_files({"files": [{"src": "no-such-file", "dest": "x"}]}, tmp_path)
+
+
+def test_the_lock_pins_every_requirement_at_its_version_with_hashes(tmp_path):
+    req = bi.filtered_requirements(CFG, tmp_path / "req.txt")
+    lock = bi.check_lock(CFG, req)
+    assert lock is not None and lock.name == "requirements-lock.txt"
+    locked = bi.lock_pins(lock)
+    assert bi.windows_pins(req).items() <= locked.items()            # the same versions as requirements.txt
+    assert {"cffi", "pycparser"} <= set(locked)                       # the dependencies of the dependencies too
+    assert "pytest" not in locked and "pyside6" not in locked         # exclude and swap applied
+    assert locked["pyside6-essentials"] == "6.11.2"                   # the Windows line, not the macOS one
+
+
+def test_a_lock_that_differs_from_the_requirements_stops_the_build(tmp_path, monkeypatch):
+    req = tmp_path / "req.txt"
+    req.write_text('numpy==2.5.3\nPySide6_Essentials==1.0; sys_platform == "darwin"\n', encoding="utf-8")
+    lock = tmp_path / "lock.txt"
+    lock.write_text("numpy==2.5.2 \\\n    --hash=sha256:aa\n", encoding="utf-8")
+    monkeypatch.setattr(bi, "ROOT", tmp_path)
+    cfg = {**CFG, "dependencies": {**CFG["dependencies"], "lock": "lock.txt"}}
+    with pytest.raises(bi.BuildError, match="out of date: numpy==2.5.3"):
+        bi.check_lock(cfg, req)
+    lock.write_text("numpy==2.5.3\n", encoding="utf-8")
+    with pytest.raises(bi.BuildError, match="no --hash for numpy"):
+        bi.check_lock(cfg, req)
+    lock.write_text("numpy==2.5.3 \\\n    --hash=sha256:aa\n", encoding="utf-8")
+    assert bi.check_lock(cfg, req) == lock                            # the macOS-only line is not needed
+    req.write_text("numpy>=2\n", encoding="utf-8")
+    with pytest.raises(bi.BuildError, match="pin every requirement"):
+        bi.check_lock(cfg, req)
+    req.write_text('numpy==2.5.3; python_version >= "3.11"\n', encoding="utf-8")
+    with pytest.raises(bi.BuildError, match="unsupported marker"):
+        bi.check_lock(cfg, req)
+
+
+def test_pip_installs_only_the_hashed_lock_and_a_release_needs_it(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(bi.subprocess, "run", lambda cmd, **k: calls.append(cmd))
+    bi.install_dependencies(CFG, tmp_path / "site", tmp_path, require_lock=True)
+    cmd = calls[-1]
+    assert "--require-hashes" in cmd and "--no-deps" in cmd and "--only-binary=:all:" in cmd
+    assert cmd[cmd.index("-r") + 1].endswith("requirements-lock.txt")
+    no_lock = {**CFG, "dependencies": {k: v for k, v in CFG["dependencies"].items() if k != "lock"}}
+    with pytest.raises(bi.BuildError, match="release build"):
+        bi.install_dependencies(no_lock, tmp_path / "site", tmp_path, require_lock=True)
+    bi.install_dependencies(no_lock, tmp_path / "site", tmp_path)       # a test build only warns
+    assert "--require-hashes" not in calls[-1]
+
+
+def test_the_requirements_for_the_lock_can_be_written_on_any_os(tmp_path):
+    out = tmp_path / "req.txt"
+    assert bi.main(["--write-requirements", str(out)]) == 0
+    assert "PySide6_Essentials==6.11.2" in out.read_text(encoding="utf-8")
