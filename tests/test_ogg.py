@@ -94,10 +94,10 @@ def _export_panel(qtbot, fmt, preset="dj"):
 
 
 @pytest.mark.parametrize("fmt,preset,kept,note", [
-    ("deck", "dj", ["a.flac", "d.mp3"], "2 OGG songs are left out: moum deck cannot play OGG files."),
-    ("deck_pc", "dj", ["a.flac", "d.mp3"], "2 OGG songs are left out: moum deck cannot play OGG files."),
-    ("rekordbox", "dj", ["a.flac", "d.mp3"], "2 OGG songs are left out: rekordbox cannot play OGG files."),
-    ("traktor", "dj", ["a.flac", "b.ogg", "d.mp3"], "1 Opus song is left out: Traktor cannot play Opus files."),
+    ("deck", "dj", ["a.flac", "d.mp3"], "2 OGG songs are left out: moum deck cannot play them."),
+    ("deck_pc", "dj", ["a.flac", "d.mp3"], "2 OGG songs are left out: moum deck cannot play them."),
+    ("rekordbox", "dj", ["a.flac", "d.mp3"], "2 OGG songs are left out: rekordbox cannot play them."),
+    ("traktor", "dj", ["a.flac", "b.ogg", "d.mp3"], "1 Opus song is left out: Traktor cannot play them."),
     ("deck", "backup", ["a.flac", "b.ogg", "c.OPUS", "d.mp3"], ""),      # moum player on the other PC plays them
 ])
 def test_exports_leave_out_what_their_player_cannot_play(qtbot, fmt, preset, kept, note):

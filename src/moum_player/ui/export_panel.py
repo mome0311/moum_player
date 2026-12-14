@@ -912,8 +912,8 @@ class ExportPanel(QWidget):
         if gone:
             app = {"rekordbox": "rekordbox", "traktor": "Traktor"}.get(s["format"], "moum deck")
             kind = "Opus" if s["format"] == "traktor" else "OGG"
-            g.addWidget(note(trn("{n} {kind} song is left out: {app} cannot play {kind} files.",
-                                 "{n} {kind} songs are left out: {app} cannot play {kind} files.",
+            g.addWidget(note(trn("{n} {kind} song is left out: {app} cannot play them.",
+                                 "{n} {kind} songs are left out: {app} cannot play them.",
                                  len(gone), kind=kind, app=app)), r, 1)
             r += 1
         return r
