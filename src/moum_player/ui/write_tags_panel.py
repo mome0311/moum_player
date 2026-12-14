@@ -147,9 +147,10 @@ class WriteTagsPanel(_Panel):
         """items: [(track, diff)] - the songs whose file differs from the library. pending: path keys of songs
         edited while another task was running (their tags were not written then): listed first (review E4)."""
         self.state = "preview"
-        pending = pending or set()
-        first = [it for it in items if path_key(it[0].path) in pending]
-        self.items = first + [it for it in items if path_key(it[0].path) not in pending]
+        first, rest = [], []
+        for it in items:
+            (first if pending and path_key(it[0].path) in pending else rest).append(it)
+        self.items = first + rest
         self.selected = set(range(len(self.items)))
         self._clear()
         for i, (t, d) in enumerate(self.items[:MAX_ROWS]):
