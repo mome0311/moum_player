@@ -139,3 +139,27 @@ def test_b15_queue_changes_and_dropping_the_prefetch_happen_under_one_lock(tmp_p
     assert {"append", "play_next", "set_shuffle", "set_repeat", "remove", "jump", "advance", "previous"} <= names
     assert all(locked for _, locked in seen), seen
     e.close()
+
+
+def test_e1_a_seek_that_outlives_close_closes_the_new_decoder(monkeypatch):
+    """close() waits only CLOSE_WAIT for the reader; a seek still running then (an ffmpeg restart) must not
+    leave the new decoder open after the stream is gone."""
+    started, release = threading.Event(), threading.Event()
+    src = _with(monkeypatch, FakeSource())
+    closes = []
+    src.close = lambda: closes.append(src.pos)
+    monkeypatch.setattr(stream_mod, "CLOSE_WAIT", 0.05)
+    s = TrackStream("x", SR, threaded=True)
+    try:
+        assert s.wait_ready(0.1)
+        src.seek_gate = (started, release)
+        s.seek(5.0)
+        assert started.wait(5)
+        s.close()                               # gives up waiting: the seek is still running
+        assert len(closes) == 1
+        release.set()                           # the seek "starts a new ffmpeg" (pos moves to 5 s)
+        s._thread.join(5)
+        assert not s._thread.is_alive()
+        assert closes[-1] == 5 * SR             # that new decoder was closed too
+    finally:
+        release.set()

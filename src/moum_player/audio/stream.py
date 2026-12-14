@@ -17,6 +17,7 @@ from .sources import SourceError, open_source
 
 CHUNK = 8192            # source frames per decode step
 BUFFER_SEC = 3.0
+CLOSE_WAIT = 2.0          # seconds close() waits for the reader thread (an ffmpeg seek can take longer)
 
 
 def to_stereo(x: np.ndarray) -> np.ndarray:
@@ -135,6 +136,11 @@ class TrackStream:
                     err = None
                 except Exception as exc:  # noqa: BLE001 - SourceError, LibsndfileError, OSError…
                     err = str(exc) or type(exc).__name__
+                with self._lock:
+                    closed = self._closed
+                if closed:                      # close() gave up waiting while the seek started a new ffmpeg:
+                    self._close_source()        # close that one too, or it would outlive the stream
+                    return
                 with self._lock:
                     if self._seek_to != seek:
                         continue                # a newer seek came while this one ran: do that one (B11)
@@ -261,7 +267,11 @@ class TrackStream:
             self._closed = True
             self._lock.notify_all()
         if self._thread is not None and self._thread is not threading.current_thread():
-            self._thread.join(timeout=2)
+            self._thread.join(timeout=CLOSE_WAIT)
+        self._close_source()
+
+    def _close_source(self) -> None:
+        """Close the decoder; safe to call twice (close() and a reader thread that outlived its join)."""
         try:
             self._src.close()
         except Exception:  # noqa: BLE001
