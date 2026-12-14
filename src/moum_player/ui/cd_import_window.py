@@ -1160,7 +1160,11 @@ class CdImportWindow(QWidget):
         """MainWindow is closing: stop the job, wait for it, close."""
         if self.job is not None:
             self.job.cancel.set()
-            self.job.thread.join(10)
+            wait = getattr(self.win, "wait_threads", None)
+            if wait is not None:                      # a track being ripped finishes first (review A10)
+                wait([self.job.thread])
+            else:
+                self.job.thread.join(10)
             from PySide6.QtWidgets import QApplication
 
             QApplication.processEvents()                  # delivers the result: finished tracks are registered

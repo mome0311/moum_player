@@ -372,3 +372,30 @@ def test_ffmpeg_mirror_rate_limit_has_a_clear_message(tmp_path, monkeypatch):
     monkeypatch.setattr(fs, "can_install", lambda: True)
     with pytest.raises(fs.InstallError, match="too many requests"):
         fs.install()
+
+
+# ---- A10: closing waits for a task that changes files, so its result is stored ----------------------------------
+
+def test_closing_waits_for_a_slow_overlay_task_and_stores_its_result(qtbot, tmp_path, deck_db_path):
+    import threading
+    import time
+
+    from moum_player.ui.bg_job import run_in_overlay
+    from synth import make_deck_db
+    from test_p2_ui import build
+    make_deck_db(deck_db_path, [])
+    win = build(qtbot)
+    win.SHUTDOWN_WAIT = 20.0
+    stored = []
+    started = threading.Event()
+
+    def work(step, cancelled):                    # a slow move: stops only after the current file (7 s > old 5 s)
+        started.set()
+        time.sleep(6)
+        return "moved one file"
+
+    run_in_overlay(win, "Move", "Moving…", work, lambda r, c: stored.append(r))
+    assert started.wait(5)
+    win._quitting = True
+    win.close()
+    assert stored == ["moved one file"]

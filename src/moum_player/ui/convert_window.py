@@ -507,7 +507,11 @@ class ConvertWindow(QWidget):
         job = self.job
         if job is None:
             return
-        job.thread.join(120)
+        wait = getattr(self.win, "wait_threads", None)
+        if wait is not None:                          # one long file can take minutes: wait, with a note (review A10)
+            wait([job.thread])
+        else:
+            job.thread.join(120)
         QApplication.processEvents()
         if self.state == "running" and not job.thread.is_alive() and job.result is not None:
             self._done(job.result)

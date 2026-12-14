@@ -3986,6 +3986,28 @@ class MainWindow(QMainWindow):
             _ac.reset()                               # stop + wait for the cover loader threads, whatever failed above
         super().closeEvent(e)
 
+    SHUTDOWN_WAIT = 600.0                             # seconds; past it the app closes anyway (and says so in the log)
+
+    def wait_threads(self, threads, limit: float | None = None) -> bool:
+        """Closing: wait for worker threads that change files (they stop between files after a cancel), with a
+        note on screen, so their results are stored (review A10). Only past `limit` does the app close without
+        them, with a warning in the log. True when they all finished."""
+        limit = self.SHUTDOWN_WAIT if limit is None else limit
+        start = time.monotonic()
+        noted = False
+        while any(t.is_alive() for t in threads):
+            waited = time.monotonic() - start
+            if not noted and waited > 0.3:
+                noted = True
+                self.show_toast(tr("Finishing the running task before moum player closes…"), 0, dot="ACC")
+            if waited > limit:
+                logger.warning("closing: a task did not finish within %.0f s; its result is not stored", limit)
+                return False
+            for t in threads:
+                t.join(0.05)
+            QApplication.processEvents()
+        return True
+
     @staticmethod
     def _saving_session() -> bool:
         """The OS is logging off / shutting down: the window must close then, whatever the close setting says."""
@@ -4078,7 +4100,9 @@ class MainWindow(QMainWindow):
         ov = self.overlay
         if ov is not None and getattr(ov.panel, "busy", lambda: False)():
             ov.panel.cancel()
-            ov.panel.wait(5)
+            job = getattr(ov.panel, "job", None)
+            if job is not None:                           # until it stops: files moved so far must reach player.db
+                self.wait_threads([job.thread])
             QApplication.processEvents()                  # a stopped job's result (files moved so far) is stored
         self.close_settings_window()
         self.close_convert_window(wait=True)          # a running conversion is stopped and its result stored first

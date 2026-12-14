@@ -463,6 +463,7 @@ JA = {
     "Every song moum player imported is already where its tags put it.":
         "moum player で取り込んだ曲は、すべてタグどおりの場所にあります。",
     "The files were not moved: {detail}": "ファイルは移動していません: {detail}",
+    "Finishing the running task before moum player closes…": "moum player を閉じる前に、実行中の作業を終えています…",
     "Moved {n} file to match its tags.": "{n}個のファイルをタグに合わせて移動しました。",
     "Moved {n} files to match their tags.": "{n}個のファイルをタグに合わせて移動しました。",
     "{n} file(s) could not be moved.": "{n}個のファイルは移動できませんでした。",
