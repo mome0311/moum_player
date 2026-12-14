@@ -74,12 +74,12 @@ _TEXT_KEYS = {Qt.Key.Key_Space, Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_Up
               Qt.Key.Key_Backspace}
 
 
-def open_url(url: str) -> bool:
-    """The browser (How to install ffmpeg). A module function so tests can replace it."""
-    from PySide6.QtCore import QUrl
-    from PySide6.QtGui import QDesktopServices
+def open_url(url: str) -> None:
+    """The browser (How to install ffmpeg). A module function so tests can replace it; the one way pages are
+    opened is update_ui.open_url (review A25)."""
+    from . import update_ui
 
-    return QDesktopServices.openUrl(QUrl(url))
+    update_ui.open_url(url)
 
 
 def queue_item(t: lm.Track) -> QueueItem:
@@ -132,6 +132,20 @@ class MainWindow(QMainWindow):
         self._deck_watch: DeckChangeWatcher | None = None
         self._lib_stale = False
         self._lib_reading = None                 # the periodic refresh reading moum deck in the background
+        # state that other methods look at before it is first set (review A25: set here, not getattr defaults)
+        self._closing = False                    # shutting down: results arriving now are not stored
+        self._shutdown_done = False              # the shutdown steps run once
+        self._frame_failed = False
+        self._drag_start = None                  # a panel border drag in progress: the width it started from
+        self._drag_saved = (None, None, False)
+        self._drop_hint = None
+        self._focus_before = None                # the widget that had the focus before an edit panel opened
+        self._bpm_show_timer = None
+        self._bpm_shown_once = False
+        self._bpm_pending = False
+        self._marks = None                       # cue points / loops of the playing song (read from moum deck)
+        self._marks_tid = None
+        self._toast_args = None
         self._db_state = lm.MISSING
         self._db_detail = ""
         self.view = settings.get("last_view") if settings.get("last_view") in VIEWS else "songs"
@@ -234,7 +248,6 @@ class MainWindow(QMainWindow):
 
         self.autostart = Autostart()                         # Settings > General > Open at sign-in (tests: a fake backend)
         self._quitting = False                               # a real quit (tray Exit, File > Exit): not hidden to the tray
-        self._shutdown_done = False                          # the shutdown steps run once
         self._skip_wait = False                              # closing: "Close now" on the waiting note
         self._rescan_target = None                           # (target,) noted on the UI thread for workers (A20)
         self._tray_max: bool | None = None                   # was the window maximized when it went to the tray?
@@ -448,7 +461,7 @@ class MainWindow(QMainWindow):
         super().showEvent(e)
         startup_log.watch_first_paint(self.centralWidget())
         f = self.frame
-        if f is not None and not f.installed and not getattr(self, "_frame_failed", False):
+        if f is not None and not f.installed and not self._frame_failed:
             if not f.install():                      # fall back to the standard frame
                 self._frame_failed = True
                 self.frame = None
@@ -578,7 +591,7 @@ class MainWindow(QMainWindow):
     def _drag_panel(self, key: str, sign: int, dx: int) -> None:
         """While a handle is dragged by `dx`: the panel next to it follows the mouse (sign -1: it is on the
         right of the handle). Stays within its limits and leaves the list its minimum width."""
-        start = getattr(self, "_drag_start", None)
+        start = self._drag_start
         if start is None:
             return
         lo, hi = self._panel_limits(key)
@@ -610,7 +623,7 @@ class MainWindow(QMainWindow):
 
     def _end_panel_drag(self) -> None:
         self._drag_start = None
-        key, was, was_collapsed = getattr(self, "_drag_saved", (None, None, False))
+        key, was, was_collapsed = self._drag_saved
         if key is None or self.settings.get(key) != was or (
                 key == "sidebar_width" and self.sidebar_collapsed() != was_collapsed):   # a plain click writes nothing
             self.settings.save()
@@ -767,7 +780,7 @@ class MainWindow(QMainWindow):
                                                             self.songs_pane.selectionModel().SelectionFlag.Select)
 
     def _rebuild_shell(self) -> None:
-        if getattr(self, "_drag_start", None) is not None:
+        if self._drag_start is not None:
             self._end_panel_drag()                 # a border drag in progress belongs to the old widgets: keep its width
         sw = self._settings_win                    # Settings stays open across a theme / size / language change
         reopen = sw.panel.section if sw is not None and sw.isVisible() else None
@@ -855,7 +868,7 @@ class MainWindow(QMainWindow):
         """Read moum deck's library and show it. `background` (the periodic refresh after deck changed): the
         read runs on a worker thread and the result is applied here when it is done (review A9: a large
         library froze the window every time moum deck wrote)."""
-        if getattr(self, "_shutdown_done", False) or getattr(self, "_closing", False):
+        if self._shutdown_done or self._closing:
             return                                   # a late timer / job signal must not reopen moum deck's DB
         rl = getattr(self, "deck_relink", None)
         if rl is not None and rl.running:
@@ -868,7 +881,7 @@ class MainWindow(QMainWindow):
             w = self._deck_watch = DeckChangeWatcher(path)
         if not force and not self._lib_stale and self.cache.status == lm.OK and not w.poll():
             return
-        if getattr(self, "_lib_reading", None) is not None:
+        if self._lib_reading is not None:
             if background:
                 return                           # a read is under way: its result is about to be shown
             self._lib_reading = None             # a forced read now: the running one's result is dropped
@@ -2286,7 +2299,7 @@ class MainWindow(QMainWindow):
         if ov is not None:
             ov.hide()
             ov.deleteLater()
-            fb = getattr(self, "_focus_before", None)
+            fb = self._focus_before
             try:
                 if fb is not None and fb.isVisible():
                     fb.setFocus()
@@ -2749,7 +2762,7 @@ class MainWindow(QMainWindow):
         garbled tags as player overrides (the files keep their tags). `discs`: {path: (disc number, number of
         discs)} of a CD import - kept as overrides too (only for a disc that is not a single first one), so a song
         that moum deck owns shows the right disc before deck has read the file again."""
-        if getattr(self, "_closing", False):
+        if self._closing:
             raise PlayerDBError("moum player is closing")
         self.pdb.add_library(rows)
         fixes = dict(fixes or {})
@@ -2774,7 +2787,7 @@ class MainWindow(QMainWindow):
         show the new songs."""
         from ..library import deck_link
 
-        if getattr(self, "_closing", False):
+        if self._closing:
             return
         if res.added and res.folders:
             kind = "copy" if panel.opts["mode"] == "copy" else "link"
@@ -2841,7 +2854,7 @@ class MainWindow(QMainWindow):
     def _show_drop_hint(self, on: bool) -> None:
         from .widgets import DropHint
 
-        hint = getattr(self, "_drop_hint", None)
+        hint = self._drop_hint
         if on:
             if hint is None or hint.parent() is not self.centralWidget():
                 hint = self._drop_hint = DropHint(self.centralWidget())
@@ -2876,7 +2889,7 @@ class MainWindow(QMainWindow):
             job.result = r
             if job in self._jobs:
                 self._jobs.remove(job)
-            if done is not None and not getattr(self, "_closing", False):
+            if done is not None and not self._closing:
                 done(r)
 
         b.fin.connect(finished)
@@ -2942,7 +2955,7 @@ class MainWindow(QMainWindow):
 
     # ---- provisional BPM ------------------------------------------------------------------------------------------
     def _auto_analyze(self) -> None:
-        if self.settings.get("analyze_bpm") and not getattr(self, "_closing", False):
+        if self.settings.get("analyze_bpm") and not self._closing:
             self.analyze_bpm()
 
     def analyze_bpm(self):
@@ -2951,8 +2964,8 @@ class MainWindow(QMainWindow):
         analysed once - a failed one is not tried again (bpm_origin = analysis)."""
         from ..library import bpm_estimate
 
-        if getattr(self, "_bpm_job", None) is not None or not self.pdb.writable:
-            return getattr(self, "_bpm_job", None)
+        if self._bpm_job is not None or not self.pdb.writable:
+            return self._bpm_job
         todo = [(r.key, r.path, r.duration) for r in self._own_rows
                 if r.bpm is None and not r.bpm_origin and not r.missing]
         if not todo:
@@ -2998,21 +3011,21 @@ class MainWindow(QMainWindow):
             logger.debug("saving analysed BPM failed", exc_info=True)
             return
         self._own_rows = self._load_own_rows()
-        t = getattr(self, "_bpm_show_timer", None)
+        t = self._bpm_show_timer
         if t is None:
             t = self._bpm_show_timer = QTimer(self)
             t.setSingleShot(True)
             t.timeout.connect(self._bpm_show_now)
         if not t.isActive():
-            t.start(0 if getattr(self, "_bpm_shown_once", False) is False else self.BPM_SHOW_EVERY_MS)
+            t.start(0 if self._bpm_shown_once is False else self.BPM_SHOW_EVERY_MS)
             self._bpm_shown_once = True
         self._bpm_pending = True
 
     def _bpm_show_now(self) -> None:
-        t = getattr(self, "_bpm_show_timer", None)
+        t = self._bpm_show_timer
         if t is not None:
             t.stop()
-        if getattr(self, "_bpm_pending", False) and not getattr(self, "_closing", False):
+        if self._bpm_pending and not self._closing:
             self._bpm_pending = False
             self._own_changed()
 
@@ -3299,7 +3312,7 @@ class MainWindow(QMainWindow):
 
     def _mirror_toast(self, timeout_ms: int) -> None:
         """Show the player's toast on the Settings window too (it would sit behind that window)."""
-        sw, args = self._settings_win, getattr(self, "_toast_args", None)
+        sw, args = self._settings_win, self._toast_args
         if sw is None or args is None or not self.toast.isVisible():
             return
         text, actions, dot, kind = args                # actions are already wrapped
@@ -3405,7 +3418,7 @@ class MainWindow(QMainWindow):
         t = self.cache.by_id.get(it.track_id) if it is not None else None
         tid = t.id if (t is not None and t.id < OWN_ID_BASE and self._db_state == lm.OK
                        and self.settings.get("show_cues")) else None
-        if tid != getattr(self, "_marks_tid", None) or getattr(self, "_marks", None) is None:
+        if tid != self._marks_tid or self._marks is None:
             self._marks_tid = tid
             self._marks = read_marks(self.deck_db_path(), tid) if tid is not None else TrackMarks()
         m = self._marks
@@ -3563,7 +3576,7 @@ class MainWindow(QMainWindow):
     @property
     def _settings_sec(self) -> str | None:
         """The tab of the Settings window while it is open (panels opened from Settings return to it)."""
-        w = getattr(self, "_settings_win", None)
+        w = self._settings_win
         if w is None or not w.isVisible():
             return None
         if self.isActiveWindow() and not w.isActiveWindow():     # started from the player's own window
