@@ -275,6 +275,10 @@ JA = {
     "opening it sends your Windows sign-in to that computer. Include them only if you know the computer.":
         "このライブラリーの {n:,} 曲は、ネットワーク上の別の PC にあります。開くとその PC に Windows のサインイン情報が送られるため、"
         "moum player はまだ開いていません。知っている PC の場合だけ含めてください。",
+    "{n:,} song was edited in moum deck after the preview, so moum deck's values were kept for it. See the log.":
+        "{n:,} 曲はプレビューのあとに moum deck で編集されていたため、moum deck の値を残しました。詳しくはログを見てください。",
+    "{n:,} songs were edited in moum deck after the preview, so moum deck's values were kept for them. See the log.":
+        "{n:,} 曲はプレビューのあとに moum deck で編集されていたため、moum deck の値を残しました。詳しくはログを見てください。",
     "The drive's library was not changed": "ドライブのライブラリーは変更していません",
     "The moum deck library on this drive contains extra database rules (triggers) that moum deck does not create, so "
     "moum player did not touch the drive. Use a drive you exported to yourself, or delete the .moum_deck folder on it "
