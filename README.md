@@ -1,95 +1,65 @@
 # moum player
 
-moum deck のライブラリ（`local_library.db`）を**読み取り専用**で開いて、曲・アルバム・アーティスト・プレイリストを
-一覧し、再生する音楽プレイヤーです（Python 3.11+、PySide6）。
+**🏠 ホーム** ｜ [▶️ 基本の使い方](docs/basics.md) ｜ [🎵 曲の管理](docs/library.md) ｜ [💿 CD・変換・オンライン](docs/cd-convert-online.md) ｜ [💾 書き出しと設定](docs/export-settings.md) ｜ [❓ 困ったとき](docs/faq.md)
 
-> **English:** moum player is a music player (PySide6, sounddevice + soundfile) that opens the moum deck library
-> read-only and plays it with gapless playback, a play queue, shuffle / repeat, seek, volume and output-device
-> selection. This is phase P1 (library view and playback). Design: `docs/P0_PROPOSAL.md`.
+**手持ちの曲をきれいに並べて、すぐ再生できる音楽プレイヤー（Windows 用）。**
 
-## 状態（P1）
+![moum player のメイン画面。左にサイドバー、中央に曲の一覧、右に「次はこちら」](docs/images/main.png)
 
-- ライブラリ表示（曲 / アルバム / アーティスト / プレイリスト / キュー）、検索、並べ替え。
-- 再生: ギャップレス（次曲を先読みして同じ出力ストリームに連結）、シャッフル、リピート（なし / 全曲 / 1曲）、
-  シーク、音量、出力デバイス選択（名前＋ホスト API の組で保存）。出力デバイスのサンプルレートに合わせて再サンプリング。
-  排他モード（WASAPI exclusive。開けないときは共有モードへ）、クロスフェード（同じアルバムの続きの曲は除く。等電力カーブ）、
-  音量の均一化（ReplayGain → iTunNORM → deck の auto gain。audio/levelling.py）。
-- 形式: aiff / wav / flac / mp3（libsndfile）。m4a / alac は ffmpeg で再生。ffmpeg は「player の専用コピー →
-  moum deck の専用コピー（読むだけ）→ PATH」の順に探し、無ければ「再生不可」のお知らせから **Install ffmpeg**
-  （または Settings › Library › ffmpeg › Install…）でアプリ内に入れられます（Windows）。
-  ffmpeg は moum player に**同梱・再配布していません**。ユーザーの操作でのみ、gyan.dev が公開している GPL ビルドを
-  HTTPS で取得し、別 URL の SHA-256 と照合し、`ffmpeg.exe` だけを `%APPDATA%\moum_player\ffmpeg\` に置きます
-  （詳細は `THIRD_PARTY_NOTICE.md`）。
-- ダーク / ライト、English / 日本語（説明文のみ日本語。moum deck と同じ方針）。
-- メディアキー: SMTC（任意の winrt があれば）、だめなら RegisterHotKey。**実機では未確認**（下記）。
-- 取り込み・CD・メタデータ編集は P2 以降。
+- 曲・アルバム・アーティスト・プレイリストで一覧して、ギャップレスで再生
+- CD の取り込み、ファイルの変換、曲の情報（タグ）の編集、iTunes ライブラリの取り込み
+- DJ ソフト [moum deck](https://github.com/mome0311/moum_deck) と一緒に使うと、さらに便利（単体でも使えます）
 
-## 起動
+**[⬇ 最新のインストーラー（Releases）](../../releases/latest)**
 
-```
-run_moum_player.bat
-```
+## v1.1.0 の新機能
 
-初回は `venv` を作って `requirements.txt` を入れます。手動なら:
+**💿 CD の取り込み**（ファイル › CD を取り込む…）
+MusicBrainz で CD を特定して、曲名・アルバム名・ジャケットを自動で入れます。AccurateRip で、正確に取り込めたかも確かめられます。形式は AIFF（初期設定）・WAV・FLAC・ALAC・MP3・AAC。
 
-```
-python -m venv venv
-venv\Scripts\pip install -r requirements.txt
-set PYTHONPATH=src
-venv\Scripts\python -m moum_player.main
-```
+**🔁 ファイルの変換**（編集 › 変換…）
+選んだ曲を AIFF・WAV・FLAC・ALAC・MP3・AAC に変換します。元のファイルは、ライブラリの外にバックアップできます。
 
-## データの場所と安全性
+**🔎 アルバム情報・ジャケットをオンラインで調べ直す**
+持っているアルバムを右クリックして、MusicBrainz・iTunes・Deezer の情報と見比べ、チェックした項目だけを反映します。より高画質なジャケットへの差し替えもできます。
 
-| 何 | どこ |
+**💽 2枚組のアルバム** と **🗂 サイドバーの新しい見た目**
+アルバムはディスクごとに見出しが付いて並びます。サイドバーはアイコン付きになり、Ctrl B で細くたためます。購入元は自分で追加できます。画面はすべて日本語で表示されます。
+
+| CD を取り込む | 変換 |
 |---|---|
-| player の設定 | `%APPDATA%\moum_player\settings.json`（`MOUM_PLAYER_APP_DATA_DIR` で変更） |
-| player のライブラリ（購入元・編集・再生位置） | `%APPDATA%\moum_player\player.db` |
-| player が入れた ffmpeg | `%APPDATA%\moum_player\ffmpeg\ffmpeg.exe` |
-| deck のライブラリ | `%APPDATA%\moum_deck\local_library.db`（`MOUM_DECK_APP_DATA_DIR` で変更。File > Choose library file... でも指定可） |
+| ![CD を取り込むウィンドウ](docs/images/cd_import.png) | ![変換のウィンドウ。FLAC から AIFF へ](docs/images/convert.png) |
 
-- deck の DB は `file:...?mode=ro` + `PRAGMA query_only=ON` で開き、短時間で読み切って閉じます。deck の `LibraryStore` は使いません
-  （開くだけで `executescript` / `ALTER` が走るため）。書き込み、列追加、スキーマ変更はしません。deck の `settings.json` にも触れません。
-- DB が無い、ロック中、壊れている場合でも落ちず、空の一覧とメッセージを出します。表示中にロックされた場合は前の一覧を保ちます。
-- deck が DB を更新すると、数秒以内に player の一覧も更新されます（ファイルの更新時刻を見ます。deck 側の変更は不要）。
+| 2枚組のアルバム | アルバムの右クリックメニュー |
+|---|---|
+| ![ディスク1・ディスク2の見出しで分かれたアルバム](docs/images/album_detail.png) | ![「アルバム情報をオンラインで調べる…」がある右クリックメニュー](docs/images/album_menu.png) |
 
-## テスト
+## moum player ならではの機能
 
-```
-venv\Scripts\python -m pytest
-```
+**① moum deck の解析結果をそのまま表示**
+moum deck で解析した BPM・キーが曲の一覧に並び、キューポイントはシークバーに色付きの印で出ます。moum deck のプレイリストもサイドバーに出ます（読み取り専用）。
 
-テストは `tmp_path` の合成 DB だけを使い、autouse フィクスチャで `MOUM_PLAYER_APP_DATA_DIR` と `MOUM_DECK_APP_DATA_DIR` を tmp に向け、
-実際の `%APPDATA%\moum_deck` / `moum_player` を開こうとすると失敗させ、実オーディオデバイスを開こうとしても失敗させます。
-2 万曲の速度は `pytest tests/test_perf_20k.py -s` で表示されます。
+**② 買った記録を曲に残せる**
+レーベル・カタログ番号に加えて、購入日・価格・購入元を記録できます。購入元は自分で追加でき、サイドバーで購入元ごとに絞り込めます。
 
-## 構成
+**③ DJ ソフト用に書き出し**
+moum deck 用の USB、この PC の moum deck、rekordbox XML、Traktor NML へ書き出せます。
 
-```
-src/moum_player/
-  library/   deck_reader.py（読み取り専用リーダー） cache.py（メモリキャッシュ・検索・並べ替え） models.py
-  audio/     engine.py（キュー＋ギャップレス） stream.py（デコード＋リサンプル） sources.py（soundfile / ffmpeg）
-             resample.py queue.py output.py（出力の抽象化。SoundDeviceOutput / NullOutput） devices.py
-  platform/  mediakeys.py（SMTC / RegisterHotKey） appid.py（Windows の AppUserModelID）  ← OS 依存はここだけ
-  ui/        main_window.py models.py widgets.py theme.py i18n.py i18n_ja.py icons.py fonts/
-tests/
-```
+**④ タグの書き込みやオンラインでの反映は元に戻せる**
+曲の情報を直すと、音楽ファイルのタグにも書き込めます。あとから元に戻せます。
 
-## ライセンス
+| ① moum deck のプレイリスト | ② 曲の情報を編集 |
+|---|---|
+| ![moum deck のプレイリストを開いた画面。BPM とキーが並ぶ](docs/images/playlist.png) | ![プロパティを編集。ディスク番号・購入日・価格・購入元の欄がある](docs/images/edit_properties.png) |
 
-GPL-3.0-or-later（`LICENSE`）。第三者ソフトウェアは `THIRD_PARTY_NOTICE.md`（Inter Tight は SIL OFL 1.1）。
+## はじめかた
 
-## 検証用サンドボックス(実際のライブラリを使わずに動作確認)
+1. [Releases](../../releases/latest) からインストーラー（`moum_player-x.x.x-Setup.exe`）をダウンロードして実行
+2. **ファイル › フォルダーを追加…**（Ctrl O）で音楽フォルダーを選ぶ（moum deck を使っている場合は、そのライブラリが自動で出ます）
+3. 曲をダブルクリックして再生
 
-```
-run_sandbox.bat          サンドボックスで起動(初回は自動で作成)
-run_sandbox.bat reset    サンドボックスを作り直してから起動
-```
+対応形式は FLAC / MP3 / WAV / AIFF です。M4A（AAC / ALAC）の再生と、ALAC・AAC での取り込み・変換には ffmpeg が必要です。CD の取り込みには CD ドライブが必要です。
 
-`_dev/make_sandbox.py` が `_dev/sandbox/` に検証用の音源とデータ一式を作ります(Git 管理外)。設定・player.db・moum deck の DB・ライブラリフォルダーはすべてこの中を使い、`%APPDATA%` や実際の音楽フォルダーには触れません。
+使い方の詳細は、ページ上部のリンクから開けます。
 
-- `library/Music/` ライブラリフォルダー(複数ディスク `Disc 1/Disc 2`、コンピレーション、日本語タグ)
-- `deck_data/` moum deck の DB(このフォルダーを読み込み元に登録。解析済み/未解析の曲、プレイリスト)
-- `incoming/` 取り込み用(文字化けタグ、BPM/キーのタグ、重複、アーティスト名の表記揺れ、タグなし、MP3)
-- `old_music/` 以前「その場のまま」追加された曲(ライブラリフォルダーの外)と、場所が変わったファイル
-- `itunes/` iTunes の Library.xml
+<sub>スクリーンショットは v1.1.0。写っている曲は撮影用のサンプルです。</sub>
