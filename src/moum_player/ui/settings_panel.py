@@ -22,7 +22,7 @@ from .i18n import tr, tr_heading, trn
 from .import_panel import LAYOUT_LABELS
 from .theme import px, pxf, qc
 from .widgets import (Dot, PillButton, Segmented, Slider, Text, Toggle, _Button, _Glyph, breakable, elide, painter,
-                      text_width)
+                      plain_tip, text_width)
 
 # The tabs of the Settings window (iTunes-style: an icon above a short label, translated in Japanese).
 SECTIONS = (("general", "General"), ("playback", "Playback"), ("library", "Library"), ("deck", "moum deck"),
@@ -78,6 +78,7 @@ UPDATES_OFF = "Not configured: this build of moum player has no update source (r
 def _wrap(text: str, size: float = 13, weight: int = 500, color: str = "MUTE", line: float = 1.45) -> QLabel:
     """Wrapped text; `line` = the CSS line-height (the extra leading is split above / below)."""
     lab = QLabel(text)
+    lab.setTextFormat(Qt.TextFormat.PlainText)     # never HTML (review S8)
     extra = max(0, int(round((pxf(size) * line - QFontMetricsF(theme.font(size, weight)).height()) / 2)))
     lab.setContentsMargins(0, extra, 0, extra)
     lab.setWordWrap(True)
@@ -181,7 +182,7 @@ class _FolderRow(QWidget):
         lay.setSpacing(px(10))
         lay.addWidget(_Glyph("folder", 16, "MUTE"))
         t = Text(path, 14, 600, "INK")
-        t.setToolTip(path)                       # long paths are elided
+        t.setToolTip(plain_tip(path))                       # long paths are elided
         lay.addWidget(t, 1)
         self.x = _XButton(tip)
         self.x.setEnabled(removable)

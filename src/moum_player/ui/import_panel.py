@@ -32,7 +32,7 @@ from . import theme
 from .edit_dialog import _Panel
 from .i18n import tr, trn
 from .theme import px
-from .widgets import Heading, PillButton, ProgressBar, Segmented, Text, Toggle, breakable
+from .widgets import Heading, PillButton, ProgressBar, Segmented, Text, Toggle, breakable, plain_tip
 
 LAYOUT_LABELS = {"artist_album_track": "Artist / Album / 01 Title", "artist_album": "Artist / Album / Title",
                  "artist_dash_album": "Artist - Album / 01 Title"}
@@ -50,6 +50,7 @@ def size_text(n: int) -> str:
 
 def _wrap(text: str, size: float = 13, weight: int = 500, color: str = "MUTE") -> QLabel:
     lab = QLabel(text)
+    lab.setTextFormat(Qt.TextFormat.PlainText)     # never HTML (review S8)
     lab.setWordWrap(True)
     lab.setFont(theme.font(size, weight))
     lab.setStyleSheet(f"color: {theme.PALETTES[theme.current_name()][color]}; background: transparent;")
@@ -92,6 +93,7 @@ class ImportPanel(_Panel):
         self.win = win
         self.inputs = [str(p) for p in inputs]
         self.itunes_xml = str(itunes_xml or "")
+        self.include_network = False      # iTunes songs on other computers: only after "Include them"
         s = win.settings
         self.opts = {
             "mode": "copy",                 # imported songs are always saved into the library folder
@@ -289,7 +291,7 @@ class ImportPanel(_Panel):
             dest_row = Row(tr("Save to (library folder)"), tr("Songs are copied here, organised by artist and album. "
                                                           "The original files are not changed. {path}",
                                                           path=breakable(self.opts["dest"])), [change])
-            dest_row.hint.setToolTip(self.opts["dest"])
+            dest_row.hint.setToolTip(plain_tip(self.opts["dest"]))
             rows.addWidget(dest_row)
             rows.addWidget(Row(tr("Folder layout"), tr("Songs are named like this: {path}", path=example), [lay]))
         n_dup = len(r.duplicates)
@@ -312,6 +314,18 @@ class ImportPanel(_Panel):
                 "{n} songs have tags that look garbled (Japanese text read with the wrong encoding), e.g. “{shown}” → "
                 "“{fixed}”. The repair is saved in moum player; the files are not changed.",
                 len(garbled), shown=printable(shown), fixed=fixed), [t]))
+        if r.itunes_network:
+            inc = PillButton(tr("Include them"), 38, (18, 18), "RAISED", "INK", hover="WELL", size=13, weight=700)
+            inc.setAccessibleName(tr("Include songs on other computers"))
+            inc.clicked.connect(self.include_network_songs)
+            self.controls["Include them"] = inc
+            rows.addWidget(Row(tr("Songs on other computers"), trn(
+                "{n:,} song of this library is on another computer in the network. moum player has not opened that "
+                "location: opening it sends your Windows sign-in to that computer. Include it only if you know the "
+                "computer.",
+                "{n:,} songs of this library are on another computer in the network. moum player has not opened that "
+                "location: opening it sends your Windows sign-in to that computer. Include them only if you know the "
+                "computer.", r.itunes_network), [inc]))
         deck_ok = self.deck_db.is_file()
         if not deck_ok:
             self.opts["deck"] = False             # no deck database: nothing is written, nothing kept for later
@@ -387,6 +401,8 @@ class ImportPanel(_Panel):
             parts.append(tr("Files that could not be read: {n}", n=f"{len(r.unreadable):,}"))
         if r.itunes_missing:
             parts.append(tr("Songs of the iTunes library whose file is missing: {n}", n=f"{r.itunes_missing:,}"))
+        if r.itunes_network:
+            parts.append(tr("Songs of the iTunes library on another computer: {n}", n=f"{r.itunes_network:,}"))
         return "\n".join(parts)
 
     def _empty(self) -> None:
@@ -474,13 +490,13 @@ class ImportPanel(_Panel):
         entries = self.win.import_index_entries()
         types = list(self.win.settings.get("import_types"))
         ffmpeg = self.win.ffmpeg_available()
-        inputs, xml = list(self.inputs), self.itunes_xml
+        inputs, xml, network = list(self.inputs), self.itunes_xml, self.include_network
         prog = _Throttle(b.progress.emit)
 
         def work():
             try:
                 index = importer.LibraryIndex(entries)
-                itunes = parse_itunes_library(xml) if xml else None
+                itunes = parse_itunes_library(xml, include_network=network) if xml else None
                 res = importer.scan(inputs, types, ffmpeg, index, progress=prog, cancel=self._cancel.is_set,
                                     itunes=itunes, itunes_xml=xml)
             except ITunesLibraryError as exc:
@@ -492,6 +508,13 @@ class ImportPanel(_Panel):
 
         self._thread = threading.Thread(target=work, name="import-scan", daemon=True)
         self._thread.start()
+
+    def include_network_songs(self) -> None:
+        """The person chose to include the iTunes songs on other computers: read the library again."""
+        if self.include_network or self._thread is not None and self._thread.is_alive():
+            return
+        self.include_network = True
+        self.start_scan()
 
     def start_run(self) -> None:
         if self._thread is not None and self._thread.is_alive() or self.scan_res is None:

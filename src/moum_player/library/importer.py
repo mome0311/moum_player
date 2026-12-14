@@ -212,6 +212,7 @@ class ScanResult:
     unreadable: list[tuple[str, str]] = field(default_factory=list)
     itunes_missing: int = 0
     itunes_other: int = 0
+    itunes_network: int = 0        # songs of the iTunes library on another computer, not looked at
     cancelled: bool = False
     folder_inputs: list[str] = field(default_factory=list)
     file_inputs: list[str] = field(default_factory=list)
@@ -290,6 +291,7 @@ def scan(inputs: list[str], types=DEFAULT_TYPES, ffmpeg: bool = False, index: Li
 
     if itunes is not None:
         res.itunes_missing, res.itunes_other = itunes.missing, itunes.other
+        res.itunes_network = getattr(itunes, "network", 0)
         res.music_folder = str(itunes.music_folder) if itunes.music_folder else ""
         for n, t in enumerate(itunes.tracks):
             if cancel():

@@ -27,7 +27,7 @@ from . import icons, theme
 from .i18n import tr, trn
 from .settings_panel import choice_pill, pill
 from .theme import px, qc
-from .widgets import CheckBox, PillButton, ProgressBar, Segmented, Text, Toggle, field, painter
+from .widgets import CheckBox, PillButton, ProgressBar, Segmented, Text, Toggle, field, painter, plain_tip
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +39,7 @@ FORMAT_LABELS = {"aiff": "AIFF", "wav": "WAV", "flac": "FLAC", "alac": "ALAC (Ap
 
 def _wrap(text: str, size: float = 13, weight: int = 500, color: str = "MUTE") -> QLabel:
     lab = QLabel(text)
+    lab.setTextFormat(Qt.TextFormat.PlainText)     # never HTML (review S8)
     lab.setWordWrap(True)
     lab.setFont(theme.font(size, weight))
     lab.setStyleSheet(f"color: {theme.PALETTES[theme.current_name()][color]}; background: transparent;")
@@ -1085,7 +1086,7 @@ class CdImportWindow(QWidget):
                 if tr_.report.clean and tr_.verdict is not None:
                     text, tone = ar_text(tr_.verdict)
                     row.set_status(text, tone)
-                    row.status.setToolTip(text)
+                    row.status.setToolTip(plain_tip(text))
                 elif tr_.report.clean:
                     row.set_status(tr("Done") + (f" ({tr_.report.rereads}×)" if tr_.report.rereads else ""), "ACC")
                 else:

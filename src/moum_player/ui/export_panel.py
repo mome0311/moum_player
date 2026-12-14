@@ -67,6 +67,7 @@ def label(text: str) -> Text:
 
 def note(text: str, size: float = 12, weight: int = 500, color: str = "MUTE", wrap: bool = True) -> QLabel:
     lab = QLabel(text)
+    lab.setTextFormat(Qt.TextFormat.PlainText)     # never HTML (review S8)
     lab.setWordWrap(wrap)
     lab.setFont(theme.font(size, weight))
     lab.setStyleSheet(f"color: {theme.PALETTES[theme.current_name()][color]}; background: transparent;")

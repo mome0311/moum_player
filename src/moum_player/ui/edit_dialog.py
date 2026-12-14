@@ -21,7 +21,7 @@ from . import theme
 from .i18n import tr, trn
 from .shell import ArtView
 from .theme import px
-from .widgets import CheckBox, ChoiceChip, FitScroll, Heading, PillButton, Text, Tile, field
+from .widgets import CheckBox, ChoiceChip, FitScroll, Heading, PillButton, Text, Tile, field, plain_tip
 
 TRACK_FIELDS = (("title", "Title", 2), ("artist", "Artist", 1), ("album_artist", "Album artist", 1),
                 ("album", "Album", 1), ("genre", "Genre", 1), ("track_no", "Track #", 1), ("disc_no", "Disc", 1),
@@ -44,6 +44,7 @@ def _label(text: str) -> Text:
 
 def _note(text: str, size: float = 12) -> QLabel:
     lab = QLabel(text)
+    lab.setTextFormat(Qt.TextFormat.PlainText)     # never HTML (review S8)
     lab.setWordWrap(True)
     lab.setFont(theme.font(size, 500))
     lab.setStyleSheet(f"color: {theme.MUTE}; background: transparent;")
@@ -225,7 +226,7 @@ class EditPanel(_Panel):
         il.setColumnStretch(1, 1)
         il.addWidget(_label("FILE"), 0, 0)
         self.file_text = Text(file_text, 13, 500, "INK")
-        self.file_text.setToolTip(file_text)
+        self.file_text.setToolTip(plain_tip(file_text))
         il.addWidget(self.file_text, 0, 1)
         if kind == "track":
             il.addWidget(_label("BPM · KEY"), 1, 0)

@@ -18,7 +18,7 @@ from .panel_handle import QUEUE_DEFAULT, SIDEBAR_DEFAULT
 from .song_list import fmt_time
 from .theme import px, pxf, qc
 from .widgets import (DbPill, add_action, Dot, Heading, IconButton, LogoMark, PillButton, PopupMenu, Slider, Text, Tile, WindowButton,
-                      _Button, _Glyph, elide, painter, text_width)
+                      _Button, _Glyph, elide, painter, plain_tip, text_width)
 
 
 # ---- artwork square ------------------------------------------------------------------------------------------
@@ -336,7 +336,7 @@ class NavRow(_Button):
             self.update()
 
     def _sync_tip(self) -> None:
-        self.setToolTip(self.text() if self.rail else self.full_tip)
+        self.setToolTip(plain_tip(self.text() if self.rail else self.full_tip))
 
     def _draw_icon(self, p: QPainter, r: QRectF, size: int) -> None:
         if self.icon is None:
@@ -1121,6 +1121,7 @@ class QueuePanel(Tile):
         self.list = QueueList()
         lay.addWidget(self.list, 1)
         self.empty = QLabel()
+        self.empty.setTextFormat(Qt.TextFormat.PlainText)     # never HTML (review S8)
         self.empty.setWordWrap(True)
         self.empty.setFont(theme.font(13, 500))
         self.empty.setStyleSheet(f"color: {theme.MUTE}; background: transparent; padding: {px(12)}px {px(10)}px;")
@@ -1158,7 +1159,7 @@ class QueuePanel(Tile):
         self.after_head.setText(f"{tr('Then playing')} · {trn('{n} song', '{n} songs', count)} · {fmt_time(total_sec)}")
         for t in rows[:self.AFTER_ROWS]:
             w = Text(t, 13, 500, "INK")
-            w.setToolTip(t)
+            w.setToolTip(plain_tip(t))
             self.after_rows.append(w)
             self.after_lay.addWidget(w)
         if count > len(self.after_rows):

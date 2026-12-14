@@ -13,7 +13,7 @@ from .edit_dialog import _Panel
 from .i18n import tr, trn
 from .song_list import fmt_time
 from .theme import px
-from .widgets import CheckBox, Heading, PillButton, Text
+from .widgets import CheckBox, Heading, PillButton, Text, plain_tip
 
 MAX_GROUPS = 300                  # groups listed (Hide acts on the listed ticks only)
 MAX_ROWS = 500
@@ -119,7 +119,7 @@ class _DupRow(QWidget):
         col.addWidget(_label(f"{track.display_title} — {track.artist}" if track.artist else track.display_title, 14, 600))
         col.addWidget(Text(meta, 11, 700, "MUTE", spacing_em=0.03))
         p = _label(_short(track.path, 4), 12, 500, "MUTE")
-        p.setToolTip(track.path)
+        p.setToolTip(plain_tip(track.path))
         col.addWidget(p)
         lay.addLayout(col, 1)
 
@@ -202,7 +202,7 @@ class _MissRow(QWidget):
         name = r.title or os.path.basename(r.path)
         col.addWidget(_label(f"{name} — {r.artist}" if r.artist else name, 14, 600))
         old = _label(tr("Was: {path}", path=_short(r.path, 4)), 12, 500, "MUTE")
-        old.setToolTip(r.path)
+        old.setToolTip(plain_tip(r.path))
         col.addWidget(old)
         self.new = _label("", 12, 600)
         col.addWidget(self.new)
@@ -218,7 +218,7 @@ class _MissRow(QWidget):
         if path:
             self.new.setText(tr("Found: {path}", path=_short(path, 4)))
             self.new.setStyleSheet(f"color: {theme.ACC}; background: transparent;")
-            self.new.setToolTip(path)
+            self.new.setToolTip(plain_tip(path))
         else:
             self.new.setText(tr("Not found yet."))
             self.new.setStyleSheet(f"color: {theme.WARN}; background: transparent;")

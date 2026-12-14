@@ -63,6 +63,7 @@ class FixGarbledPanel(_Panel):
         lay.addWidget(self.heading)
         intro = QLabel(tr("These tags look like Japanese (or accented) text read with the wrong encoding. The "
                           "suggestion is the same bytes read the right way. Untick what should stay as it is."))
+        intro.setTextFormat(Qt.TextFormat.PlainText)     # never HTML (review S8)
         intro.setWordWrap(True)
         intro.setFont(theme.font(14, 500))
         intro.setStyleSheet(f"color: {theme.INK}; background: transparent;")
@@ -95,6 +96,7 @@ class FixGarbledPanel(_Panel):
         foot = QHBoxLayout()
         foot.setSpacing(px(12))
         note = QLabel(tr("Saved to the moum player library. The files and moum deck are not changed."))
+        note.setTextFormat(Qt.TextFormat.PlainText)     # never HTML (review S8)
         note.setWordWrap(True)
         note.setFont(theme.font(12, 500))
         note.setStyleSheet(f"color: {theme.MUTE}; background: transparent;")

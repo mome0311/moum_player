@@ -151,6 +151,7 @@ class _Disc(QWidget):
 
 def _para(text: str) -> QLabel:
     lab = QLabel(text)
+    lab.setTextFormat(Qt.TextFormat.PlainText)     # never HTML (review S8)
     lab.setWordWrap(True)
     lab.setFont(theme.font(16, 500))
     lab.setMaximumWidth(px(520))

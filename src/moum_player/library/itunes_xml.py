@@ -41,6 +41,7 @@ class ITunesLibrary:
     music_folder: Path | None = None      # the library's "Music Folder" (iTunes Media), when given
     missing: int = 0                      # entries whose file is not there
     other: int = 0                        # entries without a local file (streams, cloud items)
+    network: int = 0                      # entries on another computer (left untouched unless asked for)
 
 
 def file_url_to_path(url: str) -> Path | None:
@@ -61,6 +62,19 @@ def file_url_to_path(url: str) -> Path | None:
     if not (host and host.lower() != "localhost") and text.startswith("//"):
         text = "/" + text.lstrip("/")
     return Path(text)
+
+
+def is_network_location(url) -> bool:
+    """True for a file URI that names another computer: file://host/..., file:////host/... or a path that
+    decodes to \\\\host\\... . Looking at such a path (even is_file()) makes Windows connect to that computer
+    and send the user's sign-in, so a shared Library.xml must not do it unasked (review S5)."""
+    if not isinstance(url, str) or not url.lower().startswith("file://"):
+        return False
+    host, _sep, path = url[len("file://"):].partition("/")
+    if host and host.lower() != "localhost":
+        return True
+    text = urllib.parse.unquote("/" + path).replace("\\", "/")
+    return text.startswith("//")
 
 
 def _text(value, default: str = "") -> str:
@@ -92,7 +106,10 @@ def is_itunes_xml(path: str | Path) -> bool:
                                   or b"<key>Application Version</key>" in head)
 
 
-def parse_itunes_library(xml_path: str | Path, check_exists: bool = True) -> ITunesLibrary:
+def parse_itunes_library(xml_path: str | Path, check_exists: bool = True,
+                         include_network: bool = False) -> ITunesLibrary:
+    """`include_network`: also take songs on other computers (only after the person said so; they are
+    otherwise counted in `network` and their paths are not looked at)."""
     xml_path = Path(xml_path)
     if not xml_path.exists():
         raise ITunesLibraryError(f"library file not found: {xml_path}")
@@ -106,12 +123,15 @@ def parse_itunes_library(xml_path: str | Path, check_exists: bool = True) -> ITu
         raise ITunesLibraryError(f"{xml_path.name} has no track list (not an iTunes / Music library export?)")
     lib = ITunesLibrary()
     mf = data.get("Music Folder")
-    if isinstance(mf, str):
+    if isinstance(mf, str) and (include_network or not is_network_location(mf)):
         lib.music_folder = file_url_to_path(mf)
     for entry in tracks_dict.values():
         if not isinstance(entry, dict):
             continue
         location = entry.get("Location")
+        if not include_network and is_network_location(location):
+            lib.network += 1
+            continue
         path = file_url_to_path(location) if location else None
         if path is None:
             lib.other += 1

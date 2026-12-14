@@ -23,13 +23,14 @@ from . import icons, theme
 from .i18n import tr, trn
 from .settings_panel import choice_pill, pill
 from .theme import px, qc
-from .widgets import PillButton, ProgressBar, Segmented, Text, Toggle, painter
+from .widgets import PillButton, ProgressBar, Segmented, Text, Toggle, painter, plain_tip
 
 logger = logging.getLogger(__name__)
 
 
 def _wrap(text: str = "", size: float = 13, weight: int = 500, color: str = "MUTE") -> QLabel:
     lab = QLabel(text)
+    lab.setTextFormat(Qt.TextFormat.PlainText)     # never HTML (review S8)
     lab.setWordWrap(True)
     lab.setFont(theme.font(size, weight))
     lab.setStyleSheet(f"color: {theme.PALETTES[theme.current_name()][color]}; background: transparent;")
@@ -288,7 +289,7 @@ class ConvertWindow(QWidget):
     def _add(self, text: str, color: str, bold: bool = False) -> QListWidgetItem:
         it = QListWidgetItem(text)
         it.setForeground(qc(color))
-        it.setToolTip(text)
+        it.setToolTip(plain_tip(text))
         self.list.addItem(it)
         return it
 

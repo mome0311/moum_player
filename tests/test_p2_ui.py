@@ -266,6 +266,21 @@ def test_menu_entries_and_empty_state_open_the_import(qtbot, lib, tmp_path, deck
     assert not A["import"].isEnabled() and "later stage" in A["import"].toolTip()
 
 
+def test_itunes_songs_on_another_computer_wait_for_include(qtbot, lib, tmp_path):
+    """Review S5: a Library.xml that points at another computer is not followed until the person asks."""
+    a = make_song(tmp_path / "m" / "1.flac", "Here", "X", "Y", value=0.3)
+    xml = make_itunes_xml(tmp_path / "Library.xml", [{"path": a, "Name": "Here"},
+                                                     {"path": a, "raw_location": "file://far-host/share/2.flac"}])
+    win = build(qtbot)
+    p = scanned(qtbot, win.start_import([], itunes_xml=str(xml)))
+    assert p.step == "review" and p.scan_res.itunes_network == 1 and len(p.scan_res.items) == 1
+    assert "Include them" in p.controls and "1" in p._left_out_text()
+    p.controls["Include them"].click()
+    p = scanned(qtbot, p)
+    assert p.include_network and p.scan_res.itunes_network == 0 and p.scan_res.itunes_missing == 1
+    assert "Include them" not in p.controls
+
+
 def test_drop_folders_and_an_itunes_xml(qtbot, lib, tmp_path):
     win = build(qtbot)
     mime = QMimeData()

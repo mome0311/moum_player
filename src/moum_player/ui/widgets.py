@@ -15,6 +15,20 @@ from .shadow import paint_shadow
 from .theme import px, pxf, qc
 
 
+def plain_tip(text: str) -> str:
+    """A tooltip that shows `text` as it is. Qt guesses whether a tooltip is HTML, so a tag value or a path
+    like "<b>…" would be drawn as markup (review S8); such text is escaped and the rest is left unchanged."""
+    import html
+
+    from PySide6.QtGui import Qt as _GuiQt
+
+    text = "" if text is None else str(text)
+    if not text or not _GuiQt.mightBeRichText(text):
+        return text
+    return "<qt>" + html.escape(text).replace("\n", "<br>") + "</qt>"
+
+
+
 def painter(w: QWidget) -> QPainter:
     p = QPainter(w)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -1005,6 +1019,7 @@ class Banner(Tile):
         lay.setSpacing(px(14))
         self.dot = Dot(10, "WARN")
         self.label = QLabel()
+        self.label.setTextFormat(Qt.TextFormat.PlainText)     # never HTML (review S8)
         self.label.setWordWrap(True)
         self.label.setFont(theme.font(14, 500))
         self.label.setStyleSheet(f"color: {theme.INK}; background: transparent;")
@@ -1049,6 +1064,7 @@ class Toast(QWidget):
         self.lay.setSpacing(px(14))
         self.dot = Dot(10, "WARN")
         self.label = QLabel("")
+        self.label.setTextFormat(Qt.TextFormat.PlainText)     # never HTML (review S8)
         self.label.setWordWrap(True)                  # long messages wrap (max 860 wide, like the CSS)
         self.label.setFont(theme.font(14, 500))
         self.label.setStyleSheet(f"color: {theme.PAPER}; background: transparent;")

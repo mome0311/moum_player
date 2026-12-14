@@ -17,7 +17,7 @@ from ..library import source_icons
 from . import icons, theme
 from .i18n import tr, trn
 from .theme import px, pxf, qc
-from .widgets import PillButton, PopupMenu, Text, _Button, add_action, field, painter
+from .widgets import PillButton, PopupMenu, Text, _Button, add_action, field, painter, plain_tip
 
 ICON_NAMES = {"store": "Store", "download": "Download", "disc": "Disc", "vinyl": "Vinyl record",
               "cassette": "Cassette", "gift": "Gift", "cloud": "Cloud", "other": "Other"}
@@ -136,7 +136,7 @@ class _SourceRow(QWidget):
         self.icon_btn.clicked.connect(lambda: mgr.toggle_picker(s.key))
         lay.addWidget(self.icon_btn)
         self.name = Text(label, 14, 600, "MUTE" if s.hidden else "INK")
-        self.name.setToolTip(label)
+        self.name.setToolTip(plain_tip(label))
         lay.addWidget(self.name, 1)
         self.edit = field(label)
         self.edit.setFixedHeight(px(34))

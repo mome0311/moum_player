@@ -24,7 +24,7 @@ from .edit_dialog import _Panel
 from .i18n import tr, trn
 from .online_panels import _Foot, _label, _LookupBar, _scroll
 from .theme import px, pxf, qc
-from .widgets import CheckBox, Heading, PillButton, Segmented, painter, text_width
+from .widgets import CheckBox, Heading, PillButton, Segmented, painter, text_width, plain_tip
 
 WIDTH = 840
 SHOW_TRACKS = 60                      # a huge album is shown in part (every song is still applied when ticked)
@@ -92,8 +92,8 @@ class _CandRow(QAbstractButton):
         self.tag = tr("Found by the release id in the files") if cand.exact else \
             " · ".join(x for x in ((tr("Best match") if best and self.conf != "low" else ""), conf) if x)
         self.setAccessibleName(f"{self.title}. {self.meta}. {conf}".rstrip(". "))
-        self.setToolTip(chr(10).join(x for x in (self.title, self.facts, self.extra, cand.release.mbid,
-                                                 f"{conf} ({cand.score:.1f})" if conf else "") if x))
+        self.setToolTip(plain_tip(chr(10).join(x for x in (self.title, self.facts, self.extra, cand.release.mbid,
+                                                 f"{conf} ({cand.score:.1f})" if conf else "") if x)))
 
     def paintEvent(self, e):
         p = painter(self)
@@ -198,7 +198,7 @@ class _DiffBox(QWidget):
         head.setFixedWidth(px(640))
         head.setAccessibleName(title)
         if sub:
-            head.setToolTip(sub)
+            head.setToolTip(plain_tip(sub))
 
         def master(on: bool, group=group) -> None:
             if self._busy:

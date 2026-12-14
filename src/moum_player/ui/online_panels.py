@@ -24,7 +24,7 @@ from .artwork_cache import artwork_cache
 from .edit_dialog import _Panel
 from .i18n import tr, trn
 from .theme import px, pxf, qc
-from .widgets import CheckBox, ChoiceChip, Heading, PillButton, Text, text_width
+from .widgets import CheckBox, ChoiceChip, Heading, PillButton, Text, text_width, plain_tip
 
 MAX_ALBUMS = 200
 MAX_SONGS = 300
@@ -120,7 +120,7 @@ class _Thumb(QAbstractButton):
             bits.append(self.caption)
         if better:
             bits.append(tr("Higher quality"))
-        self.setToolTip(f"{src} · " + " · ".join(bits))
+        self.setToolTip(plain_tip(f"{src} · " + " · ".join(bits)))
         self.setAccessibleName(f"{src} {cand.title} {self.caption}".strip())
 
     def paintEvent(self, e):
@@ -198,7 +198,7 @@ class _AlbumRow(QWidget):
         col.addWidget(self.artist)
         self.sub = _label("", 12, 600, "MUTE")             # the status line (wraps over the full text column)
         col.addWidget(self.sub)
-        self.setToolTip(" · ".join(x for x in (need.name, need.artist) if x))
+        self.setToolTip(plain_tip(" · ".join(x for x in (need.name, need.artist) if x)))
         self.pics = QHBoxLayout()
         self.pics.setSpacing(px(6))
         self.pics.setContentsMargins(0, px(6), 0, 0)

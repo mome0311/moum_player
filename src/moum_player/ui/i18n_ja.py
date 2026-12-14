@@ -263,6 +263,18 @@ JA = {
     "the download is larger than expected": "ダウンロードが想定より大きいため中止しました",
     "the published checksum could not be read": "公開されているチェックサムを読み取れませんでした",
     "the download does not match its published checksum": "ダウンロードしたファイルが公開チェックサムと一致しません",
+    "Songs of the iTunes library on another computer: {n}": "ネットワーク上の別の PC にある iTunes ライブラリーの曲: {n}",
+    "Include them": "含める",
+    "Include songs on other computers": "別の PC にある曲を含める",
+    "Songs on other computers": "別の PC にある曲",
+    "{n:,} song of this library is on another computer in the network. moum player has not opened that location: "
+    "opening it sends your Windows sign-in to that computer. Include it only if you know the computer.":
+        "このライブラリーの {n:,} 曲は、ネットワーク上の別の PC にあります。開くとその PC に Windows のサインイン情報が送られるため、"
+        "moum player はまだ開いていません。知っている PC の場合だけ含めてください。",
+    "{n:,} songs of this library are on another computer in the network. moum player has not opened that location: "
+    "opening it sends your Windows sign-in to that computer. Include them only if you know the computer.":
+        "このライブラリーの {n:,} 曲は、ネットワーク上の別の PC にあります。開くとその PC に Windows のサインイン情報が送られるため、"
+        "moum player はまだ開いていません。知っている PC の場合だけ含めてください。",
     "The drive's library was not changed": "ドライブのライブラリーは変更していません",
     "The moum deck library on this drive contains extra database rules (triggers) that moum deck does not create, so "
     "moum player did not touch the drive. Use a drive you exported to yourself, or delete the .moum_deck folder on it "
