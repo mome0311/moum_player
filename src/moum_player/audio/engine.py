@@ -210,38 +210,45 @@ class PlayerEngine:
         self._gain_target = volume_to_gain(self._volume)
 
     # ---- queue operations (go through here so the prefetched stream stays in sync) ----------------
+    def _queue_op(self, fn):
+        """Change the queue and drop the prefetched stream in one locked step: the audio thread advances the
+        queue at a song's end (render), so between the two it could switch to a stream of the old order."""
+        with self._lock:
+            result = fn()
+            self._drop_next_locked()
+        return result
+
     def set_queue(self, items: list[QueueItem], start: int = 0, play: bool = True) -> None:
-        self.queue.set_items(items, start)
-        self._drop_next()
+        self._queue_op(lambda: self.queue.set_items(items, start))
         if play and items:
             self._start_current()
         else:
             self.stop()
 
     def enqueue(self, items: list[QueueItem], next_up: bool = False) -> None:
-        (self.queue.play_next if next_up else self.queue.append)(items)
-        self._drop_next()
+        self._queue_op(lambda: (self.queue.play_next if next_up else self.queue.append)(items))
 
     def set_shuffle(self, on: bool) -> None:
-        self.queue.set_shuffle(on)
-        self._drop_next()
+        self._queue_op(lambda: self.queue.set_shuffle(on))
 
     def set_repeat(self, mode: str) -> None:
-        self.queue.set_repeat(mode)
-        self._drop_next()
+        self._queue_op(lambda: self.queue.set_repeat(mode))
 
     def remove_from_queue(self, index: int) -> None:
-        was_current = self.queue.current_index == index
-        self.queue.remove(index)
-        self._drop_next()
-        if was_current and self.state != STOPPED:
-            if self.queue.advance(manual=True) is None:
-                self.stop()
-            else:
-                self._start_current()
+        def op():
+            was_current = self.queue.current_index == index
+            self.queue.remove(index)
+            if was_current and self.state != STOPPED:
+                return self.queue.advance(manual=True) is not None
+            return None
+        moved = self._queue_op(op)
+        if moved is False:
+            self.stop()
+        elif moved:
+            self._start_current()
 
     def play_index(self, index: int) -> None:
-        if self.queue.jump(index):
+        if self._queue_op(lambda: self.queue.jump(index)):
             self._start_current()
 
     # ---- transport ---------------------------------------------------------------------------
@@ -254,7 +261,7 @@ class PlayerEngine:
             return
         if self._cur is None:
             if self.queue.current_index is None and self.queue.items:
-                self.queue.jump(0)
+                self._queue_op(lambda: self.queue.jump(0))
             if self.queue.current_index is not None:
                 self._start_current()
             return
@@ -279,7 +286,7 @@ class PlayerEngine:
         self._set_state(STOPPED)
 
     def next(self) -> None:
-        if self.queue.advance(manual=True) is None:
+        if self._queue_op(lambda: self.queue.advance(manual=True)) is None:
             self.stop()
         else:
             self._start_current()
@@ -288,7 +295,7 @@ class PlayerEngine:
         if self._cur is not None and self.position() > PREVIOUS_RESTART_SEC:
             self.seek(0.0)
             return
-        if self.queue.previous() is not None:
+        if self._queue_op(self.queue.previous) is not None:
             self._start_current()
 
     def seek(self, sec: float) -> None:
@@ -365,10 +372,13 @@ class PlayerEngine:
     # ---- stream management (UI thread) ----------------------------------------------------------
     def _drop_next(self) -> None:
         with self._lock:
-            nxt, self._next = self._next, None
-            self._next_fade = 0
-            if nxt is not None and nxt[1] is not None:
-                self._graveyard.append(nxt[1])
+            self._drop_next_locked()
+
+    def _drop_next_locked(self) -> None:
+        nxt, self._next = self._next, None
+        self._next_fade = 0
+        if nxt is not None and nxt[1] is not None:
+            self._graveyard.append(nxt[1])
 
     def _clear_fade_locked(self) -> None:
         if self._xout is not None:
@@ -427,7 +437,7 @@ class PlayerEngine:
                 return True
             tries += 1
             start_sec = 0.0
-            if self.queue.advance(manual=True) is None:
+            if self._queue_op(lambda: self.queue.advance(manual=True)) is None:
                 break
         with self._lock:
             old, self._cur = self._cur, None

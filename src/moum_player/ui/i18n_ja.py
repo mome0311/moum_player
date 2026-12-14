@@ -105,6 +105,12 @@ JA = {
     "This file is not an image moum player can read (JPEG or PNG).":
         "このファイルは moum player が読める画像（JPEG または PNG）ではありません。",
     "The changes could not be saved: {detail}": "変更を保存できませんでした: {detail}",
+    "Saved to the moum player library, but the tags could not be written: {detail}":
+        "moum player のライブラリには保存しましたが、タグを書き込めませんでした: {detail}",
+    "Saved to the moum player library. Stopped: {i} of {n} files have the new tags, the rest were not changed.":
+        "moum player のライブラリには保存しました。中止したため、新しいタグになったのは{n}個中{i}個のファイルで、残りは変えていません。",
+    "Saved to the moum player library. The tags were not written because another task is running: use Edit › Write tags to files… later.":
+        "moum player のライブラリには保存しました。ほかの作業が実行中のため、タグは書き込んでいません。あとで 編集 › タグをファイルに書き込む… を使ってください。",
     "Saved to the moum player library, but the tags of {n} file(s) could not be written.":
         "moum player のライブラリには保存しましたが、{n}個のファイルにタグを書き込めませんでした。",
     "Saved. The tags of {n} file were written.": "保存しました。{n}個のファイルにタグを書き込みました。",
@@ -584,6 +590,7 @@ JA = {
     "Writing file {i} of {n}…": "{i} / {n}ファイル目を書き込み中…",
     "{i} of {n}": "{i} / {n}", "Stopping…": "中止しています…", "Undo": "元に戻す",
     "Find duplicates": "重複を探す", "Looking for the same songs…": "同じ曲を探しています…",
+    "Looking at the files…": "ファイルを確認しています…",
     "Checking the files…": "ファイルを確認しています…",
     "The duplicates could not be removed: {detail}": "重複を外せませんでした: {detail}",
     "Stopped. Nothing was hidden or moved.": "中止しました。何も隠したり移動したりしていません。",
@@ -1060,7 +1067,7 @@ JA.update({
     "Minimise": "最小化", "Maximise": "最大化", "Restore down": "元のサイズに戻す", "moum player is starting": "moum player を起動しています",
     "moum player logo": "moum player のロゴ", "Notification": "通知", "Drop to import": "ドロップして取り込む",
     "Opening library": "ライブラリを開いています", "Opening library…": "ライブラリを開いています…",
-    "Reading moum deck database": "moum deck のデータベースを読み込んでいます", "Checking {n} files": "{n}ファイルを確認しています",
+    "Reading moum deck database": "moum deck のデータベースを読み込んでいます", "Reading moum deck's library…": "moum deck のライブラリを読み込んでいます…", "Checking {n} files": "{n}ファイルを確認しています",
     "Loading artwork": "ジャケットを読み込んでいます", "Ready": "準備完了",
     "deck DB · connected": "deck DB · 接続済み", "deck DB · locked": "deck DB · 使用中", "deck DB · not found": "deck DB · 見つかりません",
     "deck DB · error": "deck DB · エラー",
@@ -1662,7 +1669,6 @@ JA.update({
 })
 
 JA.update({
-    "Checking whether moum deck is open…": "moum deck が開いているか確かめています…",
     "{n} moum deck song is not moved while moum deck is open. Close moum deck, then run this again.":
         "moum deck の{n}曲は、moum deck が開いているため移動しません。moum deck を閉じてから実行してください。",
     "Move the single remixes already in the library folder into the Artist/Remix folders. You see the list first; "

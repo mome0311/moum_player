@@ -234,6 +234,43 @@ def test_library_reload_detects_deck_changes(qtbot, deck):
     assert win.songs_pane.tmodel.rowCount() == n + 1
 
 
+def test_periodic_refresh_reads_deck_on_a_worker_thread(qtbot, deck, monkeypatch):
+    """Review A9: the refresh after moum deck wrote reads its library on a worker thread; the result is shown
+    when it is done. A forced reload meanwhile wins over it."""
+    import threading
+
+    from moum_player.ui import main_window
+
+    threads = []
+    real = main_window.read_library
+
+    def spy(*a, **k):
+        threads.append(threading.current_thread())
+        return real(*a, **k)
+
+    win = build(qtbot)
+    win.settings.set("deck_auto_refresh", True)
+    n = win.songs_pane.tmodel.rowCount()
+    monkeypatch.setattr(main_window, "read_library", spy)
+    c = sqlite3.connect(deck)
+    c.execute("INSERT INTO tracks (rel_path, title, artist, album, added_at) VALUES ('C:/n.wav','Brand New','Z','Z','2026-02-01')")
+    c.commit()
+    c.close()
+    for _ in range(30):
+        win.tick()
+    assert threads and threads[-1] is not threading.main_thread()
+    win.wait_jobs()
+    assert win.songs_pane.tmodel.rowCount() == n + 1
+    # a forced reload while a background read runs: the late result is not shown over it
+    c = sqlite3.connect(deck)
+    c.execute("DELETE FROM tracks WHERE title = 'Brand New'")
+    c.commit()
+    c.close()
+    win._lib_reading = object()                               # as if a background read were still running
+    win.load_library(force=True)
+    assert win._lib_reading is None and win.songs_pane.tmodel.rowCount() == n
+
+
 def _count_reads(monkeypatch):
     from moum_player.ui import main_window
     calls = []

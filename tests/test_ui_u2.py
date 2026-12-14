@@ -103,6 +103,7 @@ def test_search_inside_a_source_filter_and_by_key(qtbot, lib):
     win.edit_track(track(win, "Song 6"))
     win.overlay.panel.chips["cd"].click()
     win.overlay.panel.save_btn.click()
+    win.wait_jobs()                     # the tags are written behind a progress panel
     win.sidebar.src_rows["cd"].click()
     assert win.filter == ("src", "cd") and [t.title for t in win.songs_pane.tmodel.tracks] == ["Song 6"]
     assert win.sidebar.src_rows["cd"].selected and not win.sidebar.nav["songs"].selected
@@ -352,6 +353,7 @@ def test_edit_track_saves_to_player_db_and_survives_restart(qtbot, lib, deck_db_
     p.chips["bandcamp"].click()
     win.grab()
     p.save_btn.click()
+    win.wait_jobs()                     # the tags are written behind a progress panel
     assert win.overlay is None
     assert t.title == "Glass Harbour" and t.genre == "Deep House" and t.year == 2021 and t.source == "bandcamp"
     assert win.sidebar.src_rows["bandcamp"].count == "1"
@@ -380,13 +382,16 @@ def test_edit_back_to_deck_values_clears_the_row_and_validates_numbers(qtbot, li
     p = win.overlay.panel
     p.fields["year"].setText("20x1")
     p.save_btn.click()
+    win.wait_jobs()                     # the tags are written behind a progress panel
     assert win.overlay is not None and p.fields["year"].property("invalid") is True   # not saved
     p.fields["year"].setText("1999")
     p.save_btn.click()
+    win.wait_jobs()                     # the tags are written behind a progress panel
     assert t.year == 1999
     win.edit_track(t)
     win.overlay.panel.fields["year"].setText("2020")
     win.overlay.panel.save_btn.click()
+    win.wait_jobs()                     # the tags are written behind a progress panel
     assert t.year == 2020 and PlayerDB().load_overrides() == {}
 
 
@@ -431,6 +436,7 @@ def test_edit_album_applies_to_every_song_and_artwork(qtbot, lib, deck_db_path):
     assert win.set_pending_artwork(_jpeg("#00aa00", 200))
     assert p.art.image is not None and p.art_remove.isEnabled()
     p.save_btn.click()
+    win.wait_jobs()                     # the tags are written behind a progress panel
     songs = [track(win, f"Song {i}") for i in range(3)]
     assert {(s.album, s.album_artist, s.genre, s.source, s.artist) for s in songs} == \
         {("Low Tide Sessions", "Neon Tidal", "Ambient", "cd", "Alpha")}
@@ -445,6 +451,7 @@ def test_edit_album_applies_to_every_song_and_artwork(qtbot, lib, deck_db_path):
     win.edit_album("low tide sessions")
     win.overlay.panel.art_remove.click()
     win.overlay.panel.save_btn.click()
+    win.wait_jobs()                     # the tags are written behind a progress panel
     assert not any(s.art_file for s in songs)
     win.close()
     assert sha(deck_db_path) == deck_before
@@ -463,6 +470,7 @@ def test_also_write_tags_is_default_on_and_writes_only_the_copy(qtbot, lib, deck
     assert p.tags.isChecked()                                     # remembered setting, default on
     p.fields["title"].setText("Harbour Lights")
     p.save_btn.click()
+    win.wait_jobs()                     # the tags are written behind a progress panel
     assert win.overlay is None                                    # no question: the setting is the consent
     tags = read_tags(lib / "0.wav")
     assert tags["title"] == "Harbour Lights" and tags["artist"] == "Alpha" and tags["album"] == "First Album"
@@ -488,6 +496,7 @@ def test_bulk_write_tags_previews_writes_and_logs(qtbot, lib, deck_db_path):
     win.overlay.panel.fields["title"].setText("Bulk Title")
     win.overlay.panel.tags.setChecked(False)                      # library only
     win.overlay.panel.save_btn.click()
+    win.wait_jobs()                     # the tags are written behind a progress panel
     assert read_tags(lib / "2.wav")["title"] == ""
     p = win.open_write_tags()
     win.wait_jobs()
@@ -525,6 +534,7 @@ def test_undo_tag_writes_panel_lists_previews_and_restores(qtbot, lib, deck_db_p
     win.overlay.panel.fields["title"].setText("Bulk Title")
     win.overlay.panel.tags.setChecked(False)
     win.overlay.panel.save_btn.click()
+    win.wait_jobs()                     # the tags are written behind a progress panel
     p = win.open_write_tags()
     win.wait_jobs()
     p.write_btn.click()
@@ -663,3 +673,31 @@ def test_japanese_texts_of_u2(qtbot, lib):
     assert win.toast_text() == "「a.m4a」を再生できません。m4a の再生には ffmpeg が必要です。"
     assert i18n.missing() == set()
     win.set_language("en")
+
+
+def test_edit_writes_the_tags_on_a_worker_thread(qtbot, lib, monkeypatch):
+    """Review A8 / B16: Save in Edit properties / Edit album saves the library at once and writes the files
+    on a worker thread behind a progress panel (a whole FLAC album is copied while it is written)."""
+    pytest.importorskip("mutagen")
+    import threading
+
+    from moum_player.library import tag_writer
+
+    threads = []
+    real = tag_writer.write_tags
+    monkeypatch.setattr(tag_writer, "write_tags",
+                        lambda *a, **k: threads.append(threading.current_thread()) or real(*a, **k))
+    win = build(qtbot)
+    t = track(win, "Song 0")
+    win.edit_track(t)
+    p = win.overlay.panel
+    p.tags.setChecked(True)
+    p.fields["title"].setText("Night Ferry")
+    p.save_btn.click()
+    assert track(win, "Night Ferry") is not None                  # the library is saved before the files
+    assert win.overlay is not None and win.overlay.panel is not p   # the progress panel
+    win.wait_jobs()
+    assert threads and all(th is not threading.main_thread() for th in threads)
+    assert win.overlay is None and "tags of 1 file were written" in win.toast_text()
+    assert tag_writer.read_tags(lib / "0.wav")["title"] == "Night Ferry"
+    win.close()

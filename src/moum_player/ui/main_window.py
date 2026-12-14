@@ -131,6 +131,7 @@ class MainWindow(QMainWindow):
         self._deck_db = Path(deck_db) if deck_db else None
         self._deck_watch: DeckChangeWatcher | None = None
         self._lib_stale = False
+        self._lib_reading = None                 # the periodic refresh reading moum deck in the background
         self._db_state = lm.MISSING
         self._db_detail = ""
         self.view = settings.get("last_view") if settings.get("last_view") in VIEWS else "songs"
@@ -848,7 +849,10 @@ class MainWindow(QMainWindow):
         custom = self.settings.get("deck_db_path")
         return Path(custom) if custom else paths.default_deck_db_path()
 
-    def load_library(self, force: bool = False) -> None:
+    def load_library(self, force: bool = False, background: bool = False) -> None:
+        """Read moum deck's library and show it. `background` (the periodic refresh after deck changed): the
+        read runs on a worker thread and the result is applied here when it is done (review A9: a large
+        library froze the window every time moum deck wrote)."""
         if getattr(self, "_shutdown_done", False) or getattr(self, "_closing", False):
             return                                   # a late timer / job signal must not reopen moum deck's DB
         rl = getattr(self, "deck_relink", None)
@@ -862,8 +866,35 @@ class MainWindow(QMainWindow):
             w = self._deck_watch = DeckChangeWatcher(path)
         if not force and not self._lib_stale and self.cache.status == lm.OK and not w.poll():
             return
+        if getattr(self, "_lib_reading", None) is not None:
+            if background:
+                return                           # a read is under way: its result is about to be shown
+            self._lib_reading = None             # a forced read now: the running one's result is dropped
         w.arm()                                  # baseline before the read (see DeckChangeWatcher)
+        if background:
+            from ..library import skip_folders
+
+            skip = () if self._skip_off else skip_folders.current()
+            token = object()
+            self._lib_reading = token
+
+            def done(data):
+                if self._lib_reading is not token:
+                    return                       # a forced read came meanwhile (or the window is closing)
+                self._lib_reading = None
+                rl_now = getattr(self, "deck_relink", None)
+                if (isinstance(data, Exception) or path != self.deck_db_path()
+                        or (rl_now is not None and rl_now.running)):
+                    self._lib_stale = True       # tried again on the next tick (a relink reloads by itself)
+                    return
+                self._show_library(data, w)
+
+            self.run_job(lambda _rep, _cancelled: read_library(path, skip_names=skip), done)
+            return
         data = read_library(path, skip_names=()) if self._skip_off else read_library(path)
+        self._show_library(data, w)
+
+    def _show_library(self, data, w) -> None:
         startup_log.mark("deck_db_read")
         self._last_read = datetime.datetime.now()
         # splash "Checking N files" (D11): the player's own values applied + the library cache built
@@ -2338,9 +2369,7 @@ class MainWindow(QMainWindow):
         if art_id is not None:
             self._art_files = self.pdb.artwork_files()
         self._reapply(tracks)
-        failed = written = 0
-        if write_tags:
-            written, failed = self._write_edit_tags(kind, tracks, changed, art)
+        items = self._edit_tag_items(kind, tracks, changed, art) if write_tags else []
         self.close_overlay()
         f = self.filter
         if kind == "album" and f and f[0] == "album":
@@ -2349,17 +2378,51 @@ class MainWindow(QMainWindow):
         self.refresh()
         self._refresh_queue()
         self._update_now_playing()
-        if failed:
-            self.show_toast(tr("Saved to the moum player library, but the tags of {n} file(s) could not be "
-                               "written.", n=failed))
-        elif write_tags and written:
-            self.show_toast(trn("Saved. The tags of {n} file were written.", "Saved. The tags of {n} files were written.",
-                                written), 5000, dot="ACC")
+        if items:
+            self._write_edit_tags(items)
         return True
 
-    def _write_edit_tags(self, kind: str, tracks, changed: set, art) -> tuple[int, int]:
-        """Edit properties / album: write what the dialog changed (a single song: everything it shows) into
-        the files with library/tag_writer.py. -> (files written, files that failed)."""
+    def _write_edit_tags(self, items: list) -> object:
+        """Write the Edit dialog's tags on a worker thread behind a progress panel (review A8 / B16: a whole
+        album of FLAC files is copied while it is written, which froze the window). The library is already
+        saved; the toast says how the files went. Returns the job (None when another task is running)."""
+        from ..library import tag_writer as tw
+        from .bg_job import run_in_overlay
+
+        log = tw.log_path_for(self.pdb.path)
+
+        def work(step, cancelled):
+            res = tw.write_files(items, log, cancelled, step)
+            self.request_deck_rescan(res.written)          # worker thread: deck_rescan has its own connection
+            return res
+
+        def done(res, cancelled):
+            if isinstance(res, Exception):
+                self.show_toast(tr("Saved to the moum player library, but the tags could not be written: {detail}",
+                                   detail=str(res)), 6000, dot="WARN")
+                return
+            for path, why in res.failed:
+                logger.info("tag write failed for %s: %s", path, why)
+            written, failed = len(res.written), len(res.failed)
+            if cancelled and written + len(res.unchanged) + failed < len(items):
+                self.show_toast(tr("Saved to the moum player library. Stopped: {i} of {n} files have the new tags, "
+                                   "the rest were not changed.", i=written, n=len(items)), 6000, dot="WARN")
+            elif failed:
+                self.show_toast(tr("Saved to the moum player library, but the tags of {n} file(s) could not be "
+                                   "written.", n=failed))
+            elif written:
+                self.show_toast(trn("Saved. The tags of {n} file were written.",
+                                    "Saved. The tags of {n} files were written.", written), 5000, dot="ACC")
+
+        job = run_in_overlay(self, tr("Write tags to files"), tr("Writing the tags into the files…"), work, done)
+        if job is None:                                    # another task is running: the library is saved anyway
+            self.show_toast(tr("Saved to the moum player library. The tags were not written because another task "
+                               "is running: use Edit › Write tags to files… later."), 8000, dot="WARN")
+        return job
+
+    def _edit_tag_items(self, kind: str, tracks, changed: set, art) -> list:
+        """Edit properties / album: what the dialog changed (a single song: everything it shows), as
+        tag_writer.write_files items [(path, values, cover)]."""
         from ..library import tag_writer as tw
 
         cover = art[0] if isinstance(art, tuple) else None
@@ -2389,11 +2452,7 @@ class MainWindow(QMainWindow):
                 vals["compilation"] = True
             if vals or cover:
                 items.append((t.path, vals, cover))
-        res = tw.write_files(items, tw.log_path_for(self.pdb.path))
-        for path, why in res.failed:
-            logger.info("tag write failed for %s: %s", path, why)
-        self.request_deck_rescan(res.written)
-        return len(res.written), len(res.failed)
+        return items
 
     def request_deck_rescan(self, paths) -> int:
         """After tags were written into `paths`: ask moum deck (this PC's library) to re-read them. Only the files
@@ -3128,7 +3187,7 @@ class MainWindow(QMainWindow):
         if self._reload_ticks >= 30:
             self._reload_ticks = 0
             if self.settings.get("deck_auto_refresh") or self._lib_stale:
-                self.load_library()
+                self.load_library(background=True)
             self.retry_deck_pending()                 # time-gated (DECK_RETRY_SEC); a no-op without pending
 
     def _on_event(self, ev: tuple) -> None:

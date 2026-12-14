@@ -127,6 +127,7 @@ def test_edit_with_write_tags_requests_a_rescan_and_usb_gets_none(qtbot, lib, de
     win.edit_track(track(win, "Song 0"))
     win.overlay.panel.fields["title"].setText("Harbour Lights")
     win.overlay.panel.save_btn.click()
+    win.wait_jobs()                     # the tags are written behind a progress panel
     rows = _rows(deck_db_path)
     assert [r[0] for r in rows] == [str(lib / "0.wav")] and rows[0][2] == "player"
     assert _rows(usb) == []
@@ -139,6 +140,7 @@ def test_edit_with_write_tags_requests_a_rescan_and_usb_gets_none(qtbot, lib, de
     win.overlay.panel.tags.setChecked(False)
     win.overlay.panel.fields["title"].setText("Only Here")
     win.overlay.panel.save_btn.click()
+    win.wait_jobs()                     # the tags are written behind a progress panel
     assert _rows(deck_db_path) == []
     win.close()
 
@@ -151,6 +153,7 @@ def test_undo_restore_requests_a_rescan(qtbot, lib, deck_db_path):
     win.overlay.panel.fields["title"].setText("Bulk Title")
     win.overlay.panel.tags.setChecked(False)
     win.overlay.panel.save_btn.click()
+    win.wait_jobs()                     # the tags are written behind a progress panel
     p = win.open_write_tags()
     win.wait_jobs()
     p.write_btn.click()

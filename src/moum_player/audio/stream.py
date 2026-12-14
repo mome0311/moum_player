@@ -34,6 +34,17 @@ class TrackStream:
         self.path = path
         self.out_rate = out_rate
         self._src = open_source(path, out_rate, duration_hint)     # may raise SourceError
+        try:
+            self._setup(duration_hint, start_sec, threaded)
+        except BaseException:
+            try:                                                    # no ffmpeg process or open file left behind
+                self._src.close()
+            except Exception:  # noqa: BLE001
+                pass
+            raise
+
+    def _setup(self, duration_hint, start_sec: float, threaded: bool) -> None:
+        out_rate = self.out_rate
         self._rs = StreamResampler(self._src.samplerate, out_rate, 2) \
             if self._src.samplerate != out_rate and self._src.samplerate > 0 else None
         if self._src.frames is not None:
@@ -58,20 +69,26 @@ class TrackStream:
         self._level_cur = 1.0
         self.applied = None
         self.level_mode = ""
-        self._do_seek(start_sec)
+        if start_sec > 0:
+            self._do_seek(start_sec)            # a fresh source is already at the start: no second ffmpeg (B13)
         if threaded:
             self._thread = threading.Thread(target=self._run, name="moum-reader", daemon=True)
             self._thread.start()
 
     # ---- decoding -----------------------------------------------------------------------
-    def _do_seek(self, sec: float) -> None:
+    def _seek_source(self, sec: float) -> float:
+        """Move the decoder (and reset the resampler); may raise. The reader thread calls it without the lock,
+        because an ffmpeg seek stops and starts a process and the audio callback waits for the lock."""
         sec = max(0.0, sec)
         if self.duration:
             sec = min(sec, self.duration)
-        src_frame = int(sec * self._src.samplerate)
-        self._src.seek(src_frame)
+        self._src.seek(int(sec * self._src.samplerate))
         if self._rs is not None:
             self._rs.reset()
+        return sec
+
+    def _do_seek(self, sec: float) -> None:
+        sec = self._seek_source(sec)
         self._start_frame = int(round(sec * self.out_rate))
         self._delivered = 0
         self._chunks.clear()
@@ -113,9 +130,21 @@ class TrackStream:
                     return
                 seek = self._seek_to
             if seek is not None:
+                try:
+                    self._seek_source(seek / self.out_rate)    # outside the lock (B12)
+                    err = None
+                except Exception as exc:  # noqa: BLE001 - SourceError, LibsndfileError, OSError…
+                    err = str(exc) or type(exc).__name__
                 with self._lock:
-                    self._do_seek(seek / self.out_rate)
-                    self._seek_to = None
+                    if self._seek_to != seek:
+                        continue                # a newer seek came while this one ran: do that one (B11)
+                    self._seek_to = None        # seek() already emptied the buffer and set the position
+                    if err is not None:         # the song ends here (with the error) instead of hanging (B14)
+                        self._chunks.clear()
+                        self._buffered = 0
+                        self._eof = True
+                        self._error = err
+                    self._lock.notify_all()
                 continue
             self._decode_step()
 

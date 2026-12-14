@@ -356,6 +356,7 @@ def test_edit_properties_offers_the_repair(qtbot, lib, tmp_path):
     panel.use_fix_btn.click()
     assert panel.fields["title"].text() == "テスト"
     panel.save_btn.click()
+    win.wait_jobs()                     # the tags are written behind a progress panel
     assert "テスト" in titles(win)
     # nothing garbled: no suggestion row, and Settings › Library › Find… says so
     win.edit_track(next(t for t in win.cache.tracks if t.title == "Known 0"))
@@ -388,6 +389,7 @@ def test_edit_several_songs_together(qtbot, lib, deck_db_path):
     p.chips["bandcamp"].click()
     win.grab()
     p.save_btn.click()
+    win.wait_jobs()                     # the tags are written behind a progress panel
     assert win.overlay is None
     ts = {t.display_title: t for t in win.cache.tracks}
     for name in want:
@@ -412,6 +414,7 @@ def test_edit_several_songs_can_write_tags_to_copies(qtbot, lib, tmp_path):
     p.fields["album"].setText("Album N (Deluxe)")
     p.tags.setChecked(True)
     p.save_btn.click()
+    win.wait_jobs()                     # the tags are written behind a progress panel
     for t in own:
         tags = read_tags(t.path)
         assert tags["album"] == "Album N (Deluxe)" and tags["title"].startswith("New ")

@@ -82,6 +82,7 @@ def test_edit_dialog_columns_sort_and_search(qtbot, lib, deck_db_path):
     p.fields["purchase_date"].setText("2024/3/5")
     p.fields["price"].setText("$9.99")
     p.save_btn.click()
+    win.wait_jobs()                     # the tags are written behind a progress panel
     assert win.overlay is None
     assert (t.label, t.catalog_no, t.purchase_date, t.price, t.currency) == (
         "Ninja Tune", "ZEN-001", "2024-03-05", 9.99, "USD")
@@ -93,6 +94,7 @@ def test_edit_dialog_columns_sort_and_search(qtbot, lib, deck_db_path):
     p = win.overlay.panel
     p.fields["purchase_date"].setText("someday")
     p.save_btn.click()
+    win.wait_jobs()                     # the tags are written behind a progress panel
     assert win.overlay is not None and p.fields["purchase_date"].property("invalid") is True
     win.close_overlay()
 
@@ -102,6 +104,7 @@ def test_edit_dialog_columns_sort_and_search(qtbot, lib, deck_db_path):
     assert p.fields["label"].placeholderText() == "Mixed"        # Song 1 has one, the others do not
     p.fields["price"].setText("1500")
     p.save_btn.click()
+    win.wait_jobs()                     # the tags are written behind a progress panel
     first = [x for x in win.cache.tracks if x.album == "First Album"]
     assert all(x.price == 1500.0 and (x.currency or "JPY") == "JPY" for x in first)
     assert track(win, "Song 1").label == "Ninja Tune"              # untouched by the album edit
@@ -127,5 +130,6 @@ def test_source_header_shows_total_spent(qtbot, lib):
         p.chips["bandcamp"].click()
         p.fields["price"].setText(str(int(price)))
         p.save_btn.click()
+        win.wait_jobs()                     # the tags are written behind a progress panel
     win.open_source("bandcamp")
     assert "¥2,000" in win.page.heading.lines()[1]

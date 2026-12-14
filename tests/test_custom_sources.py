@@ -133,6 +133,7 @@ def test_edit_dialog_quick_add_and_multi(qtbot, tmp_path, deck_db_path):
     assert p.source() == key
     win.grab()
     p.save_btn.click()
+    win.wait_jobs()                     # the tags are written behind a progress panel
     assert next(x for x in win.cache.tracks if x.id == t.id).source == key
     assert win.sidebar.src_rows[key].count == "1"
     # several songs at once
@@ -143,6 +144,7 @@ def test_edit_dialog_quick_add_and_multi(qtbot, tmp_path, deck_db_path):
     p2.add_edit.setText("Boomkat")
     k2 = p2.add_source_now()
     p2.save_btn.click()
+    win.wait_jobs()                     # the tags are written behind a progress panel
     assert [x.source for x in win.cache.tracks[1:3]] == [k2, k2]
     assert win.sidebar.src_rows[k2].count == "2"
 
@@ -156,6 +158,7 @@ def test_sidebar_search_page_and_manager(qtbot, tmp_path, deck_db_path):
     p = win.overlay.panel
     p.chips[key].click()
     p.save_btn.click()
+    win.wait_jobs()                     # the tags are written behind a progress panel
     row = win.sidebar.src_rows[key]
     assert row.text() == "Juno Download" and row.count == "1"
     assert list(win.sidebar.src_rows)[-1] == key                     # after the built-ins, in order

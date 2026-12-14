@@ -78,7 +78,7 @@ def test_organise_in_the_window_relocates_player_db_and_undo(qtbot, tmp_path, de
     win.pdb.record_play(str(s1))
     win._own_changed()
     deck_before = sha(deck_db_path)
-    p = win.open_organise()
+    p = _preview(win)
     assert p is not None and len(p.plan.moves) == 2 and p.move_btn.isEnabled()
     p.grab()
     p.move_btn.click()
@@ -101,7 +101,7 @@ def test_organise_in_the_window_relocates_player_db_and_undo(qtbot, tmp_path, de
 def test_nothing_to_organise_shows_a_toast(qtbot, tmp_path, deck_db_path):
     make_deck_db(deck_db_path, [])
     win = build(qtbot)
-    assert win.open_organise() is None and win.overlay is None
+    assert _preview(win) is None and win.overlay is None
 
 
 def test_artist_spellings_of_one_album_share_one_folder(tmp_path):
@@ -118,3 +118,11 @@ def test_artist_spellings_of_one_album_share_one_folder(tmp_path):
     p = organise.plan(ts, str(root), "artist_album_track", set())
     folders = {os.path.dirname(os.path.relpath(m.dst, root)) for m in p.moves}
     assert folders == {os.path.join("Porter Robinson", "Nurture"), os.path.join("Various Artists", "Mix")}
+
+
+def _preview(win):
+    """Edit › Organise files…: the plan is made on a worker thread; the preview panel (None when nothing opened)."""
+    win.open_organise()
+    win.wait_jobs()
+    ov = win.overlay
+    return ov.panel if ov is not None and hasattr(ov.panel, "move_btn") else None
