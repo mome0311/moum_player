@@ -105,6 +105,12 @@ JA = {
     "This file is not an image moum player can read (JPEG or PNG).":
         "このファイルは moum player が読める画像（JPEG または PNG）ではありません。",
     "The changes could not be saved: {detail}": "変更を保存できませんでした: {detail}",
+    "Saved to the moum player library, but the tags could not be written: {detail}":
+        "moum player のライブラリには保存しましたが、タグを書き込めませんでした: {detail}",
+    "Saved to the moum player library. Stopped: {i} of {n} files have the new tags, the rest were not changed.":
+        "moum player のライブラリには保存しました。中止したため、新しいタグになったのは{n}個中{i}個のファイルで、残りは変えていません。",
+    "Saved to the moum player library. The tags were not written because another task is running: use Edit › Write tags to files… later.":
+        "moum player のライブラリには保存しました。ほかの作業が実行中のため、タグは書き込んでいません。あとで 編集 › タグをファイルに書き込む… を使ってください。",
     "Saved to the moum player library, but the tags of {n} file(s) could not be written.":
         "moum player のライブラリには保存しましたが、{n}個のファイルにタグを書き込めませんでした。",
     "Saved. The tags of {n} file were written.": "保存しました。{n}個のファイルにタグを書き込みました。",
