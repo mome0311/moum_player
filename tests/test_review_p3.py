@@ -137,3 +137,37 @@ def test_write_files_reads_each_file_once_and_logs_what_it_overwrites(tmp_path, 
     assert tw._canon(real(p), ".flac")["title"] == "New"
     line = json.loads(log.read_text(encoding="utf-8").splitlines()[0])
     assert line["old"]["title"] == "Old"
+
+
+# ---- B19: a song that is not stored exactly as asked costs one pass over moum deck, not one per play ----------
+
+def test_deck_lookups_reuse_one_path_map_until_the_deck_changes(tmp_path, monkeypatch):
+    import sqlite3
+
+    from moum_player.library import deck_gain, deck_paths, deck_rescan
+    deck_paths.forget()
+    db = make_deck_db(tmp_path / "deck.db", [{"rel_path": "a.flac"}, {"rel_path": "b.flac"}])
+    c = sqlite3.connect(db)
+    c.execute("ALTER TABLE tracks ADD COLUMN auto_gain_db REAL")
+    c.execute("UPDATE tracks SET auto_gain_db=-3.5 WHERE rel_path='a.flac'")
+    c.commit()
+    c.close()
+    keyed = []
+    real = deck_paths.path_key
+    monkeypatch.setattr(deck_paths, "path_key", lambda p: keyed.append(p) or real(p))
+    other = "sub/../a.flac"                                  # the same file, not the stored string
+    assert deck_gain.read_deck_gain_db(db, other) == -3.5
+    first = len(keyed)
+    assert first == 2                                        # one pass over the two rows
+    assert deck_gain.read_deck_gain_db(db, other) == -3.5
+    assert deck_gain.read_deck_gain_db(db, "own/song.flac") is None    # moum player's own song
+    assert len(keyed) == first                               # no new pass
+    import time
+    time.sleep(0.01)
+    c = sqlite3.connect(db)
+    c.execute("INSERT INTO tracks (id, rel_path, added_at, auto_gain_db) VALUES (3, 'c.flac', '2026', -1.0)")
+    c.commit()
+    c.close()
+    assert deck_gain.read_deck_gain_db(db, "sub/../c.flac") == -1.0     # the deck changed: the map is rebuilt
+    assert len(keyed) == first + 3
+    deck_paths.forget()
