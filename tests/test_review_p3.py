@@ -318,3 +318,4 @@ def test_e2_a_failed_moum_deck_read_says_why_instead_of_reading_forever(qtbot, l
     assert len(calls) == 1                                       # not tried again on every repaint
     p.set_value("comment", not p.state["comment"])               # a change tries again
     qtbot.waitUntil(lambda: len(calls) == 2, timeout=5000)
+

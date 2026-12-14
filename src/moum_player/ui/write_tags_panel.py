@@ -11,6 +11,7 @@ from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 
 from ..library import tag_writer as tw
+from ..library.player_db import path_key
 from . import tidy
 from .edit_dialog import _Panel
 from .i18n import tr, trn
@@ -142,10 +143,13 @@ class WriteTagsPanel(_Panel):
         self._buttons(False)
         self.cancel_btn.setText(tr("Cancel"))
 
-    def set_preview(self, items: list, unreadable: int = 0) -> None:
-        """items: [(track, diff)] - the songs whose file differs from the library."""
+    def set_preview(self, items: list, unreadable: int = 0, pending: set | None = None) -> None:
+        """items: [(track, diff)] - the songs whose file differs from the library. pending: path keys of songs
+        edited while another task was running (their tags were not written then): listed first (review E4)."""
         self.state = "preview"
-        self.items = list(items)
+        pending = pending or set()
+        first = [it for it in items if path_key(it[0].path) in pending]
+        self.items = first + [it for it in items if path_key(it[0].path) not in pending]
         self.selected = set(range(len(self.items)))
         self._clear()
         for i, (t, d) in enumerate(self.items[:MAX_ROWS]):
@@ -159,7 +163,13 @@ class WriteTagsPanel(_Panel):
         self.body_lay.addStretch(1)
         n = len(self.items)
         self._sub(trn("{n} song differs from its file.", "{n} songs differ from their files.", n))
-        self.status.setText(tr("{n} file(s) could not be read.", n=unreadable) if unreadable else "")
+        notes = []
+        if first:
+            notes.append(trn("{n} song edited while another task was running is listed first.",
+                             "{n} songs edited while another task was running are listed first.", len(first)))
+        if unreadable:
+            notes.append(tr("{n} file(s) could not be read.", n=unreadable))
+        self.status.setText(" ".join(notes))
         self.cancel_btn.setText(tr("Cancel") if n else tr("Close"))
         self._buttons(True, tr("Write {n}", n=f"{n:,}") if n else tr("Write"), n > 0)
 
@@ -268,7 +278,7 @@ def open_write_tags(win):
         if state["job"] is not None and state["job"].cancel.is_set():
             closed()
             return
-        panel.set_preview(*r)
+        panel.set_preview(*r, pending=set(win.tags_pending))
 
     def write(idx):
         items = [panel.items[i] for i in idx]
@@ -282,6 +292,8 @@ def open_write_tags(win):
             return res
 
         def done(res):
+            if not isinstance(res, Exception):
+                win.tags_pending -= {path_key(p) for p in list(res.written) + list(res.unchanged)}
             if win.overlay is None or win.overlay.panel is not panel:
                 return
             if isinstance(res, Exception):

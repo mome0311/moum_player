@@ -250,6 +250,7 @@ class MainWindow(QMainWindow):
         self._quitting = False                               # a real quit (tray Exit, File > Exit): not hidden to the tray
         self._skip_wait = False                              # closing: "Close now" on the waiting note
         self._rescan_target = None                           # (target,) noted on the UI thread for workers (A20)
+        self.tags_pending: set[str] = set()                  # path keys whose edits are not in the files yet (E4)
         self._tray_max: bool | None = None                   # was the window maximized when it went to the tray?
         from .folder_watch_ui import WatchController
         from .tray import TrayController
@@ -2411,11 +2412,16 @@ class MainWindow(QMainWindow):
             self.request_deck_rescan(res.written)          # worker thread: deck_rescan has its own connection
             return res
 
+        keys = {path_key(it[0]) for it in items}
+
         def done(res, cancelled):
             if isinstance(res, Exception):
                 self.show_toast(tr("Saved to the moum player library, but the tags could not be written: {detail}",
                                    detail=str(res)), 6000, dot="WARN")
+                self.tags_pending |= keys
                 return
+            done_keys = {path_key(p) for p in list(res.written) + list(res.unchanged)}
+            self.tags_pending = (self.tags_pending | keys) - done_keys   # failed / stopped ones stay listed first
             for path, why in res.failed:
                 logger.info("tag write failed for %s: %s", path, why)
             written, failed = len(res.written), len(res.failed)
@@ -2431,8 +2437,11 @@ class MainWindow(QMainWindow):
 
         job = run_in_overlay(self, tr("Write tags to files"), tr("Writing the tags into the files…"), work, done)
         if job is None:                                    # another task is running: the library is saved anyway
+            self.tags_pending |= keys                      # Edit › Write tags to files… lists these first (E4)
+            logger.warning("tags not written (another task was running), %d file(s): %s", len(items),
+                           "; ".join(str(it[0]) for it in items))
             self.show_toast(tr("Saved to the moum player library. The tags were not written because another task "
-                               "is running: use Edit › Write tags to files… later."), 8000, dot="WARN")
+                               "is running: use Edit › Write tags to files… later (these songs are listed first there)."), 8000, dot="WARN")
         return job
 
     def _edit_tag_items(self, kind: str, tracks, changed: set, art) -> list:

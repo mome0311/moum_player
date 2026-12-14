@@ -701,3 +701,35 @@ def test_edit_writes_the_tags_on_a_worker_thread(qtbot, lib, monkeypatch):
     assert win.overlay is None and "tags of 1 file were written" in win.toast_text()
     assert tag_writer.read_tags(lib / "0.wav")["title"] == "Night Ferry"
     win.close()
+
+
+def test_e4_tags_not_written_while_busy_are_remembered_and_listed_first(qtbot, lib, monkeypatch):
+    """Review E4: an Edit save while another task runs keeps the library but not the files; those songs are
+    remembered and Edit › Write tags to files… lists them first, then forgets them once written."""
+    from moum_player.library import tag_writer as tw
+    from moum_player.library.player_db import path_key
+    from moum_player.ui import bg_job
+
+    win = build(qtbot)
+    t = track(win, "Song 6")
+    win.edit_track(t)
+    p = win.overlay.panel
+    p.tags.setChecked(False)                                     # library only: the file now differs
+    p.fields["title"].setText("Glass Harbour")
+    p.save_btn.click()
+    win.wait_jobs()
+    monkeypatch.setattr(bg_job, "busy", lambda w: True)          # "another task is running"
+    assert win._write_edit_tags([(t.path, tw.values_from_track(t), None)]) is None
+    assert "listed first" in win.toast.message
+    assert win.tags_pending == {path_key(t.path)}
+    monkeypatch.undo()
+    panel = win.open_write_tags()
+    win.wait_jobs()
+    qtbot.waitUntil(lambda: panel.state == "preview", timeout=5000)
+    assert panel.items and panel.items[0][0] is t
+    assert "edited while another task was running" in panel.status.text()
+    panel.write_btn.click()
+    win.wait_jobs()
+    qtbot.waitUntil(lambda: panel.state == "result", timeout=5000)
+    assert win.tags_pending == set()
+    win.close()

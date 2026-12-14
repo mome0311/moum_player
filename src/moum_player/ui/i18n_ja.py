@@ -109,8 +109,8 @@ JA = {
         "moum player のライブラリには保存しましたが、タグを書き込めませんでした: {detail}",
     "Saved to the moum player library. Stopped: {i} of {n} files have the new tags, the rest were not changed.":
         "moum player のライブラリには保存しました。中止したため、新しいタグになったのは{n}個中{i}個のファイルで、残りは変えていません。",
-    "Saved to the moum player library. The tags were not written because another task is running: use Edit › Write tags to files… later.":
-        "moum player のライブラリには保存しました。ほかの作業が実行中のため、タグは書き込んでいません。あとで 編集 › タグをファイルに書き込む… を使ってください。",
+    "Saved to the moum player library. The tags were not written because another task is running: use Edit › Write tags to files… later (these songs are listed first there).":
+        "moum player のライブラリには保存しました。ほかの作業が実行中のため、タグは書き込んでいません。あとで 編集 › タグをファイルに書き込む… を使ってください（この曲は先頭に並びます）。",
     "Saved to the moum player library, but the tags of {n} file(s) could not be written.":
         "moum player のライブラリには保存しましたが、{n}個のファイルにタグを書き込めませんでした。",
     "Saved. The tags of {n} file were written.": "保存しました。{n}個のファイルにタグを書き込みました。",
@@ -1014,7 +1014,7 @@ JA.update({
     "Show in folder": "フォルダーで表示", "Settings…": "設定…", "Exit": "終了",
     "Edit properties…": "プロパティを編集…", "Find": "検索", "Select all": "すべて選択", "Copy": "コピー",
     "Remove from library": "ライブラリから削除", "Merge artist names…": "アーティスト名を統一…",
-    "Organise files…": "ファイルを整理…", "Convert…": "変換…", "Write tags to files…": "タグをファイルに書き込む…",
+    "Organise files…": "ファイルを整理…", "Convert…": "変換…", "Write tags to files…": "タグをファイルに書き込む…", "{n} song edited while another task was running is listed first.": "ほかの作業の実行中に編集した{n}曲を先頭に並べています。", "{n} songs edited while another task was running are listed first.": "ほかの作業の実行中に編集した{n}曲を先頭に並べています。",
     "Find duplicates…": "重複を探す…", "Find missing files…": "見つからないファイルを探す…",
     "Find missing covers…": "ジャケットのないアルバムを探す…", "Complete missing tags…": "足りないタグを補う…",
     "Show queue": "キューを表示", "Dark mode": "ダークモード", "Zoom in": "拡大", "Zoom out": "縮小",
