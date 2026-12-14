@@ -171,3 +171,44 @@ def test_deck_lookups_reuse_one_path_map_until_the_deck_changes(tmp_path, monkey
     assert deck_gain.read_deck_gain_db(db, "sub/../c.flac") == -1.0     # the deck changed: the map is rebuilt
     assert len(keyed) == first + 3
     deck_paths.forget()
+
+
+# ---- B19: a big player.db is not read whole at every start; removing songs reads only those rows --------------
+
+def test_big_player_db_runs_the_quick_check_once_a_week(tmp_path, monkeypatch):
+    import sqlite3
+
+    from moum_player.library import player_db as P
+    f = tmp_path / "player.db"
+    P.PlayerDB(f).close()
+    checks = []
+    real = P.PlayerDB._quick_check_due
+
+    def due(self):
+        r = real(self)
+        checks.append(r)
+        return r
+
+    monkeypatch.setattr(P.PlayerDB, "_quick_check_due", due)
+    monkeypatch.setattr(P.PlayerDB, "QUICK_CHECK_ALWAYS_BYTES", 0)       # count this one as big
+    P.PlayerDB(f).close()                                                # checked when it was made (small then)
+    P.PlayerDB(f).close()
+    assert checks == [False, False]
+    c = sqlite3.connect(f)
+    c.execute("UPDATE meta SET value='0' WHERE key='quick_check_at'")    # a week (and more) ago
+    c.commit()
+    c.close()
+    P.PlayerDB(f).close()
+    assert checks == [False, False, True]
+    P.PlayerDB(f).close()
+    assert checks == [False, False, True, False]
+
+
+def test_remove_library_reads_only_the_rows_it_removes(tmp_path):
+    from moum_player.library.player_db import LibRow, PlayerDB, path_key
+    db = PlayerDB(tmp_path / "player.db")
+    db.add_library([LibRow(path=f"/m/{i}.flac") for i in range(5)])
+    gone = db.remove_library([path_key("/m/1.flac"), path_key("/m/3.flac"), path_key("/m/none.flac")])
+    assert sorted(r.path for r in gone) == ["/m/1.flac", "/m/3.flac"]
+    assert [r.path for r in db.library_rows()] == ["/m/0.flac", "/m/2.flac", "/m/4.flac"]
+    db.close()
