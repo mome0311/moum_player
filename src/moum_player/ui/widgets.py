@@ -1088,7 +1088,7 @@ class Toast(QWidget):
         self.message, self.kind, self.dot_token = text, kind, dot
         self.dot.token = dot
         self.label.setText(text)
-        self.setToolTip(text)
+        self.setToolTip(plain_tip(text))           # review R1 after S8: never HTML
         self.setAccessibleName(text)
         self.setAccessibleDescription(", ".join(tr(a[0]) for a in actions))
         for b in self.buttons:

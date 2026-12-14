@@ -57,7 +57,6 @@ class NoticesPanel(QWidget):
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.viewport().setAutoFillBackground(False)
         self.text = QLabel()
-        self.text.setTextFormat(Qt.TextFormat.PlainText)     # never HTML (review S8)
         self.text.setTextFormat(Qt.TextFormat.MarkdownText)
         self.text.setText(notices_text())
         self.text.setWordWrap(True)

@@ -500,10 +500,12 @@ def _unknown_triggers(conn: sqlite3.Connection, extras: DeckExtras) -> list[str]
             if _norm_sql(sql) not in known]
 
 
-def _refuse_unknown(names: list[str]) -> None:
+def _refuse_unknown(names: list[str], extras: DeckExtras) -> None:
     if names:
-        raise UnknownTrigger("the moum deck library on the drive has triggers moum player does not know "
+        exc = UnknownTrigger("the moum deck library on the drive has triggers moum player does not know "
                              f"({', '.join(names[:3])}); nothing was changed on the drive")
+        exc.no_schema = not extras.schema_sql        # this PC's deck library could not be read: nothing to compare
+        raise exc
 
 
 def check_store(root: str | Path, extras: DeckExtras) -> None:
@@ -522,7 +524,7 @@ def check_store(root: str | Path, extras: DeckExtras) -> None:
         return
     finally:
         conn.close()
-    _refuse_unknown(names)
+    _refuse_unknown(names, extras)
 
 
 def _create(db: Path, extras: DeckExtras) -> sqlite3.Connection:
@@ -532,7 +534,7 @@ def _create(db: Path, extras: DeckExtras) -> sqlite3.Connection:
     conn.execute("PRAGMA trusted_schema = OFF")      # a view or trigger on the drive may not call unsafe functions
     if not fresh:
         try:
-            _refuse_unknown(_unknown_triggers(conn, extras))
+            _refuse_unknown(_unknown_triggers(conn, extras), extras)
         except UnknownTrigger:
             conn.close()
             raise

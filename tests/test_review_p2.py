@@ -330,3 +330,45 @@ def test_cover_embed_skips_unreadable_files_and_is_in_the_undo_log(tmp_path, mon
     assert len(batches) == 1                                    # Edit > Undo tag writes… can take it back
     tw.restore_batch(log, batches[0])
     assert real(a) is None
+
+
+# ---- notes on the security fix (R1-R4 of review-fix-review-security) ------------------------------------------------
+
+def test_toast_tooltip_is_never_html(qtbot):
+    from PySide6.QtWidgets import QWidget
+
+    from moum_player.ui.widgets import Toast
+    host = QWidget()
+    qtbot.addWidget(host)
+    t = Toast(host)
+    t.show_message("<b>Bold</b> title")
+    assert t.toolTip() != "<b>Bold</b> title" and "&lt;b&gt;" in t.toolTip()
+
+
+def test_unknown_trigger_says_when_this_pcs_deck_could_not_be_read(tmp_path):
+    from moum_player.library import export_deck_usb as usb
+    from moum_player.library.export_common import DeckExtras
+    db = usb.store_path(tmp_path)
+    db.parent.mkdir(parents=True)
+    c = sqlite3.connect(db)
+    c.executescript("CREATE TABLE t (a); CREATE TRIGGER x AFTER INSERT ON t BEGIN SELECT 1; END;")
+    c.close()
+    with pytest.raises(usb.UnknownTrigger) as e:
+        usb.check_store(tmp_path, DeckExtras())
+    assert e.value.no_schema
+
+
+def test_ffmpeg_mirror_rate_limit_has_a_clear_message(tmp_path, monkeypatch):
+    import urllib.error
+
+    from moum_player import ffmpeg_setup as fs
+
+    def fake(url, dest, progress, cancel, limit=None):
+        if url == fs.MIRROR_URL:
+            raise fs.InstallError("could not download ffmpeg: 403") from urllib.error.HTTPError(url, 403, "", {}, None)
+        Path(dest).write_text("0" * 64)
+
+    monkeypatch.setattr(fs, "_download", fake)
+    monkeypatch.setattr(fs, "can_install", lambda: True)
+    with pytest.raises(fs.InstallError, match="too many requests"):
+        fs.install()

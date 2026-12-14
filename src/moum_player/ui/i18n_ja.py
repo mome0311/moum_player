@@ -280,12 +280,23 @@ JA = {
     "{n:,} songs were edited in moum deck after the preview, so moum deck's values were kept for them. See the log.":
         "{n:,} 曲はプレビューのあとに moum deck で編集されていたため、moum deck の値を残しました。詳しくはログを見てください。",
     "The drive's library was not changed": "ドライブのライブラリーは変更していません",
-    "The moum deck library on this drive contains extra database rules (triggers) that moum deck does not create, so "
-    "moum player did not touch the drive. Use a drive you exported to yourself, or delete the .moum_deck folder on it "
-    "first.":
-        "このドライブの moum deck ライブラリーには、moum deck が作らないデータベースの仕掛け（トリガー）が入っているため、"
-        "ドライブには手を付けていません。自分で書き出したドライブを使うか、先にドライブの .moum_deck フォルダーを削除してください。",
+    "moum player could not read moum deck's library on this PC, so it could not check the moum deck library on this "
+    "drive and did not touch the drive. Open moum deck once, close it, and try again.":
+        "この PC の moum deck のライブラリーを読めなかったため、ドライブの moum deck ライブラリーを確かめられず、"
+        "ドライブには手を付けていません。moum deck を一度開いて閉じてから、もう一度試してください。",
+    "The moum deck library on this drive contains database rules (triggers) that moum deck on this PC does not "
+    "create, so moum player did not touch the drive. Open moum deck and export to this drive once from there, or use "
+    "another drive. Deleting the .moum_deck folder on the drive also works, but the playlists and cues on the drive "
+    "are then lost.":
+        "このドライブの moum deck ライブラリーには、この PC の moum deck が作らないデータベースの仕掛け（トリガー）が"
+        "入っているため、ドライブには手を付けていません。moum deck を開いてこのドライブへ一度書き出すか、別のドライブを"
+        "使ってください。ドライブの .moum_deck フォルダーを削除しても書き出せますが、ドライブ上のプレイリストや cue は"
+        "消えます。",
     "the checksum on the GitHub mirror could not be read": "GitHub のミラーのチェックサムを読み取れませんでした",
+    "GitHub, where the checksum is checked, cannot be reached right now (too many requests from this network): try "
+    "again later":
+        "チェックサムを確かめる GitHub のミラーに今つながりません（このネットワークからの接続が多すぎます）。"
+        "しばらくしてからもう一度試してください",
     "the checksum on gyan.dev and the one on its GitHub mirror differ (a new version may be coming out: try again later)":
         "gyan.dev と GitHub のミラーでチェックサムが違います（新しい版の公開中かもしれません。しばらくしてからもう一度試してください）",
     "ffmpeg.exe was not found in the download": "ダウンロードしたファイルに ffmpeg.exe がありません",

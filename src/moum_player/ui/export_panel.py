@@ -1686,9 +1686,16 @@ class ExportPanel(QWidget):
             self.show_step("error")
         elif isinstance(out, UnknownTrigger):      # the drive's library was made somewhere else: left alone
             s["error_title"] = tr("The drive's library was not changed")
-            s["error"] = tr("The moum deck library on this drive contains extra database rules (triggers) that moum deck "
-                            "does not create, so moum player did not touch the drive. Use a drive you exported to "
-                            "yourself, or delete the .moum_deck folder on it first.")
+            if getattr(out, "no_schema", False):     # review R3: say the real cause
+                s["error"] = tr("moum player could not read moum deck's library on this PC, so it could not check the "
+                                "moum deck library on this drive and did not touch the drive. Open moum deck once, "
+                                "close it, and try again.")
+            else:
+                s["error"] = tr("The moum deck library on this drive contains database rules (triggers) that moum deck "
+                                "on this PC does not create, so moum player did not touch the drive. Open moum deck "
+                                "and export to this drive once from there, or use another drive. Deleting the "
+                                ".moum_deck folder on the drive also works, but the playlists and cues on the drive "
+                                "are then lost.")
             self.show_step("error")
         elif isinstance(out, Exception):
             s["error_title"] = tr("Export failed")
