@@ -269,32 +269,32 @@ JA = {
     "the download is larger than expected": "ダウンロードが想定より大きいため中止しました",
     "the published checksum could not be read": "公開されているチェックサムを読み取れませんでした",
     "the download does not match its published checksum": "ダウンロードしたファイルが公開チェックサムと一致しません",
-    "Songs of the iTunes library on another computer: {n}": "ネットワーク上の別の PC にある iTunes ライブラリーの曲: {n}",
+    "Songs of the iTunes library on another computer: {n}": "ネットワーク上の別の PC にある iTunes ライブラリの曲: {n}",
     "Include them": "含める",
     "Include songs on other computers": "別の PC にある曲を含める",
     "Songs on other computers": "別の PC にある曲",
     "{n:,} song of this library is on another computer in the network. moum player has not opened that location: "
     "opening it sends your Windows sign-in to that computer. Include it only if you know the computer.":
-        "このライブラリーの {n:,} 曲は、ネットワーク上の別の PC にあります。開くとその PC に Windows のサインイン情報が送られるため、"
+        "このライブラリの {n:,} 曲は、ネットワーク上の別の PC にあります。開くとその PC に Windows のサインイン情報が送られるため、"
         "moum player はまだ開いていません。知っている PC の場合だけ含めてください。",
     "{n:,} songs of this library are on another computer in the network. moum player has not opened that location: "
     "opening it sends your Windows sign-in to that computer. Include them only if you know the computer.":
-        "このライブラリーの {n:,} 曲は、ネットワーク上の別の PC にあります。開くとその PC に Windows のサインイン情報が送られるため、"
+        "このライブラリの {n:,} 曲は、ネットワーク上の別の PC にあります。開くとその PC に Windows のサインイン情報が送られるため、"
         "moum player はまだ開いていません。知っている PC の場合だけ含めてください。",
     "{n:,} song was edited in moum deck after the preview, so moum deck's values were kept for it. See the log.":
         "{n:,} 曲はプレビューのあとに moum deck で編集されていたため、moum deck の値を残しました。詳しくはログを見てください。",
     "{n:,} songs were edited in moum deck after the preview, so moum deck's values were kept for them. See the log.":
         "{n:,} 曲はプレビューのあとに moum deck で編集されていたため、moum deck の値を残しました。詳しくはログを見てください。",
-    "The drive's library was not changed": "ドライブのライブラリーは変更していません",
+    "The drive's library was not changed": "ドライブのライブラリは変更していません",
     "moum player could not read moum deck's library on this PC, so it could not check the moum deck library on this "
     "drive and did not touch the drive. Open moum deck once, close it, and try again.":
-        "この PC の moum deck のライブラリーを読めなかったため、ドライブの moum deck ライブラリーを確かめられず、"
+        "この PC の moum deck のライブラリを読めなかったため、ドライブの moum deck ライブラリを確かめられず、"
         "ドライブには手を付けていません。moum deck を一度開いて閉じてから、もう一度試してください。",
     "The moum deck library on this drive contains database rules (triggers) that moum deck on this PC does not "
     "create, so moum player did not touch the drive. Open moum deck and export to this drive once from there, or use "
     "another drive. Deleting the .moum_deck folder on the drive also works, but the playlists and cues on the drive "
     "are then lost.":
-        "このドライブの moum deck ライブラリーには、この PC の moum deck が作らないデータベースの仕掛け（トリガー）が"
+        "このドライブの moum deck ライブラリには、この PC の moum deck が作らないデータベースの仕掛け（トリガー）が"
         "入っているため、ドライブには手を付けていません。moum deck を開いてこのドライブへ一度書き出すか、別のドライブを"
         "使ってください。ドライブの .moum_deck フォルダーを削除しても書き出せますが、ドライブ上のプレイリストや cue は"
         "消えます。",
@@ -435,6 +435,7 @@ JA = {
     "Songs are named like this: {path}": "名前の例: {path}",
     "{n} songs, kept where they are": "{n}曲（今の場所のまま）",
     "{n} songs copied to {path}": "{n}曲を {path} にコピーしました",
+    "{n} songs added to the library ({copied} copied to {path})": "{n}曲をライブラリに追加しました（{path} へのコピーは{copied}曲）",
     "({n} of them were already there)": "（うち {n}曲はすでにありました）",
     "{count} duplicate was not imported": "重複 {count}曲は取り込んでいません",
     "{count} duplicates were not imported": "重複 {count}曲は取り込んでいません",
@@ -470,6 +471,7 @@ JA = {
         "moum player で取り込んだ曲は、すべてタグどおりの場所にあります。",
     "The files were not moved: {detail}": "ファイルは移動していません: {detail}",
     "Finishing the running task before moum player closes…": "moum player を閉じる前に、実行中の作業を終えています…",
+    "Close now": "待たずに閉じる",
     "Moved {n} file to match its tags.": "{n}個のファイルをタグに合わせて移動しました。",
     "Moved {n} files to match their tags.": "{n}個のファイルをタグに合わせて移動しました。",
     "{n} file(s) could not be moved.": "{n}個のファイルは移動できませんでした。",
@@ -1122,16 +1124,16 @@ JA.update({
     "Something went wrong": "問題が発生しました", "Cancelled": "キャンセルしました",
     "IMPORT FROM": "取り込み元", "FOUND": "見つかった数", "NOT IMPORTED": "取り込まないもの", "SKIPPED": "スキップ",
     "GARBLED TAGS": "文字化けしたタグ", "FAILED": "失敗", "NOT SAVED": "保存できなかったもの", "MOUM DECK": "MOUM DECK",
-    "NOT IN LIBRARY": "ライブラリーにないファイル", "IMPORTED": "追加した曲",
+    "NOT IN LIBRARY": "ライブラリにないファイル", "IMPORTED": "追加した曲",
     "FROM": "取得元", "SIZE": "サイズ", "LICENCE": "ライセンス", "SAVED TO": "保存先",
     "Keep in place": "今の場所のまま", "Copy and organise": "コピーして整理",
     "{n} file was copied into {path} but is not in moum player's library, e.g. {name}. Import that folder again "
     "(Keep in place) to add it.":
-        "{n}個のファイルは {path} にコピーされましたが、moum player のライブラリーに入っていません（例: {name}）。"
+        "{n}個のファイルは {path} にコピーされましたが、moum player のライブラリに入っていません（例: {name}）。"
         "そのフォルダーを「今の場所のまま」でもう一度取り込むと追加されます。",
     "{n} files were copied into {path} but are not in moum player's library, e.g. {name}. Import that folder again "
     "(Keep in place) to add them.":
-        "{n}個のファイルは {path} にコピーされましたが、moum player のライブラリーに入っていません（例: {name}）。"
+        "{n}個のファイルは {path} にコピーされましたが、moum player のライブラリに入っていません（例: {name}）。"
         "そのフォルダーを「今の場所のまま」でもう一度取り込むと追加されます。",
     "Artist / Album / 01 Title": "アーティスト / アルバム / 01 タイトル", "Artist / Album / Title": "アーティスト / アルバム / タイトル",
     "Artist - Album / 01 Title": "アーティスト - アルバム / 01 タイトル",

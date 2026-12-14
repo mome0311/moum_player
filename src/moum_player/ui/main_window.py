@@ -235,6 +235,7 @@ class MainWindow(QMainWindow):
         self.autostart = Autostart()                         # Settings > General > Open at sign-in (tests: a fake backend)
         self._quitting = False                               # a real quit (tray Exit, File > Exit): not hidden to the tray
         self._shutdown_done = False                          # the shutdown steps run once
+        self._skip_wait = False                              # closing: "Close now" on the waiting note
         self._tray_max: bool | None = None                   # was the window maximized when it went to the tray?
         from .folder_watch_ui import WatchController
         from .tray import TrayController
@@ -4046,26 +4047,59 @@ class MainWindow(QMainWindow):
         super().closeEvent(e)
 
     SHUTDOWN_WAIT = 600.0                             # seconds; past it the app closes anyway (and says so in the log)
+    SESSION_END_WAIT = 5.0                            # while Windows logs off / shuts down: do not hold it up
 
     def wait_threads(self, threads, limit: float | None = None) -> bool:
         """Closing: wait for worker threads that change files (they stop between files after a cancel), with a
-        note on screen, so their results are stored (review A10). Only past `limit` does the app close without
-        them, with a warning in the log. True when they all finished."""
-        limit = self.SHUTDOWN_WAIT if limit is None else limit
+        note on screen, so their results are stored (review A10). The window cannot be used meanwhile (no new task
+        can start); the note has a button to close without waiting. Only past `limit` (a few seconds while the OS
+        logs off) or on that button does the app close without them, with a warning in the log. True when they all
+        finished."""
+        if limit is None:
+            limit = self.SESSION_END_WAIT if self._saving_session() else self.SHUTDOWN_WAIT
+        if not any(t.is_alive() for t in threads):
+            return True
         start = time.monotonic()
         noted = False
-        while any(t.is_alive() for t in threads):
-            waited = time.monotonic() - start
-            if not noted and waited > 0.3:
-                noted = True
-                self.show_toast(tr("Finishing the running task before moum player closes…"), 0, dot="ACC")
-            if waited > limit:
-                logger.warning("closing: a task did not finish within %.0f s; its result is not stored", limit)
-                return False
-            for t in threads:
-                t.join(0.05)
-            QApplication.processEvents()
-        return True
+        self._skip_wait = False
+        locked = self._lock_for_wait()
+        try:
+            while any(t.is_alive() for t in threads):
+                waited = time.monotonic() - start
+                if not noted and waited > 0.3:
+                    noted = True
+                    self.show_toast(tr("Finishing the running task before moum player closes…"), 0,
+                                    [(tr("Close now"), self._close_without_waiting, False)], dot="ACC")
+                if self._skip_wait or waited > limit:
+                    why = "the user chose to close now" if self._skip_wait else f"it did not finish within {limit:g} s"
+                    logger.warning("closing: a task is still running (%s); its result is not stored", why)
+                    return False
+                for t in threads:
+                    t.join(0.05)
+                QApplication.processEvents()
+            return True
+        finally:
+            for wdg in locked:
+                wdg.setEnabled(True)
+            if noted:
+                self._hide_toasts()
+
+    def _close_without_waiting(self) -> None:
+        self._skip_wait = True
+
+    def _lock_for_wait(self) -> list:
+        """Everything but the toast is disabled while closing waits for a task: nothing new can be started."""
+        locked = []
+        root = self.centralWidget()
+        widgets = [w for w in (root.findChildren(QWidget, options=Qt.FindChildOption.FindDirectChildrenOnly)
+                               if root is not None else []) if w is not self.toast]
+        if self.menuWidget() is not None and self.menuWidget() is not root:
+            widgets.append(self.menuWidget())
+        for wdg in widgets:
+            if wdg.isEnabled():
+                wdg.setEnabled(False)
+                locked.append(wdg)
+        return locked
 
     @staticmethod
     def _saving_session() -> bool:
