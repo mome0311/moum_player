@@ -131,6 +131,7 @@ class MainWindow(QMainWindow):
         self._deck_db = Path(deck_db) if deck_db else None
         self._deck_watch: DeckChangeWatcher | None = None
         self._lib_stale = False
+        self._lib_reading = None                 # the periodic refresh reading moum deck in the background
         self._db_state = lm.MISSING
         self._db_detail = ""
         self.view = settings.get("last_view") if settings.get("last_view") in VIEWS else "songs"
@@ -848,7 +849,10 @@ class MainWindow(QMainWindow):
         custom = self.settings.get("deck_db_path")
         return Path(custom) if custom else paths.default_deck_db_path()
 
-    def load_library(self, force: bool = False) -> None:
+    def load_library(self, force: bool = False, background: bool = False) -> None:
+        """Read moum deck's library and show it. `background` (the periodic refresh after deck changed): the
+        read runs on a worker thread and the result is applied here when it is done (review A9: a large
+        library froze the window every time moum deck wrote)."""
         if getattr(self, "_shutdown_done", False) or getattr(self, "_closing", False):
             return                                   # a late timer / job signal must not reopen moum deck's DB
         rl = getattr(self, "deck_relink", None)
@@ -862,8 +866,35 @@ class MainWindow(QMainWindow):
             w = self._deck_watch = DeckChangeWatcher(path)
         if not force and not self._lib_stale and self.cache.status == lm.OK and not w.poll():
             return
+        if getattr(self, "_lib_reading", None) is not None:
+            if background:
+                return                           # a read is under way: its result is about to be shown
+            self._lib_reading = None             # a forced read now: the running one's result is dropped
         w.arm()                                  # baseline before the read (see DeckChangeWatcher)
+        if background:
+            from ..library import skip_folders
+
+            skip = () if self._skip_off else skip_folders.current()
+            token = object()
+            self._lib_reading = token
+
+            def done(data):
+                if self._lib_reading is not token:
+                    return                       # a forced read came meanwhile (or the window is closing)
+                self._lib_reading = None
+                rl_now = getattr(self, "deck_relink", None)
+                if (isinstance(data, Exception) or path != self.deck_db_path()
+                        or (rl_now is not None and rl_now.running)):
+                    self._lib_stale = True       # tried again on the next tick (a relink reloads by itself)
+                    return
+                self._show_library(data, w)
+
+            self.run_job(lambda _rep, _cancelled: read_library(path, skip_names=skip), done)
+            return
         data = read_library(path, skip_names=()) if self._skip_off else read_library(path)
+        self._show_library(data, w)
+
+    def _show_library(self, data, w) -> None:
         startup_log.mark("deck_db_read")
         self._last_read = datetime.datetime.now()
         # splash "Checking N files" (D11): the player's own values applied + the library cache built
@@ -3156,7 +3187,7 @@ class MainWindow(QMainWindow):
         if self._reload_ticks >= 30:
             self._reload_ticks = 0
             if self.settings.get("deck_auto_refresh") or self._lib_stale:
-                self.load_library()
+                self.load_library(background=True)
             self.retry_deck_pending()                 # time-gated (DECK_RETRY_SEC); a no-op without pending
 
     def _on_event(self, ev: tuple) -> None:
