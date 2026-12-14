@@ -11,7 +11,7 @@ from moum_player import win_taskbar
 
 
 def test_version_and_app_id():
-    assert moum_player.__version__ == "1.3.7"
+    assert moum_player.__version__ == "1.3.8"
     assert moum_player.APP_USER_MODEL_ID
 
 
