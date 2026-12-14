@@ -95,7 +95,7 @@ def test_cancel_is_the_callers_event(qtbot):
     assert seen == [True] and job.cancel is ev
 
 
-def test_a_worker_belonging_to_a_deleted_panel_drops_its_result(qtbot):
+def test_a_worker_whose_panel_is_deleted_drops_what_arrives_later(qtbot):
     import shiboken6
     from PySide6.QtCore import QEvent
     from PySide6.QtWidgets import QWidget
@@ -104,17 +104,53 @@ def test_a_worker_belonging_to_a_deleted_panel_drops_its_result(qtbot):
 
     def work(job):
         go.wait(5)
+        job.report("late progress")
+        job.send("late rows")
         return "late"
 
-    job = Worker(work, parent=panel, on_done=got.append).start()
+    job = Worker(work, owner=panel, on_progress=got.append, on_batch=got.append, on_done=got.append).start()
     panel.deleteLater()
     QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
-    assert not shiboken6.isValid(job)           # the panel and its worker are gone
+    assert not shiboken6.isValid(panel) and shiboken6.isValid(job)     # the worker is not the panel's child (W1)
     go.set()
-    assert job.join(5)
-    for _ in range(5):
+    deliver(job)
+    assert got == [] and job.delivered
+
+
+def test_a_panel_deleted_while_its_worker_emits_does_not_crash(qtbot):
+    """Review W1: a panel closed while its job is still reporting. As a Qt child of the panel the worker could be
+    destroyed in the middle of an emit (a segmentation fault, sometimes); owned by nobody it always lives on."""
+    from PySide6.QtCore import QEventLoop, QObject, QTimer
+
+    class Panel(QObject):
+        def on_prog(self, _v):
+            pass
+
+    jobs, loop, state = [], QEventLoop(), {"i": 0}
+
+    def work(job):
+        for k in range(3000):
+            job.report(k)
+            if job.cancelled():
+                break
+
+    def step():
+        if state["i"] >= 80:
+            loop.quit()
+            return
+        p = Panel()
+        jobs.append(Worker(work, owner=p, on_progress=p.on_prog).start())
+        QTimer.singleShot(1, p.deleteLater)
+        state["i"] += 1
+        QTimer.singleShot(3, step)
+
+    QTimer.singleShot(0, step)
+    loop.exec()
+    for job in jobs:
+        job.cancel.set()
+        assert job.join(5)
+    for _ in range(20):
         QApplication.processEvents()
-    assert got == []
 
 
 def test_one_worker_class_runs_every_background_thread():
@@ -163,3 +199,42 @@ def test_closing_during_an_import_waits_and_stores_the_copied_songs(qtbot, lib, 
     assert not p.job.is_alive()
     copied = sorted(f.resolve() for f in paths.default_music_dir().rglob("*") if f.is_file())
     assert copied and sorted(Path(s).resolve() for s in stored) == copied
+
+
+# ---- review W2, W3: closing also waits for a lookup, and stores the last batches of the jobs it stops -------------
+
+def test_closing_waits_for_an_online_lookup_and_hands_over_its_result(qtbot):
+    from moum_player.ui import online_tools
+    from test_p2_ui import build
+    win = build(qtbot)
+    got = []
+
+    def work(job):
+        for _ in range(250):
+            if job.cancelled():
+                return "stopped"
+            time.sleep(0.02)
+        return "done"
+
+    online_tools._start(win, work, on_fin=got.append)
+    win._quitting = True
+    win.close()
+    assert got == ["stopped"]
+
+
+def test_closing_stores_a_batch_that_arrives_while_the_jobs_stop(qtbot):
+    from test_p2_ui import build
+    win = build(qtbot)
+    got, done = [], []
+
+    def work(job):
+        while not job.cancelled():
+            time.sleep(0.01)
+        time.sleep(0.2)                                  # the last values, after the cancel
+        job.send({"k": {"bpm": 128.0}})
+        return 1
+
+    win.start_worker(work, done.append, batch=got.append)
+    win._quitting = True
+    win.close()
+    assert got == [{"k": {"bpm": 128.0}}] and done == []   # the batch is stored; the result no longer used

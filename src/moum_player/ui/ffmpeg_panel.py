@@ -176,7 +176,7 @@ class FfmpegPanel(Panel):
         def work(job):
             return self.installer(progress=lambda d, t: job.report((int(d), int(t))), cancel=job.cancelled)
 
-        self.job = Worker(work, name="ffmpeg-install", cancel=self._cancel, parent=self,
+        self.job = Worker(work, name="ffmpeg-install", cancel=self._cancel, owner=self,
                           expected=(ffmpeg_setup.Cancelled, ffmpeg_setup.InstallError),
                           on_progress=lambda a: self._on_progress(*a), on_done=self._on_finished,
                           on_failed=self._on_error).start()

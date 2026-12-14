@@ -607,7 +607,7 @@ class ExportPanel(QWidget):
                 return _STOPPED
             except Exception:  # noqa: BLE001 - the destination cannot be read: no plan (can_export says so)
                 return None
-        job = Worker(body, name="moum-export-plan", parent=self,
+        job = Worker(body, name="moum-export-plan", owner=self,
                      on_progress=lambda a: self._on_plan_progress(key, *a),
                      on_done=lambda p: p is _STOPPED or self._on_planned(key, p))
         self._plan_run = (key, job.cancel, job, counts)
@@ -706,7 +706,7 @@ class ExportPanel(QWidget):
             except Exception as exc:  # noqa: BLE001 - shown on the panel instead of "Reading…" forever (E2)
                 logger.warning("moum deck plan failed", exc_info=True)
                 return str(exc) or type(exc).__name__
-        job = Worker(body, name="moum-export-sync-plan", parent=self, on_done=lambda p: self._on_synced(key, p))
+        job = Worker(body, name="moum-export-sync-plan", owner=self, on_done=lambda p: self._on_synced(key, p))
         self._sync_run = (key, job)
         job.start()
 
@@ -1607,7 +1607,7 @@ class ExportPanel(QWidget):
         from ..library.deck_sync import DeckBusy
 
         # an exception is shown on the error screen (DeckBusy: moum deck is open - not worth a warning in the log)
-        self.job = Worker(lambda job: work(job.report), name="moum-export", cancel=self._cancel, parent=self,
+        self.job = Worker(lambda job: work(job.report), name="moum-export", cancel=self._cancel, owner=self,
                           expected=(DeckBusy,), on_progress=self._on_progress, on_done=self._on_finished,
                           on_failed=self._on_finished).start()
 

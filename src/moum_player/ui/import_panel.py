@@ -497,7 +497,7 @@ class ImportPanel(Panel):
         return self.job is not None and self.job.running()
 
     def _start(self, work, name: str, done, expected=(), batch=None) -> None:
-        self.job = Worker(work, name=name, cancel=self._cancel, parent=self, expected=expected,
+        self.job = Worker(work, name=name, cancel=self._cancel, owner=self, expected=expected,
                           on_progress=lambda a: self._on_progress(*a), on_batch=batch, on_done=done,
                           on_failed=self._on_error).start()
 
