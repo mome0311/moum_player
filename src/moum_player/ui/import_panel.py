@@ -439,7 +439,10 @@ class ImportPanel(_Panel):
         else:
             self._head(tr("Import finished"), trn("{n:,} song added", "{n:,} songs added", n))
         items = []
-        if self.opts["mode"] == "copy":
+        if self.opts["mode"] == "copy" and self.unsaved:     # copied is not added: say both (review N2)
+            items.append(("IMPORTED", tr("{n} songs added to the library ({copied} copied to {path})", n=f"{n:,}",
+                                         copied=f"{len(res.added):,}", path=breakable(self.opts["dest"]))))
+        elif self.opts["mode"] == "copy":
             items.append(("IMPORTED", tr("{n} songs copied to {path}", n=f"{n:,}", path=breakable(self.opts["dest"]))
                           + (" " + tr("({n} of them were already there)", n=f"{res.reused:,}") if res.reused else "")))
         else:

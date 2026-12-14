@@ -25,8 +25,13 @@ logger = logging.getLogger(__name__)
 BUSY_TIMEOUT_MS = 2000
 
 
-def _deck_rel_paths(conn: sqlite3.Connection, wanted: dict[str, str]) -> list[str]:
+def _deck_rel_paths(conn: sqlite3.Connection, wanted: dict[str, str], db_path=None) -> list[str]:
     """wanted: {path_key: file path} -> the tracks.rel_path strings (exactly as stored) of the deck songs."""
+    if db_path is not None:                       # a map built once per state of the database (review B19)
+        from .deck_paths import rel_path_index
+
+        index = rel_path_index(conn, db_path)
+        return list(dict.fromkeys(index[k] for k in wanted if k in index))
     found: dict[str, str] = {}
     names = {os.path.basename(p).lower() for p in wanted.values()}
     # one pass over the table; a cheap file-name test first, the real test is path_key
@@ -71,7 +76,7 @@ def request_rescan(db_path, paths, busy_ms: int | None = None, watcher=None) -> 
             have = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
             if "rescan_requests" not in have or "tracks" not in have:
                 return 0
-            rels = _deck_rel_paths(conn, wanted)
+            rels = _deck_rel_paths(conn, wanted, db)
             if not rels:
                 return 0
             now = datetime.datetime.now(datetime.timezone.utc).isoformat()

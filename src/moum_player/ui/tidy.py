@@ -309,9 +309,9 @@ def open_organise(win):
 
     def work(step, cancelled):
         step(0, 1)
-        p = organise.plan(songs, root, layout, deck, playing, remix_dir=rd, cancel=cancelled)
-        if p.deck_moves and not cancelled() and _deck_blocked(db):   # moum deck's songs only move while it is closed
-            p = organise.plan(songs, root, layout, deck, playing, remix_dir=rd, cancel=cancelled, hold_deck=True)
+        hold = bool(deck) and _deck_blocked(db)          # moum deck's songs only move while it is closed; looked at
+        p = organise.plan(songs, root, layout, deck, playing, remix_dir=rd, cancel=cancelled,   # first, so the
+                          hold_deck=hold)                                                       # files are read once (E3)
         step(1, 1)
         return None if cancelled() else p
 

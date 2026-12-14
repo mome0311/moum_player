@@ -382,9 +382,11 @@ class PlayerDB:
             logger.info("player.db is version %s (this app: %s): read-only", ver, SCHEMA_VERSION)
             self._load_sources()
             return
-        res = c.execute("PRAGMA quick_check").fetchone()
-        if not res or res[0] != "ok":
-            raise _Damaged(f"quick_check: {res[0] if res else '?'}")
+        checked = self._quick_check_due()
+        if checked:
+            res = c.execute("PRAGMA quick_check").fetchone()
+            if not res or res[0] != "ok":
+                raise _Damaged(f"quick_check: {res[0] if res else '?'}")
         mode = c.execute("PRAGMA journal_mode=WAL").fetchone()[0]
         if str(mode).lower() != "wal":
             logger.info("player.db journal mode stays %s", mode)
@@ -406,7 +408,22 @@ class PlayerDB:
             finally:
                 c.execute("PRAGMA foreign_keys=ON")
         self._set_meta()
+        if checked:
+            c.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('quick_check_at', ?)", (str(int(time.time())),))
         self._load_sources()
+
+    QUICK_CHECK_ALWAYS_BYTES = 32 * 1024 * 1024      # a small library is checked at every start (a few ms)
+    QUICK_CHECK_EVERY = 7 * 24 * 3600                # a big one once a week: the check reads the whole file
+
+    def _quick_check_due(self) -> bool:
+        """Review B19: PRAGMA quick_check reads the whole file, which slowed the start of a big library."""
+        try:
+            if self.path.stat().st_size < self.QUICK_CHECK_ALWAYS_BYTES:
+                return True
+            row = self.conn.execute("SELECT value FROM meta WHERE key='quick_check_at'").fetchone()
+            return row is None or time.time() - int(row[0]) >= self.QUICK_CHECK_EVERY
+        except (OSError, sqlite3.Error, TypeError, ValueError):
+            return True
 
     @classmethod
     def _already(cls, c, v: int, stmt: str) -> bool:
@@ -858,13 +875,24 @@ class PlayerDB:
     def _has(self, table: str) -> bool:
         return self.conn is not None and bool(self._columns(table))
 
-    def library_rows(self) -> list[LibRow]:
+    def library_rows(self, keys=None) -> list[LibRow]:
+        """All songs of the player's own library, or only those whose path key is in `keys`."""
         if not self._has("library"):
             return []
         cols = self._columns("library")
         want = [c for c in _LIB_COLS if c in cols]
         out = []
-        for r in self.conn.execute(f"SELECT id, {', '.join(want)} FROM library ORDER BY id"):
+        sql = f"SELECT id, {', '.join(want)} FROM library"
+        if keys is None or "path_key" not in cols:
+            rows = self.conn.execute(sql + " ORDER BY id")
+        else:
+            keys = list(dict.fromkeys(keys))
+            rows = []
+            for i in range(0, len(keys), 500):
+                part = keys[i:i + 500]
+                rows += self.conn.execute(f"{sql} WHERE path_key IN ({', '.join('?' * len(part))})", part).fetchall()
+            rows.sort(key=lambda r: r[0])
+        for r in rows:
             d = dict(zip(want, r[1:]))
             if not isinstance(d.get("path"), str) or not d["path"]:
                 continue
@@ -940,6 +968,7 @@ class PlayerDB:
         self._check_writable()
         c = self.conn
         n = 0
+        has = {t: self._has(t) for t in ("library", "tracks", "play_state", "moves")}   # once, not per song (B19)
         try:
             c.execute("BEGIN IMMEDIATE")
             for old, new in moves:
@@ -947,11 +976,11 @@ class PlayerDB:
                 if ok == nk:
                     if old != new:
                         for table in ("library", "tracks"):
-                            if self._has(table):
+                            if has[table]:
                                 c.execute(f"UPDATE {table} SET path=? WHERE path_key=?", (str(new), ok))
                     continue
                 for table, has_path in (("library", True), ("tracks", True), ("play_state", False)):
-                    if not self._has(table):
+                    if not has[table]:
                         continue
                     if c.execute(f"SELECT 1 FROM {table} WHERE path_key=?", (nk,)).fetchone() is not None:
                         if table == "library":
@@ -963,9 +992,10 @@ class PlayerDB:
                         cur = c.execute(f"UPDATE {table} SET path_key=? WHERE path_key=?", (nk, ok))
                     if table == "library":
                         n += cur.rowcount
-                if self._has("library"):
+                if has["library"]:
                     c.execute("UPDATE library SET missing=0 WHERE path_key=?", (nk,))
-                self._record_move(old, new, ok, nk)
+                if has["moves"]:
+                    self._record_move(old, new, ok, nk)
             c.execute("COMMIT")
         except Exception as exc:
             try:
@@ -980,8 +1010,6 @@ class PlayerDB:
     def _record_move(self, old: str, new: str, ok: str, nk: str) -> None:
         """(inside relocate's transaction) remember old -> new for moum deck's row; a chain A -> B -> C is kept as
         A -> C, a move back to the start drops the record."""
-        if not self._has("moves"):
-            return
         c = self.conn
         cur = c.execute("UPDATE moves SET new_key=?, new_path=?, moved_at=? WHERE new_key=?", (nk, str(new), _now(), ok))
         c.execute("DELETE FROM moves WHERE old_key=new_key")
@@ -1081,7 +1109,7 @@ class PlayerDB:
         The files are not touched."""
         self._check_writable()
         keys = set(keys)
-        gone = [r for r in self.library_rows() if r.key in keys]
+        gone = [r for r in self.library_rows(keys) if r.key in keys]    # only those rows are read (B19)
         try:
             self.conn.execute("BEGIN IMMEDIATE")
             for r in gone:

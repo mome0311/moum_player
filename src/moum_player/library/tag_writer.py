@@ -26,6 +26,8 @@ import base64
 import hashlib
 import os
 import re
+import shutil
+import sys
 import threading
 from pathlib import Path
 
@@ -301,30 +303,32 @@ _PATH_LOCKS: dict[str, threading.Lock] = {}
 _PATH_LOCKS_LOCK = threading.Lock()
 
 
-def _path_lock(p: Path) -> threading.Lock:
+def _path_lock(p: Path) -> threading.RLock:
     """One lock per file: two writes to the same song (an online tool in a worker and the edit dialog) run one
     after the other, and the second one reads what the first one wrote (review B17)."""
     key = os.path.normcase(os.path.abspath(str(p)))
     with _PATH_LOCKS_LOCK:
         lock = _PATH_LOCKS.get(key)
         if lock is None:
-            lock = _PATH_LOCKS[key] = threading.Lock()
+            lock = _PATH_LOCKS[key] = threading.RLock()    # write_files holds it across its read and the write
         return lock
 
 
 def write_tags(path: str | Path, values: dict, cover: bytes | None = None, drop_cover: bool = False,
-               date_raw: str | None = None) -> bool:
+               date_raw: str | None = None, current: dict | None = None) -> bool:
     """See _write_tags; writes to the same file never overlap."""
     with _path_lock(Path(path)):
-        return _write_tags(path, values, cover, drop_cover, date_raw)
+        return _write_tags(path, values, cover, drop_cover, date_raw, current)
 
 
 def _write_tags(path: str | Path, values: dict, cover: bytes | None = None, drop_cover: bool = False,
-                date_raw: str | None = None) -> bool:
+                date_raw: str | None = None, current: dict | None = None) -> bool:
     """Write `values` (keys of FIELDS) and, when given, the front `cover` (JPEG / PNG bytes) into the file.
     `drop_cover` removes the front cover instead. Only what differs from the file is written. True = the file was rewritten, False = nothing to change.
     A changed year replaces only the year part of a full date tag ("2019-05-12" -> "2020-05-12"); `date_raw` (used
     by the undo) is a full date written as it is when its year is the year being written.
+    `current`: the file's canonical values, already read under this file's lock (write_files reads them for the
+    undo log; the file is not parsed twice - review B16).
     Raises TagWriteError."""
     p = Path(path)
     ext = p.suffix.lower()
@@ -338,7 +342,7 @@ def _write_tags(path: str | Path, values: dict, cover: bytes | None = None, drop
     if not os.access(p, os.W_OK):
         raise TagWriteError("the file is read-only")
     try:
-        cur = _canon(_open(p), ext)
+        cur = current if current is not None else _canon(_open(p), ext)
         totals = {"track_total": vals.get("track_total", cur["track_total"]),
                   "disc_total": vals.get("disc_total", cur["disc_total"])}
         vals = {k: v for k, v in vals.items() if not _same(k, v, cur[k])}
@@ -354,7 +358,6 @@ def _write_tags(path: str | Path, values: dict, cover: bytes | None = None, drop
             drop_cover = False
         if not vals and not cover and not drop_cover:
             return False
-        import shutil
         import tempfile
 
         # a name of its own (not an audio extension: no scanner picks it up), never shared with another write
@@ -363,6 +366,7 @@ def _write_tags(path: str | Path, values: dict, cover: bytes | None = None, drop
         tmp = Path(tmp_name)
         try:
             shutil.copyfile(p, tmp)
+            _keep_file_info(p, tmp)
             if date_raw and vals.get("year") and str(date_raw).strip()[:4] == str(vals["year"]):
                 vals["_date"] = str(date_raw).strip()
             _write_file(tmp, ext, vals, cover, drop_cover)
@@ -385,6 +389,45 @@ def _write_tags(path: str | Path, values: dict, cover: bytes | None = None, drop
     except Exception as exc:  # noqa: BLE001 - mutagen raises many kinds
         raise TagWriteError(str(exc) or exc.__class__.__name__) from exc
     return True
+
+
+def _keep_file_info(src: Path, tmp: Path) -> None:
+    """The rewritten file keeps the original's permission bits (mkstemp makes the copy readable by its owner only:
+    review N3) and, on Windows, its creation date, which some tools show as the date added (review B23). Best
+    effort: a failure here never stops the write."""
+    try:
+        shutil.copymode(src, tmp)
+    except OSError:
+        pass
+    if sys.platform == "win32":
+        try:
+            _copy_creation_time(src, tmp)
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def _copy_creation_time(src: Path, dst: Path) -> None:
+    import ctypes
+    from ctypes import wintypes
+
+    st = os.stat(src)
+    ns = getattr(st, "st_birthtime_ns", None) or st.st_ctime_ns     # Windows: st_ctime is the creation time
+    ticks = ns // 100 + 116444736000000000                          # 100 ns steps since 1601-01-01
+    ft = wintypes.FILETIME(ticks & 0xFFFFFFFF, ticks >> 32)
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateFileW.restype = wintypes.HANDLE
+    k32.CreateFileW.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD,
+                                wintypes.DWORD, wintypes.HANDLE)
+    k32.SetFileTime.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.FILETIME), ctypes.POINTER(wintypes.FILETIME),
+                                ctypes.POINTER(wintypes.FILETIME))
+    k32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    h = k32.CreateFileW(str(dst), 0x100, 0x7, None, 3, 0x80, None)  # FILE_WRITE_ATTRIBUTES, share all, OPEN_EXISTING
+    if h in (None, wintypes.HANDLE(-1).value):
+        return
+    try:
+        k32.SetFileTime(h, ctypes.byref(ft), None, None)
+    finally:
+        k32.CloseHandle(h)
 
 
 def _write_file(tmp: Path, ext: str, vals: dict, cover: bytes | None, drop_cover: bool = False) -> None:
@@ -755,38 +798,40 @@ def write_files(items, log: str | Path | None = None, cancel=None, progress=None
             res.cancelled = True
             break
         logged = False
+        cur = None
         try:
-            if log is not None and can_write(path):
-                try:
-                    cur, raw_date, old_cov = _snapshot(Path(path), cover)
-                except TagWriteError as exc:                # no snapshot = no undo record = no write
-                    raise TagWriteError(str(exc)) from exc
-                if cur is not None:
-                    want = _norm({k: v for k, v in values.items() if k in FIELDS})
-                    changes = [k for k, v in want.items() if not _same(k, v, cur[k])]
-                    new_sha = hashlib.sha1(cover).hexdigest() if cover else ""
-                    cov_change = bool(cover) and new_sha != cur["cover_sha"]
-                    if changes or cov_change:
-                        old = {k: cur[k] for k in changes}
-                        new = {k: want[k] for k in changes}
-                        if cov_change:
-                            old["cover_sha"], new["cover_sha"] = cur["cover_sha"], new_sha
-                        try:
-                            with _LOG_LOCK:                 # a concurrent trim must not drop the cover in between
-                                saved = _save_cover(Path(log), old_cov) if cov_change and old_cov else ""
-                                if saved:
-                                    batch_covers.add(saved)
-                                _log_old(Path(log), path, old, batch, new,
-                                         old_date=raw_date if "year" in changes else "", old_cover=saved)
-                            logged = True
-                        except OSError as exc:
-                            raise TagWriteError(f"the old values could not be logged ({exc.strerror or exc})") from exc
-            if write_tags(path, values, cover):
-                res.written.append(str(path))
-            else:
-                res.unchanged.append(str(path))
-                if logged:
-                    _mark_undone(Path(log), batch, path)
+            with _path_lock(Path(path)):                      # the logged values are the ones that are overwritten
+                if log is not None and can_write(path):
+                    try:
+                        cur, raw_date, old_cov = _snapshot(Path(path), cover)
+                    except TagWriteError as exc:                # no snapshot = no undo record = no write
+                        raise TagWriteError(str(exc)) from exc
+                    if cur is not None:
+                        want = _norm({k: v for k, v in values.items() if k in FIELDS})
+                        changes = [k for k, v in want.items() if not _same(k, v, cur[k])]
+                        new_sha = hashlib.sha1(cover).hexdigest() if cover else ""
+                        cov_change = bool(cover) and new_sha != cur["cover_sha"]
+                        if changes or cov_change:
+                            old = {k: cur[k] for k in changes}
+                            new = {k: want[k] for k in changes}
+                            if cov_change:
+                                old["cover_sha"], new["cover_sha"] = cur["cover_sha"], new_sha
+                            try:
+                                with _LOG_LOCK:                 # a concurrent trim must not drop the cover in between
+                                    saved = _save_cover(Path(log), old_cov) if cov_change and old_cov else ""
+                                    if saved:
+                                        batch_covers.add(saved)
+                                    _log_old(Path(log), path, old, batch, new,
+                                             old_date=raw_date if "year" in changes else "", old_cover=saved)
+                                logged = True
+                            except OSError as exc:
+                                raise TagWriteError(f"the old values could not be logged ({exc.strerror or exc})") from exc
+                if write_tags(path, values, cover, current=cur):
+                    res.written.append(str(path))
+                else:
+                    res.unchanged.append(str(path))
+                    if logged:
+                        _mark_undone(Path(log), batch, path)
         except TagWriteError as exc:
             res.failed.append((str(path), str(exc)))
             if logged:                                  # the file was not changed: nothing to undo

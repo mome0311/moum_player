@@ -885,3 +885,25 @@ def _preview(win):
     win.wait_jobs()
     ov = win.overlay
     return ov.panel if ov is not None and hasattr(ov.panel, "move_btn") else None
+
+
+def test_e3_with_moum_deck_open_the_files_are_looked_at_once(qtbot, tmp_path, deck_db_path, monkeypatch):
+    from moum_player.library import organise
+    from moum_player.ui import tidy
+
+    calls = []
+    real = organise.plan
+
+    def counting(*a, **k):
+        calls.append(k.get("hold_deck", False))
+        return real(*a, **k)
+    monkeypatch.setattr(tidy.organise, "plan", counting)
+    w = make_world(qtbot, tmp_path, deck_db_path)
+    q = _hold(deck_db_path)
+    try:
+        p = _preview(w.win)
+        assert p is not None and p.deck_note.text().startswith("1 moum deck song is not moved")
+        assert calls == [True]                                                 # one look, already holding deck's songs
+    finally:
+        q.unlock()
+    w.win.close()

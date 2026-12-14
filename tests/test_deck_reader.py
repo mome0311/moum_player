@@ -124,7 +124,10 @@ def test_connection_is_read_only_and_only_selects(deck_db_path, monkeypatch):
     assert uris and "mode=ro" in uris[0]
     assert "PRAGMA query_only=ON" in log
     for sql in log:
-        assert sql.lstrip().upper().startswith(("SELECT", "PRAGMA")), sql
+        assert sql.lstrip().upper().startswith(("SELECT", "PRAGMA", "BEGIN", "COMMIT")), sql
+    # songs and playlists are read in one read transaction (review B22)
+    assert log.index("BEGIN") < min(i for i, s in enumerate(log) if s.upper().startswith("SELECT"))
+    assert log[-1] == "COMMIT"
     assert not any(s.upper().startswith("PRAGMA") and "=" in s and "query_only" not in s for s in log)
 
 

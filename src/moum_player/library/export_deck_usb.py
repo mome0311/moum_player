@@ -844,6 +844,26 @@ def _prune_dirs(folder: Path, stop: Path) -> None:
         return
 
 
+def _backup_db(src_path: Path, target: Path) -> None:
+    """A consistent copy of a SQLite file (review B20): read-only source opened by a proper file: URI (a # ? % in the
+    path is not taken as URI syntax), the copy written next to the target and put in place only when complete (a
+    failure leaves the previous copy whole), and both connections closed whatever happens (no file stays open on
+    the drive, so it can be ejected)."""
+    from contextlib import closing
+
+    tmp = target.with_name(target.name + ".part")
+    try:
+        with closing(sqlite3.connect(src_path.resolve().as_uri() + "?mode=ro", uri=True)) as src, \
+                closing(sqlite3.connect(tmp)) as dst:
+            src.backup(dst)
+        os.replace(tmp, target)
+    finally:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+
+
 def _copy_player_data(root: Path, opts: Options, log: list[str]) -> None:
     """Backup / Another PC: player.db (a consistent copy, WAL included), settings.json, the covers."""
     dest = root / ".moum_player"
@@ -854,11 +874,7 @@ def _copy_player_data(root: Path, opts: Options, log: list[str]) -> None:
             continue
         try:
             if fp.suffix == ".db":
-                src = sqlite3.connect(f"file:{fp.as_posix()}?mode=ro", uri=True)
-                dst = sqlite3.connect(dest / fp.name)
-                src.backup(dst)
-                dst.close()
-                src.close()
+                _backup_db(fp, dest / fp.name)
             else:
                 shutil.copy2(fp, dest / fp.name)
             log.append(f"PLAYER    {fp.name}")
