@@ -48,8 +48,7 @@ class ShutdownMixin:
         if not any(t.is_alive() for t in threads):
             return True
         start = time.monotonic()
-        noted = False
-        self._skip_wait = False
+        noted = False                     # _skip_wait stays set: "Close now" skips the later waits too (review N1)
         locked = self._lock_for_wait()
         try:
             while any(t.is_alive() for t in threads):

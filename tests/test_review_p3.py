@@ -77,6 +77,21 @@ def test_close_now_on_the_note_ends_the_wait_and_the_window_is_locked_meanwhile(
     QApplication.processEvents()
 
 
+def test_close_now_also_skips_the_next_wait(qtbot, deck_db_path):
+    """N1: after "Close now", a second task that is still running (a conversion after a move) is not waited
+    for again - the user already chose to close."""
+    from test_p2_ui import build
+    make_deck_db(deck_db_path, [])
+    win = build(qtbot)
+    win._close_without_waiting()                   # pressed during an earlier wait
+    t = threading.Thread(target=time.sleep, args=(5,), daemon=True)
+    t.start()
+    t0 = time.monotonic()
+    assert win.wait_threads([t], limit=30) is False
+    assert time.monotonic() - t0 < 1
+    assert win.transport.isEnabled() and win.transport.parentWidget().isEnabled()
+
+
 # ---- N2: "copied" and "added" are told apart when copies could not be saved ---------------------------------
 
 def test_import_done_says_added_and_copied_apart(qtbot, deck_db_path):
@@ -154,6 +169,7 @@ def test_deck_lookups_reuse_one_path_map_until_the_deck_changes(tmp_path, monkey
     c.execute("UPDATE tracks SET auto_gain_db=-3.5 WHERE rel_path='a.flac'")
     c.commit()
     c.close()
+    _age(db, 60)                                             # written a minute ago, not just now
     keyed = []
     real = deck_paths.path_key
     monkeypatch.setattr(deck_paths, "path_key", lambda p: keyed.append(p) or real(p))
@@ -172,6 +188,49 @@ def test_deck_lookups_reuse_one_path_map_until_the_deck_changes(tmp_path, monkey
     c.close()
     assert deck_gain.read_deck_gain_db(db, "sub/../c.flac") == -1.0     # the deck changed: the map is rebuilt
     assert len(keyed) == first + 3
+    deck_paths.forget()
+
+
+def _age(db, seconds):
+    import os
+    for f in (db, db.with_name(db.name + "-wal")):
+        if f.exists():
+            st = f.stat()
+            os.utime(f, (st.st_atime - seconds, st.st_mtime - seconds))
+
+
+def test_deck_path_map_is_not_kept_while_the_deck_was_just_written(tmp_path, monkeypatch):
+    """P3 (B19): on a drive with coarse file times (FAT: 2 s) two commits within that time can leave the same time
+    and size. A map read from a file changed in the last few seconds is used once and not kept."""
+    import os
+    import sqlite3
+
+    from moum_player.library import deck_paths
+    deck_paths.forget()
+    db = make_deck_db(tmp_path / "deck.db", [{"rel_path": "a.flac"}])
+    st = db.stat()
+    coarse = (int(time.time()) // 2) * 2                     # a FAT time, a moment ago
+    os.utime(db, ns=(st.st_atime_ns, coarse * 10**9))
+    size = db.stat().st_size
+
+    def read():
+        c = sqlite3.connect(db)
+        try:
+            return deck_paths.rel_path_index(c, db)
+        finally:
+            c.close()
+
+    assert set(read()) == {deck_paths.path_key("a.flac")}
+    c = sqlite3.connect(db)                                  # another commit, same size, same coarse time
+    c.execute("UPDATE tracks SET rel_path='b.flac' WHERE rel_path='a.flac'")
+    c.commit()
+    c.close()
+    os.utime(db, ns=(st.st_atime_ns, coarse * 10**9))
+    assert db.stat().st_size == size
+    assert set(read()) == {deck_paths.path_key("b.flac")}   # not the map kept from before
+    _age(db, 60)
+    assert set(read()) == {deck_paths.path_key("b.flac")}
+    assert deck_paths._CACHE                                 # an older file: its map is kept
     deck_paths.forget()
 
 

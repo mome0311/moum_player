@@ -147,3 +147,21 @@ def test_an_old_settings_file_keeps_ogg_off(tmp_path):
     s.set("volume", 0.5)
     assert "ogg" not in Settings(f).get("import_types")
     assert "ogg" in Settings(tmp_path / "new.json").get("import_types")
+
+
+def test_a_folder_of_only_ogg_songs_is_not_added_to_moum_deck(tmp_path):
+    """Review O4: moum deck cannot play OGG, so an import adds to moum deck only the folders that hold a song it
+    can play; the folders still go to Settings › Library."""
+    only_ogg, mixed = tmp_path / "only_ogg", tmp_path / "mixed"
+    only_ogg.mkdir()
+    mixed.mkdir()
+    _write(only_ogg / "one.ogg", title="One")
+    _write(only_ogg / "two.opus", "OPUS", 48000, title="Two")
+    _write(mixed / "three.ogg", title="Three")
+    sf.write(str(mixed / "four.wav"), np.zeros((4410, 2), dtype="float32"), 44100)
+    r = importer.scan([str(only_ogg), str(mixed)], types=importer.DEFAULT_TYPES)
+    res = importer.run(r, "link")
+    assert len(res.added) == 4 and sorted(res.folders) == sorted([str(only_ogg), str(mixed)])
+    assert res.deck_folders == [str(mixed)]
+    ogg_only = importer.run(importer.scan([str(only_ogg)], types=importer.DEFAULT_TYPES), "link")
+    assert ogg_only.folders == [str(only_ogg)] and ogg_only.deck_folders == []

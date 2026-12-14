@@ -396,6 +396,7 @@ JA = {
         "起動後と 1日 1回、見つからないファイル・重複・文字化け・アーティスト名の表記揺れ・ジャケットのない"
         "アルバムを数えます。何も変更しません。",
     "Not added (turned off).": "追加していません（オフになっています）。",
+    "Not added: moum deck cannot play OGG songs.": "追加していません（moum deck は OGG の曲を再生できません）。",
     "moum player will add the folder when you open it next time.": "次に moum player を開いたときにフォルダーを追加します。",
     "Added {path}. moum deck picks the songs up when it scans the folder.":
         "{path} を追加しました。moum deck がフォルダーをスキャンすると曲が現れます。",

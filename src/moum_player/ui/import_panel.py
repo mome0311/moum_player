@@ -467,6 +467,8 @@ class ImportPanel(Panel):
             return tr("Nothing to add.")
         if not self.opts["deck"]:
             return tr("Not added (turned off).")
+        if not res.deck_folders:
+            return tr("Not added: moum deck cannot play OGG songs.")
         if link is None:
             return tr("moum player will add the folder when you open it next time.")
         if link.status == deck_link.ADDED:
@@ -547,9 +549,9 @@ class ImportPanel(Panel):
                 res = importer.run(scan_res, o["mode"], o["dest"], o["layout"], o["duplicates"], o["fix"],
                                    on_rows=lambda rows, fx: b.batch.emit(rows, fx), progress=prog,
                                    cancel=self._cancel.is_set, remix_dir=o.get("remix_dir"), known_albums=o.get("known_albums"))
-                if o["deck"] and res.folders and not res.cancelled:
+                if o["deck"] and res.deck_folders and not res.cancelled:
                     b.progress.emit("deck", 0, 0, "")
-                    link = deck_link.register_folders(deck_db, res.folders)
+                    link = deck_link.register_folders(deck_db, res.deck_folders)
             except Exception as exc:  # noqa: BLE001
                 b.failed.emit(f"unexpected error: {exc}")
                 return

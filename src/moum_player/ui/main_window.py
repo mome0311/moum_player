@@ -193,7 +193,7 @@ class MainWindow(ActionsMixin, FrameMixin, ShellMixin, LibraryMixin, NavigationM
         self._quitting = False                               # a real quit (tray Exit, File > Exit): not hidden to the tray
         self._skip_wait = False                              # closing: "Close now" on the waiting note
         self._rescan_target = None                           # (target,) noted on the UI thread for workers (A20)
-        self.tags_pending: set[str] = set()                  # path keys whose edits are not in the files yet (E4)
+        self._tags_pending = self._load_tags_pending()       # path keys whose edits are not in the files yet (E4)
         self._tray_max: bool | None = None                   # was the window maximized when it went to the tray?
         from .folder_watch_ui import WatchController
         from .tray import TrayController

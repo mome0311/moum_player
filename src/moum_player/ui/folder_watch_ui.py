@@ -114,7 +114,7 @@ class WatchController:
                 out.fixes.update(res.fixes)
                 out.folders += [(f, mode) for f in res.folders]
                 if mode == "copy" and res.added and opts["deck"]:
-                    out.deck_folders += res.folders
+                    out.deck_folders += res.deck_folders
             if out.deck_folders:
                 out.link = deck_link.register_folders(opts["deck_db"], out.deck_folders)
             if not cancelled():

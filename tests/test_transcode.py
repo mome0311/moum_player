@@ -167,7 +167,8 @@ def test_ffmpeg_command_lines():
 def test_ffmpeg_route_with_a_fake_ffmpeg(tmp_path, monkeypatch):
     """No real ffmpeg needed: a stand-in program that just writes the output file."""
     fake = tmp_path / "fake_ffmpeg.py"
-    fake.write_text("import sys\nopen(sys.argv[-1],'wb').write(b'M4A')\n", encoding="utf-8")
+    fake.write_text("import sys\nout = sys.argv[-1]\nassert out.startswith('file:')\n"
+                    "open(out[5:],'wb').write(b'M4A')\n", encoding="utf-8")
     monkeypatch.setattr(T, "find_ffmpeg", lambda: "fake")
     real = T.subprocess.Popen
     monkeypatch.setattr(T.subprocess, "Popen", lambda cmd, **kw: real([sys.executable, str(fake), *cmd[1:]], **kw))
@@ -177,3 +178,25 @@ def test_ffmpeg_route_with_a_fake_ffmpeg(tmp_path, monkeypatch):
     assert out.read_bytes() == b"M4A" and _leftovers(tmp_path) == []
     out2 = T.encode_pcm(_frames(1000), 44100, tmp_path / "p.m4a", "alac")
     assert out2.exists() and _leftovers(tmp_path) == []
+
+
+def test_ffmpeg_gets_files_with_the_file_protocol(tmp_path, monkeypatch):
+    """A name like "concat:..." or "subfile,..." is never read by ffmpeg as another protocol: every path goes in as
+    file:<path> (review note on OGG). With a real ffmpeg: a file whose name has ":" and "," converts and plays."""
+    from moum_player.audio import sources as S
+    assert S.ffmpeg_path_arg("C:\\Music\\a.ogg") == "file:C:\\Music\\a.ogg"
+    assert S.ffmpeg_path_arg(tmp_path / "a.ogg") == "file:" + str(tmp_path / "a.ogg")
+    if S.find_ffmpeg() is None:
+        pytest.skip("no ffmpeg")
+    monkeypatch.setattr(T, "read_source_tags", lambda s: ({}, None))
+    d = tmp_path / "concat:x,subfile,y"
+    d.mkdir()
+    src = write_audio(d / "a:b,c.wav", 3000)
+    out = T.encode_file(src, d / "a:b,c.m4a", "alac", {"bit_depth": 16})
+    assert out.exists() and out.stat().st_size > 0 and _leftovers(d) == []
+    s = S.FfmpegSource(str(out), 44100, 3000 / 44100)
+    try:
+        got = s.read(1000)
+    finally:
+        s.close()
+    assert len(got) > 0
