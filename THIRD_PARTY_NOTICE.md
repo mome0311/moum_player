@@ -12,17 +12,25 @@ This is a project decision, not legal advice.
   SIL Open Font License 1.1 (`src/moum_player/ui/fonts/OFL.txt`). Used unmodified.
   Details: `src/moum_player/ui/fonts/THIRD_PARTY_NOTICE.md`.
 
-## Python dependencies (installed by pip, not bundled)
+## Python dependencies
+
+Installed by pip when moum player runs from source. **The Windows installer (Setup.exe) bundles them**,
+with the Python runtime, in `<install folder>\python`; each package keeps its own license files there
+(`python\Lib\site-packages\<package>-<version>.dist-info`). Qt and the other LGPL parts stay separate
+DLLs and modules, so they can be replaced.
 
 | Package | License |
 |---|---|
-| PySide6 / Qt for Python | LGPL-3.0 (Qt itself: LGPL-3.0 / GPL / commercial) |
-| sounddevice | MIT (uses PortAudio, MIT-style) |
-| soundfile | BSD-3-Clause (uses libsndfile, LGPL-2.1+; the wheel bundles libsndfile) |
-| numpy | BSD-3-Clause |
+| Python (the Windows "embeddable" runtime, from python.org; Windows installer only) | PSF License 2.0. It includes OpenSSL, libffi, SQLite, bzip2, xz, zlib, expat and mpdecimal under their own permissive licenses, listed at https://docs.python.org/3/license.html |
+| PySide6 / Qt for Python (`PySide6_Essentials` and `shiboken6`) | LGPL-3.0 (Qt itself: LGPL-3.0 / GPL / commercial) |
+| sounddevice | MIT (uses PortAudio, MIT-style; the Windows wheel bundles PortAudio) |
+| soundfile | BSD-3-Clause (uses libsndfile, LGPL-2.1+; the wheel bundles libsndfile and the codec libraries it uses for Ogg Vorbis / Opus, FLAC and MP3) |
+| numpy | BSD-3-Clause (the Windows wheel bundles OpenBLAS, BSD-3-Clause, and the GCC runtime, GPL-3.0 with the runtime library exception) |
 | mutagen (https://github.com/quodlibet/mutagen) | GPL-2.0-or-later. Reads embedded album artwork (`library/artwork.py`); nothing is written to files |
 | truststore (https://github.com/sethmlarson/truststore) | MIT. Lets the online lookups (MusicBrainz, Cover Art Archive) verify HTTPS certificates with the operating system's certificate store (`library/online_lookup.py`) |
-| pytest, pytest-qt | MIT |
+| cffi, pycparser (needed by sounddevice / soundfile) | MIT, BSD-3-Clause |
+| typing_extensions (needed by soundfile) | PSF License 2.0 |
+| pytest, pytest-qt (tests only; not in the Windows installer) | MIT |
 
 Licenses are listed from knowledge of these projects, not re-verified against each release; check
 before distributing a build.
