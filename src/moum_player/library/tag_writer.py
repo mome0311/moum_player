@@ -49,6 +49,35 @@ class TagWriteError(Exception):
     pass
 
 
+_file_guard: tuple | None = None       # (hold(path), release(path)) from the player: see set_file_guard
+
+
+def set_file_guard(hold=None, release=None) -> None:
+    """The player's hold_file / release_file (audio/engine.py): called around the moment a written copy
+    replaces the music file, so a song that is playing or prefetched does not keep the file open (Windows
+    refuses to replace an open file). Both may be called from a worker thread. No arguments = none."""
+    global _file_guard
+    _file_guard = (hold, release) if hold is not None and release is not None else None
+
+
+def _guard_hold(p: Path) -> None:
+    g = _file_guard
+    if g is not None:
+        try:
+            g[0](str(p))
+        except Exception:  # noqa: BLE001 - the write still runs; at worst it reports the file as locked
+            pass
+
+
+def _guard_release(p: Path) -> None:
+    g = _file_guard
+    if g is not None:
+        try:
+            g[1](str(p))
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def can_write(path: str | Path) -> bool:
     return Path(path).suffix.lower() in SUPPORTED
 
@@ -311,10 +340,13 @@ def write_tags(path: str | Path, values: dict, cover: bytes | None = None, drop_
             if date_raw and vals.get("year") and str(date_raw).strip()[:4] == str(vals["year"]):
                 vals["_date"] = str(date_raw).strip()
             _write_file(tmp, ext, vals, cover, drop_cover)
+            _guard_hold(p)                                  # the player lets go of the file if it is playing
             try:
                 os.replace(tmp, p)
             except PermissionError as exc:
                 raise TagWriteError("the file is locked by another app") from exc
+            finally:
+                _guard_release(p)
         finally:
             try:
                 tmp.unlink()

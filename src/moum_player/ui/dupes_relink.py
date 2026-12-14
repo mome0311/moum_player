@@ -50,7 +50,7 @@ def open_duplicates(win, tracks=None):
             return
         panel = DuplicatesPanel(groups, read_only_reason=win._read_only_reason())
         panel.closed.connect(closed)
-        panel.apply_requested.connect(lambda hide, rec: (apply_duplicates(win, hide, rec), closed()))
+        panel.apply_requested.connect(lambda hide, rec: (apply_duplicates(win, hide, rec, groups), closed()))
         win.close_overlay()                                    # the progress panel (finished)
         win._open_overlay(panel, tr("Find duplicates"))
         panel.action_btn.setFocus()
@@ -60,17 +60,56 @@ def open_duplicates(win, tracks=None):
     return run_in_overlay(win, tr("Find duplicates"), tr("Looking for the same songs…"), work, done, back_to)
 
 
-def apply_duplicates(win, hide: list, recycle: bool) -> bool:
+def _same_file(a: str, b: str) -> bool:
+    """Do two paths reach one file (a UNC path and a mapped drive, a junction, subst, an 8.3 name ...)?
+    When it cannot be told (a stat fails), say yes: the caller then keeps the file."""
+    if path_key(a) == path_key(b):
+        return True
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return os.path.exists(a) and os.path.exists(b)
+
+
+def binnable(hide: list, groups: list | None = None) -> tuple[list, list, list]:
+    """Which of the player's own songs in `hide` may go to the Recycle Bin: (binnable, shared, no_bin).
+    `shared`: the file is also reached by a song that stays (or by a moum deck song), so binning it
+    would delete that song's file too. `no_bin`: the drive has no Recycle Bin (network, many USB
+    drives), where Windows would delete for good without asking; those are only hidden."""
+    from ..platform.recycle import can_recycle
+
+    hidden = {id(t) for t in hide}
+    deck_hidden = [t for t in hide if not t.own]
+    mates: dict[int, list] = {}                  # song -> the other songs of its groups that keep their file
+    for g in groups or []:
+        for t in g.tracks:
+            mates.setdefault(id(t), []).extend(o for o in g.tracks
+                                               if o is not t and (id(o) not in hidden or not o.own))
+    ok, shared, no_bin = [], [], []
+    for t in (t for t in hide if t.own):
+        others = mates.get(id(t), []) + deck_hidden
+        if any(_same_file(t.path, o.path) for o in others):
+            shared.append(t)
+        elif os.path.exists(t.path) and not can_recycle(t.path):
+            no_bin.append(t)
+        else:
+            ok.append(t)
+    return ok, shared, no_bin
+
+
+def apply_duplicates(win, hide: list, recycle: bool, groups: list | None = None) -> bool:
     """Hide `hide` (player override removed, Undo in the toast). With `recycle`, the player's OWN
     songs among them (songs moum deck does not have) also go to the Recycle Bin and leave the
-    player's library; moum deck's files are never deleted."""
+    player's library; moum deck's files are never deleted. A file another song still uses (the same
+    file under another path, `groups`) and a file on a drive without a Recycle Bin are only hidden:
+    nothing is ever deleted for good."""
     from .bg_job import refuse_if_busy
 
     if not hide or refuse_if_busy(win):
         return False
-    binned, failed = [], []
+    binned, failed, shared, no_bin = [], [], [], []
     if recycle:
-        own = [t for t in hide if t.own]
+        own, shared, no_bin = binnable(hide, groups)
         if own:
             from ..platform.recycle import recycle as to_bin
 
@@ -99,8 +138,15 @@ def apply_duplicates(win, hide: list, recycle: bool) -> bool:
                    "Hid {n} duplicates from the library. The files and moum deck are not changed.", n)
     if failed:
         text += " " + tr("{n} file(s) could not be moved to the Recycle Bin.", n=len(failed))
+    if no_bin:
+        text += " " + tr("{n} file(s) are on a drive without a Recycle Bin, so they were only hidden and not deleted.",
+                         n=len(no_bin))
+    if shared:
+        text += " " + tr("{n} file(s) are also used by a song you kept, so they were only hidden and not deleted.",
+                         n=len(shared))
+    warn = bool(failed or no_bin or shared)
     actions = [("Undo", lambda ts=list(rest): win.undo_remove(ts), True)] if rest else []
-    win.show_toast(text, 9000, actions=actions, dot="WARN" if failed else "ACC", kind="removed")
+    win.show_toast(text, 9000, actions=actions, dot="WARN" if warn else "ACC", kind="removed")
     return True
 
 

@@ -212,3 +212,60 @@ def Path_copy(src, folder):
     dst = folder / src.name
     shutil.copy2(src, dst)
     return dst
+
+
+def test_disk_error_keeps_the_file_and_works_in_memory(monkeypatch):
+    """B1: a disk I/O error or a full disk is not damage: the file stays where it is, untouched."""
+    db = PlayerDB()
+    db.save_overrides([Override(path="C:/a.flac", source="cd")])
+    db.close()
+    before = hashlib.sha256(db_file().read_bytes()).hexdigest()
+
+    def boom(self):
+        raise sqlite3.OperationalError("disk I/O error")
+
+    with monkeypatch.context() as m:
+        m.setattr(PlayerDB, "_prepare", boom)
+        db = PlayerDB()
+        assert db.unavailable and db.recovered_from is None
+        db.close()
+    assert hashlib.sha256(db_file().read_bytes()).hexdigest() == before
+    assert not list(db_file().parent.glob("player.db.broken-*"))
+    assert PlayerDB().load_overrides()[path_key("C:/a.flac")].source == "cd"
+
+
+def test_half_done_column_update_is_not_damage():
+    """B1: an update step whose column is already there (any step, not only 8 and 9) is skipped, and a
+    step that fails for another reason leaves the file alone."""
+    PlayerDB().close()
+    c = sqlite3.connect(db_file(), isolation_level=None)
+    c.execute("PRAGMA user_version=2")                 # as if steps 3.. were never recorded
+    c.close()
+    db = PlayerDB()                                    # step 3 finds bpm etc. already there
+    assert not db.unavailable and db.recovered_from is None and db.writable
+    db.close()
+
+
+def test_failed_update_step_falls_back_without_moving_the_file(monkeypatch):
+    import moum_player.library.player_db as P
+
+    PlayerDB().close()
+    c = sqlite3.connect(db_file(), isolation_level=None)
+    c.execute(f"PRAGMA user_version={P.SCHEMA_VERSION - 1}")
+    c.close()
+    real = PlayerDB._already.__func__
+
+    def failing(cls, c, v, stmt):                      # a step fails with an error that is not "damaged"
+        if v == P.SCHEMA_VERSION:
+            raise sqlite3.IntegrityError("constraint failed")
+        return real(cls, c, v, stmt)
+
+    monkeypatch.setattr(PlayerDB, "_already", classmethod(failing))
+    db = PlayerDB()
+    assert db.unavailable and db.recovered_from is None
+    db.close()
+    assert not list(db_file().parent.glob("player.db.broken-*"))
+    assert db_file().is_file()
+    import sqlite3 as s
+    v = s.connect(db_file()).execute("PRAGMA user_version").fetchone()[0]
+    assert v == P.SCHEMA_VERSION - 1                   # rolled back, not moved aside

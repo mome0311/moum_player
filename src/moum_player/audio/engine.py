@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import logging
 import math
+import os
 import threading
 from collections import deque
 
@@ -61,6 +62,11 @@ def volume_to_gain(v: float) -> float:
     return v * v
 
 
+def file_key(path) -> str:
+    """One spelling per file for comparing paths (case and separators as Windows treats them)."""
+    return os.path.normcase(os.path.abspath(str(path)))
+
+
 class PlayerEngine:
     def __init__(self, output_factory=NullOutput, threaded: bool = True, prefetch_sec: float = 10.0,
                  queue: PlayQueue | None = None):
@@ -89,6 +95,8 @@ class PlayerEngine:
         self._xout: TrackStream | None = None   # the song fading out
         self._xf: dict | None = None            # {"t": 0..1, "dt": per frame} while a crossfade runs
         self._next_fade = 0                     # overlap frames planned for the prefetched song (0 = gapless)
+        self._held: dict[str, int] = {}         # files a tag write is replacing right now (key -> count)
+        self._resume: tuple | None = None       # (queue index, file key, position, duration) of a held current song
 
     # ---- events ---------------------------------------------------------------------------
     def drain_events(self) -> list[tuple]:
@@ -240,6 +248,10 @@ class PlayerEngine:
     def play(self) -> None:
         if self.state == PLAYING:
             return
+        if self._cur is None and self._resume is not None:
+            if self._ensure_output():                # the song comes back where it was once its file is free
+                self._set_state(PLAYING)
+            return
         if self._cur is None:
             if self.queue.current_index is None and self.queue.items:
                 self.queue.jump(0)
@@ -257,6 +269,7 @@ class PlayerEngine:
         self.pause() if self.state == PLAYING else self.play()
 
     def stop(self) -> None:
+        self._resume = None
         with self._lock:
             old, self._cur = self._cur, None
             if old is not None:
@@ -283,15 +296,22 @@ class PlayerEngine:
             self._settle_fade_locked()
             if self._cur is not None:
                 self._cur.seek(sec)
+            elif self._resume is not None:
+                r = self._resume
+                self._resume = (r[0], r[1], max(0.0, float(sec)), r[3])
 
     def position(self) -> float:
         cur = self._cur
-        return cur.position if cur is not None else 0.0
+        if cur is None:
+            r = self._resume
+            return r[2] if r is not None else 0.0
+        return cur.position
 
     def duration(self) -> float:
         cur = self._cur
         if cur is None:
-            return 0.0
+            r = self._resume
+            return r[3] if r is not None else 0.0
         if cur.duration:
             return cur.duration
         item = self.queue.current
@@ -301,6 +321,49 @@ class PlayerEngine:
         if state != self.state:
             self.state = state
             self._events.append(("state", state))
+
+    # ---- tag writes (any thread) -------------------------------------------------------------------
+    def hold_file(self, path) -> None:
+        """A tag write is about to replace `path`. Windows refuses to replace a file that is open, so every
+        stream reading it is closed now: the playing song remembers where it was (and the state stays as it
+        is), a prefetched or fading-out song is dropped. Call release_file() when the file is replaced;
+        service() then opens the song again at the same place. Safe from a worker thread."""
+        key = file_key(path)
+        dead = []
+        with self._lock:
+            self._held[key] = self._held.get(key, 0) + 1
+            if self._xout is not None and file_key(self._xout.path) == key:
+                dead.append(self._xout)
+                self._xout = self._xf = None
+            nxt = self._next
+            if nxt is not None and nxt[1] is not None and file_key(nxt[1].path) == key:
+                dead.append(nxt[1])
+                self._next, self._next_fade = None, 0
+            cur = self._cur
+            if cur is not None and file_key(cur.path) == key:
+                if self._xout is not None:           # a crossfade into this song: finish it now
+                    dead.append(self._xout)
+                    self._xout = self._xf = None
+                item = self.queue.current
+                dur = cur.duration or (item.duration if item else 0.0)
+                self._resume = (self.queue.current_index, key, cur.position, dur)
+                self._cur = None
+                dead.append(cur)
+        for s in dead:                               # out of the audio thread's reach: close before the replace
+            try:
+                s.close()
+            except Exception:  # noqa: BLE001 - a stream that fails to close must not stop the write
+                logger.debug("closing a held stream failed", exc_info=True)
+
+    def release_file(self, path) -> None:
+        """The tag write of `path` is over (done or failed)."""
+        key = file_key(path)
+        with self._lock:
+            n = self._held.get(key, 0) - 1
+            if n > 0:
+                self._held[key] = n
+            else:
+                self._held.pop(key, None)
 
     # ---- stream management (UI thread) ----------------------------------------------------------
     def _drop_next(self) -> None:
@@ -323,6 +386,7 @@ class PlayerEngine:
 
     def _start_current(self, start_sec: float = 0.0, keep_state: bool = False) -> bool:
         """Open queue.current and make it the playing stream; skips unplayable tracks."""
+        self._resume = None                      # a song held for a tag write: whatever starts now replaces it
         if not self._ensure_output(self._file_rate(self.queue.current) if self.exclusive and self._output is None else None):
             self._set_state(STOPPED)
             return False
@@ -399,6 +463,8 @@ class PlayerEngine:
         if idx is None:
             return
         item = self.queue.items[idx]
+        if self._held and file_key(item.path) in self._held:
+            return                               # its tags are being written: service() asks again afterwards
         try:
             stream = TrackStream(item.path, self.samplerate, item.duration or None, threaded=self.threaded)
             stream.item = item
@@ -434,6 +500,14 @@ class PlayerEngine:
         if self.state == STOPPED:
             return
         if self._cur is None:
+            r = self._resume
+            if r is not None:
+                if r[1] not in self._held:           # the tag write is done: open the song again where it was
+                    if self.queue.current_index == r[0]:
+                        self._start_current(r[2], keep_state=True)
+                    else:
+                        self._resume = None
+                return
             if self.state == PLAYING and self.queue.current_index is not None:
                 self._start_current()
             return

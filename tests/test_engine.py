@@ -336,3 +336,84 @@ def test_threaded_gapless_end_to_end(tmp_path):
         assert set(np.unique(nz)) <= {0.25, 0.5}
     finally:
         RateOutput.rates = {None: RATE, ("Dev96", "API"): 16000}
+
+
+def test_tag_write_hold_closes_the_playing_file_and_comes_back_in_place(tmp_path):
+    """Review B2: Windows will not replace an open file, so a tag write first makes the player let go of it."""
+    p = write_audio(tmp_path / "r.wav", RATE * 10, RATE, kind="ramp", value=1.0, subtype="FLOAT")
+    e = make_engine()
+    e.set_queue([item(p)], 0)
+    run(e, 8, block=1000)
+    stream = e._cur
+    e.hold_file(str(p))
+    assert e._cur is None and stream._closed
+    assert e.state == PLAYING and abs(e.position() - 1.0) < 1e-9 and abs(e.duration() - 10.0) < 1e-9
+    assert not e._output.pull(100).any()                 # silence while the file is being replaced
+    e.service()
+    assert e._cur is None                                # still held: not opened again
+    e.release_file(str(p))
+    e.drain_events()
+    e.service()
+    assert e._cur is not None and e._cur is not stream and e.state == PLAYING
+    assert abs(e.position() - 1.0) < 1e-9
+    assert not [ev for ev in e.drain_events() if ev[0] == "track"]      # the same song, not a new one
+    x = e._output.pull(1)
+    assert abs(x[0, 0] - 0.1) < 1e-3                    # the ramp at 1 s of 10 s
+
+
+def test_tag_write_hold_while_paused_stays_paused_and_follows_a_seek(tmp_path):
+    p = write_audio(tmp_path / "r.wav", RATE * 10, RATE, kind="ramp", value=1.0, subtype="FLOAT")
+    e = make_engine()
+    e.set_queue([item(p)], 0)
+    run(e, 4, block=1000)
+    e.pause()
+    e.hold_file(str(p))
+    e.seek(3.0)
+    assert abs(e.position() - 3.0) < 1e-9
+    e.release_file(str(p))
+    e.service()
+    assert e.state == PAUSED and e._cur is not None and abs(e.position() - 3.0) < 1e-9
+
+
+def test_tag_write_hold_drops_the_prefetched_song_until_released(tmp_path):
+    a, b = consts(tmp_path, (RATE * 2, 0.25), (RATE * 2, 0.5))
+    e = make_engine(prefetch_sec=10.0)
+    e.set_queue([a, b], 0)
+    run(e, 2, block=500)
+    assert e._next is not None and e._next[1] is not None
+    nxt = e._next[1]
+    e.hold_file(b.path)
+    assert e._next is None and nxt._closed and e._cur is not None      # the playing song is untouched
+    e.service()
+    assert e._next is None                               # not prepared again while held
+    e.release_file(b.path)
+    e.service()
+    assert e._next is not None and e._next[1] is not None
+
+
+def test_two_holds_on_one_file_wait_for_both(tmp_path):
+    p = write_audio(tmp_path / "r.wav", RATE * 4, RATE, value=0.5, subtype="FLOAT")
+    e = make_engine()
+    e.set_queue([item(p)], 0)
+    run(e, 2, block=500)
+    e.hold_file(str(p))
+    e.hold_file(str(p))
+    e.release_file(str(p))
+    e.service()
+    assert e._cur is None
+    e.release_file(str(p))
+    e.service()
+    assert e._cur is not None
+
+
+def test_stop_or_another_song_during_a_hold_forgets_the_place(tmp_path):
+    a, b = consts(tmp_path, (RATE * 4, 0.25), (RATE * 4, 0.5))
+    e = make_engine()
+    e.set_queue([a, b], 0)
+    run(e, 2, block=500)
+    e.hold_file(a.path)
+    e.next()
+    assert e._cur is not None and e.queue.current_index == 1
+    e.release_file(a.path)
+    e.service()
+    assert e.queue.current_index == 1 and e._cur.path == b.path

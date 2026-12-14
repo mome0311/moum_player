@@ -159,7 +159,9 @@ class DuplicatesPanel(_CleanPanel):
                 self.bl.addWidget(r)
         self.recycle = CheckBox(tr("Also move the hidden songs' files to the Recycle Bin"))
         self.recycle.setToolTip(tr("Only files of songs added to moum player. Files moum deck knows are never "
-                                   "deleted."))
+                                   "deleted.") + "\n" +
+                                tr("Files on a drive without a Recycle Bin (network drives, many USB drives) and "
+                                   "files a kept song also uses are only hidden, never deleted."))
         self.foot_top.addWidget(self.recycle)
         self._finish(len(self.rows) + len(self.groups), 60)
         self.action_btn.clicked.connect(self.request_apply)

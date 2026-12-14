@@ -363,13 +363,12 @@ class PlayerDB:
             self.conn = self._connect(str(self.path))
             self._prepare()
             return
-        except sqlite3.OperationalError as exc:
-            msg = str(exc).lower()
-            if "locked" in msg or "busy" in msg or "unable to open" in msg or "readonly" in msg:
-                self._fallback(str(exc))
-                return
-            self._recover(exc)
-        except (sqlite3.DatabaseError, _Damaged) as exc:
+        except (sqlite3.OperationalError, _MigrationFailed) as exc:
+            # in use, read-only, a disk I/O error (OneDrive, antivirus, a network drive), a full disk, a
+            # migration that did not go through: none of these says the file is damaged. Work in memory for
+            # this session and leave the file alone (the next start tries again).
+            self._fallback(str(exc))
+        except (sqlite3.DatabaseError, _Damaged) as exc:        # "malformed", "not a database", quick_check
             self._recover(exc)
         except OSError as exc:
             self._fallback(str(exc))
@@ -401,9 +400,9 @@ class PlayerDB:
                 c.execute(f"PRAGMA user_version={v}")
                 c.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_' || ?, ?)", (str(v), _now()))
                 c.execute("COMMIT")
-            except Exception:
+            except Exception as exc:
                 c.execute("ROLLBACK")
-                raise
+                raise _MigrationFailed(f"update to version {v}: {exc}") from exc
             finally:
                 c.execute("PRAGMA foreign_keys=ON")
         self._set_meta()
@@ -411,9 +410,7 @@ class PlayerDB:
 
     @classmethod
     def _already(cls, c, v: int, stmt: str) -> bool:
-        """A column-adding step (8, 9) whose column is already there (a half-migrated or hand-edited file)."""
-        if v not in (8, 9):
-            return False
+        """A column-adding step whose column is already there (a half-migrated or hand-edited file)."""
         m = re.match(r"\s*ALTER TABLE (\w+) ADD COLUMN (\w+)", stmt)
         return bool(m) and cls._has_column(c, m[1], m[2])
 
@@ -454,7 +451,7 @@ class PlayerDB:
         try:
             self.conn = self._connect(str(self.path))
             self._prepare()
-        except (sqlite3.Error, _Damaged, OSError) as err:
+        except (sqlite3.Error, _Damaged, _MigrationFailed, OSError) as err:
             self._fallback(str(err))
 
     def _fallback(self, why: str) -> None:
@@ -1144,3 +1141,7 @@ class PlayerDB:
 
 class _Damaged(Exception):
     pass
+
+
+class _MigrationFailed(Exception):
+    """A schema update did not go through (rolled back). Not a sign of damage: the file is left alone."""

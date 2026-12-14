@@ -83,6 +83,7 @@ def test_recycle_only_takes_the_players_own_songs(qtbot, tmp_path, deck_db_path,
     import moum_player.platform.recycle as rec
 
     monkeypatch.setattr(rec, "recycle", lambda paths: (binned.extend(paths) or list(paths), []))
+    monkeypatch.setattr(rec, "can_recycle", lambda path: True)
     win = build(qtbot)
     win.pdb.add_library([LibRow(path=str(own), title="Song", artist="Artist", album="Alb", duration=1.0,
                                 file_format="flac", mode="copy")])
@@ -110,3 +111,72 @@ def test_nothing_found_says_so(qtbot, tmp_path, deck_db_path):
     win.open_duplicates()
     win.wait_jobs()
     assert win.overlay is None and win.toast.isVisible()
+
+
+def _own_copy_case(qtbot, tmp_path, deck_db_path, monkeypatch, can_bin, link=False):
+    """The deck song `a` and the player's own copy of it (a real copy, or a hard link: the same file under
+    another path). Everything but `a` is hidden with the Recycle Bin option on."""
+    a, _b, _c = _lib(tmp_path, deck_db_path)
+    own = tmp_path / "own" / "Song copy.flac"
+    own.parent.mkdir()
+    if link:
+        import os
+        os.link(a, own)
+    else:
+        shutil.copy2(a, own)
+    binned = []
+    import moum_player.platform.recycle as rec
+
+    monkeypatch.setattr(rec, "recycle", lambda paths: (binned.extend(paths) or list(paths), []))
+    monkeypatch.setattr(rec, "can_recycle", lambda path: can_bin)
+    win = build(qtbot)
+    win.pdb.add_library([LibRow(path=str(own), title="Song", artist="Artist", album="Alb", duration=1.0,
+                                file_format="flac", mode="copy")])
+    win._own_changed()
+    win.open_duplicates()
+    win.wait_jobs()
+    panel = win.overlay.panel
+    for r in panel.rows:
+        r.check.setChecked(r.track.path != str(a))
+    panel.recycle.setChecked(True)
+    panel.action_btn.click()
+    QApplication.processEvents()
+    return win, own, binned
+
+
+def test_drive_without_recycle_bin_only_hides(qtbot, tmp_path, deck_db_path, monkeypatch):
+    """A1: where the drive has no Recycle Bin, Windows would delete for good; the file is only hidden."""
+    win, own, binned = _own_copy_case(qtbot, tmp_path, deck_db_path, monkeypatch, can_bin=False)
+    assert binned == [] and own.is_file()
+    assert str(own) not in {t.path for t in win.cache.tracks}
+    assert "drive without a Recycle Bin" in str(win._toast_src)
+
+
+def test_same_file_under_another_path_is_never_binned(qtbot, tmp_path, deck_db_path, monkeypatch):
+    """A2: the player's own song is the kept deck song's file under another path (a hard link here, a UNC
+    path and a mapped drive on Windows): binning it would delete the kept song's file."""
+    win, own, binned = _own_copy_case(qtbot, tmp_path, deck_db_path, monkeypatch, can_bin=True, link=True)
+    assert binned == [] and own.is_file()
+    assert "also used by a song you kept" in str(win._toast_src)
+    assert str(own) not in {t.path for t in win.cache.tracks}
+
+
+def test_binnable_sorts_the_own_songs(tmp_path, monkeypatch):
+    import os
+    import moum_player.platform.recycle as rec
+    from moum_player.ui.dupes_relink import binnable
+
+    keep = make_song(tmp_path / "k.flac", "S", "A", value=0.1)
+    link = tmp_path / "link.flac"
+    os.link(keep, link)
+    copy = tmp_path / "copy.flac"
+    shutil.copy2(keep, copy)
+    far = tmp_path / "net" / "far.flac"
+    far.parent.mkdir()
+    shutil.copy2(keep, far)
+    k, l_, c, f = (_t(1, keep, "S", "A"), _t(2, link, "S", "A", own=True), _t(3, copy, "S", "A", own=True),
+                   _t(4, far, "S", "A", own=True))
+    monkeypatch.setattr(rec, "can_recycle", lambda path: "net" not in path)
+    g = dup.DupGroup(dup.SAME_FILE, [k, l_, c, f], k)
+    ok, shared, no_bin = binnable([l_, c, f], [g])
+    assert (ok, shared, no_bin) == ([c], [l_], [f])

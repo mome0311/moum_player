@@ -120,6 +120,14 @@ JA = {
     "Hid {n} duplicates from the library. The files and moum deck are not changed.":
         "重複した {n}曲をライブラリで非表示にしました。ファイルと moum deck は変更していません。",
     "{n} file(s) could not be moved to the Recycle Bin.": "{n}個のファイルはごみ箱に移せませんでした。",
+    "{n} file(s) are on a drive without a Recycle Bin, so they were only hidden and not deleted.":
+        "{n}個のファイルはごみ箱のないドライブにあるため、非表示にしただけで削除していません。",
+    "{n} file(s) are also used by a song you kept, so they were only hidden and not deleted.":
+        "{n}個のファイルは残した曲も使っているため、非表示にしただけで削除していません。",
+    "Files on a drive without a Recycle Bin (network drives, many USB drives) and files a kept song also uses are "
+    "only hidden, never deleted.":
+        "ごみ箱のないドライブ（ネットワークドライブや多くの USB ドライブ）にあるファイルと、残した曲も使っている"
+        "ファイルは、非表示にするだけで削除しません。",
     "No missing files: every song added to moum player is where it should be.":
         "見つからないファイルはありません。moum player に追加した曲はすべて元の場所にあります。",
     "Found {n} of the missing files.": "見つからなかったファイルのうち {n}個が見つかりました。",

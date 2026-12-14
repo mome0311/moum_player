@@ -410,3 +410,37 @@ def test_log_rotation_and_cover_cap(tmp_path, monkeypatch):
         os.utime(d / f"{i}.img", (1000 + i, 1000 + i))
     tw._prune_covers(log)
     assert sorted(f.name for f in d.glob("*.img")) == ["2.img", "3.img"]
+
+def test_player_lets_go_of_the_file_only_around_the_replace(tmp_path, monkeypatch):
+    """Review B2: the player's hold / release (engine.hold_file) wraps the moment the file is replaced,
+    also when the replace fails, and a failing guard never stops the write."""
+    p = make_file(tmp_path, ".flac")
+    calls = []
+    real_replace = os.replace
+
+    def replace(a, b):
+        calls.append("replace")
+        return real_replace(a, b)
+
+    monkeypatch.setattr(tw.os, "replace", replace)
+    tw.set_file_guard(lambda x: calls.append(("hold", Path(x).name)), lambda x: calls.append(("release", Path(x).name)))
+    try:
+        assert tw.write_tags(p, {"title": "A"})
+        assert calls == [("hold", "song.flac"), "replace", ("release", "song.flac")]
+        calls.clear()
+        assert not tw.write_tags(p, {"title": "A"})          # nothing to change: the player is not disturbed
+        assert calls == []
+
+        def locked(a, b):
+            raise PermissionError("in use")
+
+        monkeypatch.setattr(tw.os, "replace", locked)
+        with pytest.raises(tw.TagWriteError):
+            tw.write_tags(p, {"title": "B"})
+        assert calls == [("hold", "song.flac"), ("release", "song.flac")]
+
+        monkeypatch.setattr(tw.os, "replace", real_replace)
+        tw.set_file_guard(lambda x: 1 / 0, lambda x: 1 / 0)
+        assert tw.write_tags(p, {"title": "C"}) and tw.read_values(p)["title"] == "C"
+    finally:
+        tw.set_file_guard()

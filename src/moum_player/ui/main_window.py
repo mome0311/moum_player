@@ -122,6 +122,8 @@ class MainWindow(QMainWindow):
         self._step(tr("Opening library"), 0.04)
         self.settings = settings
         self.engine = engine
+        from ..library import tag_writer as _tw
+        _tw.set_file_guard(engine.hold_file, engine.release_file)    # a tag write lets the playing song's file go
         self.media_keys = media_keys
         self.device_lister = device_lister
         self.cache = LibraryCache()
@@ -4056,6 +4058,9 @@ class MainWindow(QMainWindow):
         return True
 
     def _shutdown_steps(self) -> None:
+        from ..library import tag_writer as _tw
+        if _tw._file_guard is not None and _tw._file_guard[0] == self.engine.hold_file:
+            _tw.set_file_guard()
         if self.isVisible() and not self.isMinimized():
             self.settings.set("start_maximized", bool(self.isMaximized() or self.isFullScreen()))
         elif not self.isVisible() and self._tray_max is not None:

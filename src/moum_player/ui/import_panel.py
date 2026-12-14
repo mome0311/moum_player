@@ -555,6 +555,7 @@ class ImportPanel(_Panel):
     def _on_scanned(self, res) -> None:
         self.scan_res = res
         if res.cancelled:
+            self.step = "cancelled"                   # not busy any more, so the overlay can close
             self.closed.emit()
             return
         self.step = "review" if res.items else "empty"

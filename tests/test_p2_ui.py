@@ -538,3 +538,26 @@ def test_settings_library_lists_deck_folders_from_deck_not_from_song_paths(qtbot
     shown = [r.accessibleName() for r in sp.folder_rows]
     assert shown == [str(music)]                     # just the library folder: deck's folder is the same one
     assert not any(n.endswith(("\\B", "\\C", "/B", "/C")) for n in shown)
+
+
+def test_cancel_while_reading_closes_the_panel(qtbot, lib, monkeypatch):
+    """A3: Cancel (or Esc) while the folder is read: the panel closes and nothing stays busy."""
+    import time
+    from moum_player.library import importer as imp
+
+    def slow_scan(inputs, types, ffmpeg, index, progress=None, cancel=None, **kw):
+        for _ in range(500):
+            if cancel():
+                return imp.ScanResult(cancelled=True)
+            time.sleep(0.01)
+        return imp.ScanResult()
+
+    monkeypatch.setattr(imp, "scan", slow_scan)
+    win = build(qtbot)
+    p = win.start_import([str(lib["inc"])])
+    assert p.busy()
+    win.close_overlay()                                # what Cancel, Esc and a click outside do
+    p.wait()
+    qtbot.waitUntil(lambda: win.overlay is None, timeout=5000)
+    assert not p.busy()
+    assert win.start_import([str(lib["inc"])]) is not None      # nothing refuses new work
