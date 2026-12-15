@@ -222,6 +222,8 @@ class PlayStatsMixin:
                 t.deck_rating = deck_now.get(k, _deck_stars(t))
                 _show_stars(t, None)
                 changed.append(t)
+            elif k in deck_now and t.deck_rating is not None:
+                t.deck_rating = deck_now[k]           # changed again meanwhile: deck's stars now are the next base (RT-1)
         if changed:
             self.cache.stats_changed(changed)
             self._repaint_song_lists()

@@ -174,11 +174,11 @@ class DeckOutboxController:
     def _settle(self, out) -> None:
         released = list(getattr(out, "released", ()) or ())
         try:
-            gone = self.win.pdb.settle_deck_changes(out.settled, out.failed, release=[(p, s) for p, s, _d in released])
+            gone = self.win.pdb.settle_deck_changes(out.settled, out.failed, release=released)
         except Exception:  # noqa: BLE001 - the rows stay and are handed over again (idempotent)
             logger.info("deck changes could not be settled", exc_info=True)
             gone = []
-        if gone:
+        if released:
             hook = getattr(self.win, "_ratings_released", None)
             if hook is not None:
                 try:

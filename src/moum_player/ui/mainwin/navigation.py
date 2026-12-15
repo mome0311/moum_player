@@ -4,7 +4,7 @@ from __future__ import annotations
 import logging
 
 from PySide6.QtCore import QEvent, Qt, QTimer
-from PySide6.QtWidgets import QApplication, QLineEdit
+from PySide6.QtWidgets import QAbstractSpinBox, QApplication, QLineEdit, QPlainTextEdit, QTextEdit
 
 from ...library import purchase_sources as psrc
 from ..grid import Card
@@ -117,7 +117,8 @@ class NavigationMixin:
     def eventFilter(self, obj, e):
         """(Installed on the application.) Keyboard rules of the README:
         * a text field keeps Space / arrows / Enter for itself - the window's shortcuts (Space =
-          play, ← → = seek) never fire while typing;
+          play, ← → = seek) never fire while typing, and neither do Alt + digits (stars), so a
+          Windows Alt code types its letter;
         * while the overlay (Edit properties) is open, its fields and buttons get every key that
           is not a Ctrl shortcut, and the shortcuts' slots do nothing (see _build_actions);
         * a lone Alt press opens the File menu (as F10 does); search: Esc clears, ↓ / Enter go to
@@ -129,6 +130,10 @@ class NavigationMixin:
             if isinstance(fw, QLineEdit) and mods in (Qt.KeyboardModifier.NoModifier,
                                                       Qt.KeyboardModifier.ShiftModifier) and e.key() in _TEXT_KEYS:
                 e.accept()
+                return True
+            if (isinstance(fw, (QLineEdit, QTextEdit, QPlainTextEdit, QAbstractSpinBox))
+                    and mods == Qt.KeyboardModifier.AltModifier and Qt.Key.Key_0 <= e.key() <= Qt.Key.Key_9):
+                e.accept()                    # Alt + digits while typing: the field's (a Windows Alt code), not stars
                 return True
             ov = self.overlay
             if (ov is not None and fw is not None and fw.window() is self and ov.isAncestorOf(fw)

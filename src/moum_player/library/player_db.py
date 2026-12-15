@@ -32,6 +32,7 @@ Robustness:
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import os
 import re
@@ -1367,10 +1368,11 @@ class PlayerDB:
         return out
 
     def settle_deck_changes(self, done_ids, failed_ids=(), release=()) -> list[str]:
-        """Handed over: the rows go. Tried and not done: counted, kept for the next time. `release`: (path, stars) of
-        star changes that went (moum deck has its own value now): the player's own stars of that song go too, unless
-        they were changed again meanwhile (another value, or a newer change still waiting). ONE transaction. Returns
-        the path keys whose own stars went."""
+        """Handed over: the rows go. Tried and not done: counted, kept for the next time. `release`: (path, stars[,
+        deck's stars now]) of star changes that went (moum deck has its own value now): the player's own stars of that
+        song go too, unless they were changed again meanwhile (another value, or a newer change still waiting); a
+        newer change still waiting is then compared with deck's stars now (RT-1). ONE transaction. Returns the path
+        keys whose own stars went."""
         self._check_writable()
         done, failed, release = list(done_ids), list(failed_ids), list(release)
         if not done and not failed and not release:
@@ -1380,13 +1382,26 @@ class PlayerDB:
             c.executemany("DELETE FROM deck_outbox WHERE id=?", [(i,) for i in done])
             now = _now()
             c.executemany("UPDATE deck_outbox SET attempts=attempts+1, last_try=? WHERE id=?", [(now, i) for i in failed])
-            for p, stars in release:
+            for p, stars, *deck_now in release:
                 key = path_key(p)
                 n = c.execute("UPDATE play_state SET rating=NULL, rated_at=NULL WHERE path_key=? AND rating=? AND NOT "
                               "EXISTS (SELECT 1 FROM deck_outbox WHERE kind='rating' AND path_key=?)",
                               (key, stars, key)).rowcount
                 if n:
                     gone.append(key)
+                elif deck_now and deck_now[0] is not None:
+                    # Changed again while this one was handed over (review RT-1): the change still waiting was
+                    # compared with deck's stars from before this hand-over. deck has these stars now because of the
+                    # player, so they are what the next one is compared with - not "moum deck changed them later".
+                    for cid, value in c.execute("SELECT id, value FROM deck_outbox WHERE kind='rating' AND path_key=?",
+                                                (key,)).fetchall():
+                        try:
+                            d = json.loads(value)
+                        except (TypeError, ValueError):
+                            continue
+                        if isinstance(d, dict):
+                            d["base"] = int(deck_now[0])
+                            c.execute("UPDATE deck_outbox SET value=? WHERE id=?", (json.dumps(d), cid))
         return gone
 
     def retry_deck_changes(self) -> None:

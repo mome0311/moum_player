@@ -16,7 +16,12 @@
 - moum deck にもある曲の評価を変えると、player.db の待ち行列に「新しい星」と「moum player が最後に見た moum deck の星」を1件積みます（同じ曲は最新の1件だけ）。
 - moum deck が閉じているときに、再生履歴と同じ書き方（ロックの確認・排他ロック・1日1回の自動バックアップ・1回のトランザクション）で `tracks.rating` に書きます。moum deck の起動中は書きません。
 - 「最後に変えた側を優先」: moum deck の星が、moum player が最後に見た値から変わっていたら、moum deck 側で後から変えたとみなして書かず、moum deck の星を残します（moum deck には変更時刻の列がないため、この形で判断します）。
-- 書き終わった（または moum deck の星を残した）ら、moum player 側の値を外し、以後は moum deck の星を表示します。ただし、その間に moum player で新しく付け直した分は残して、次に送ります。
+- 書き終わった（または moum deck の星を残した）ら、moum player 側の値を外し、以後は moum deck の星を表示します。ただし、その間に moum player で新しく付け直した分は残して、次に送ります。そのときの比べる値は「今渡した直後の moum deck の星」に書き換えるので、すばやく付け直しても後の星が moum deck に届きます。
 - 送った先の moum deck にその曲がなくなっていたら、待ち行列から外します（moum player の評価は残ります）。
 - 設定 › moum deck ›「評価を moum deck にも付ける」で止められます（初期値はオン）。止めている間の評価は player.db に残り、オンにすると送ります。
+  - オンに戻したときは、止めている間に moum player で付けた星を優先します（オンに戻すのは「送ってほしい」という意味と考えます）。その間に moum deck 側で同じ曲の星を付け直していても、moum player の星で上書きします。
 - 書き込み部分は `library/deck_outbox.py` の `WRITERS["rating"]` で、moum deck 側の受け口（D-4）が決まったら差し替えます。
+- 分かっている小さな幅: moum deck で星を変えて閉じた直後、moum player が moum deck のライブラリを読み直す前（数秒）に同じ曲の星を moum player で変えると、moum deck 側の変更とみなされて moum deck の星が残ります。読み直しの間隔だけの幅なので、そのままにしています。
+
+## キーボードと文字入力
+- 検索欄など文字を入力する欄にいるときは、Alt+数字は星の近道にしません。Windows の Alt コード（Alt を押したままテンキーで 0233 など）で文字を入力できます。

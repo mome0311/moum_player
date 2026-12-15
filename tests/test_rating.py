@@ -292,3 +292,78 @@ def test_settings_row(qtbot, lib, deck_db_path, lang, label, wait):
     finally:
         q.unlock()
     assert label in labels and any(wait in t for t in texts)
+
+
+# ---- review of fix/rating ------------------------------------------------------------------------------------------
+def test_rt1_a_change_waiting_is_compared_with_decks_stars_after_the_hand_over(tmp_path, deck):
+    db, songs = deck
+    pdb = PlayerDB(tmp_path / "p.db")
+    pdb.set_ratings({str(songs[0]): 3})
+    out = O.deliver(db, db, queue(pdb, songs[0], 3, 2))                 # deck 2 -> 3
+    pdb.set_ratings({str(songs[0]): 4})
+    queue(pdb, songs[0], 4, 2)                                          # changed again meanwhile: still compared with 2
+    assert pdb.settle_deck_changes(out.settled, out.failed, release=out.released) == []
+    waiting = pdb.deck_changes(("rating",))
+    assert [O.read_rating(c.value) for c in waiting] == [(4, 3)]        # now compared with deck's 3 (the player's own)
+    out = O.deliver(db, db, waiting)
+    assert out.kept == [] and deck_stars(db, songs[0]) == 4
+
+
+@pytest.mark.parametrize("second", [4, 0])
+def test_rt1_window_quick_second_change_wins(qtbot, lib, deck_db_path, second):
+    win = build(qtbot)
+    song = track(win, "Song 0")
+    win.set_stars([song], 3)                       # the first click
+    QApplication.processEvents()
+    win.set_stars([song], second)                  # straight after: another star, or the same one (no stars)
+    settle(qtbot, win)
+    win.deck_outbox._backoff_until = 0.0
+    win.deck_outbox.kick(force=True)
+    settle(qtbot, win)
+    song = track(win, "Song 0")
+    assert deck_stars(deck_db_path, song.path) == second and song.rating == second
+    assert win.deck_outbox.kept_total == 0 and win.pdb.deck_changes(("rating",)) == []
+
+
+def test_rt1_window_held_hand_over_then_change_again(qtbot, lib, deck_db_path, monkeypatch):
+    win = build(qtbot)
+    song = track(win, "Song 0")
+    real = O.deliver
+    gate = []
+
+    def slow(*a, **k):                              # the first hand-over takes a while (the process look, a zip)
+        out = real(*a, **k)
+        gate.append(1)
+        return out
+    monkeypatch.setattr(O, "deliver", slow)
+    win.set_stars([song], 3)
+    assert win.deck_outbox.running
+    win.set_stars([song], 4)                       # while the first is being handed over
+    settle(qtbot, win)
+    win.deck_outbox._backoff_until = 0.0
+    win.deck_outbox.kick(force=True)
+    settle(qtbot, win)
+    song = track(win, "Song 0")
+    assert gate and deck_stars(deck_db_path, song.path) == 4 and song.rating == 4 and win.deck_outbox.kept_total == 0
+
+
+def test_rt2_alt_digits_while_typing_go_to_the_field(qtbot, lib, deck_db_path):
+    from PySide6.QtTest import QTest
+
+    K = Qt.KeyboardModifier
+    win = build(qtbot)
+    select(win, "Song 4")
+    song = track(win, "Song 4")
+    before = song.rating
+    win.search.setFocus()
+    QApplication.processEvents()
+    for k in (Qt.Key.Key_0, Qt.Key.Key_2, Qt.Key.Key_3, Qt.Key.Key_3):  # Alt + keypad 0233 (a Windows Alt code)
+        QTest.keyClick(win.search, k, K.AltModifier | K.KeypadModifier)
+    QTest.keyClick(win.search, Qt.Key.Key_2, K.AltModifier)            # the top row too
+    QApplication.processEvents()
+    assert track(win, "Song 4").rating == before
+    win._current_list_view().setFocus()
+    QApplication.processEvents()
+    QTest.keyClick(win._current_list_view(), Qt.Key.Key_2, K.AltModifier)   # in the list: the stars
+    QApplication.processEvents()
+    assert track(win, "Song 4").rating == 2
