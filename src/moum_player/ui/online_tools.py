@@ -381,7 +381,10 @@ def apply_covers(win, got: list, embed: bool = False, background: bool = False, 
     if background and to_embed:
         # listed in Edit > Write tags to files... until the files have the cover: closing (below), a stop or
         # another task in the way leaves the rest there, listed first next time (review W5)
-        keys = {path_key(p) for p, _d in to_embed}
+        from ..library.tag_writer import can_write
+
+        # only the files Write tags to files... can write (an .aac or .wma never gets the cover there: review W5-a)
+        keys = {path_key(p) for p, _d in to_embed if can_write(p)}
         win.tags_pending |= keys
     if background and to_embed and getattr(win, "_shutdown_done", False):
         # moum player is closing (the download was waited for): the covers are in player.db; no file is started

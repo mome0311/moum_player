@@ -167,10 +167,9 @@ class WriteTagsPanel(Panel):
         self._sub(trn("{n} song differs from its file.", "{n} songs differ from their files.", n))
         notes = []
         if first:
-            notes.append(trn("{n} song whose tags could not be written to its file earlier (another task was running, "
-                             "or moum player was closing) is listed first.",
-                             "{n} songs whose tags could not be written to their files earlier (another task was "
-                             "running, or moum player was closing) are listed first.", len(first)))
+            # no reason given: another task, closing, or a stop by the user (review W5-b)
+            notes.append(trn("{n} song whose tags are not in its file yet is listed first.",
+                             "{n} songs whose tags are not in their files yet are listed first.", len(first)))
         if unreadable:
             notes.append(tr("{n} file(s) could not be read.", n=unreadable))
         self.status.setText(" ".join(notes))

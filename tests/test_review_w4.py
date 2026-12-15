@@ -85,3 +85,32 @@ def test_no_progress_job_starts_while_closing(qtbot):
         assert win.overlay is None
     finally:
         win._shutdown_done = False
+
+
+def test_files_write_tags_cannot_write_are_not_listed(qtbot, tmp_path, deck_db_path, monkeypatch):
+    """Review W5-a: a song in a format Edit > Write tags to files... cannot write (.aac, .wma) is not kept in the
+    list: it would never leave it."""
+    from moum_player.library import tag_writer
+    from moum_player.library.player_db import path_key
+
+    _lib_with_covered_album(tmp_path, deck_db_path)
+    f = StoreFake()
+    monkeypatch.setattr(online_tools, "FETCHER", lambda: f)
+    files = sorted((tmp_path / "m").iterdir())
+    no = str(files[0])
+    real_can = tag_writer.can_write
+    monkeypatch.setattr(tag_writer, "can_write", lambda p: str(p) != no and real_can(p))
+    win = build(qtbot)
+    win.open_find_covers()
+    online_tools.wait(win)
+    panel = win.overlay.panel
+    panel.embed.setChecked(True)
+    panel.bar.btn.click()
+    online_tools.wait(win)
+    assert panel.picks()
+    monkeypatch.setattr(bg_job, "run_in_overlay", lambda *a, **kw: None)   # another task in the way: all stay listed
+    panel.save_btn.click()
+    online_tools.wait(win)
+    assert win.tags_pending
+    assert path_key(no) not in win.tags_pending
+    win.close()
