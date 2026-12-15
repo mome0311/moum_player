@@ -64,13 +64,13 @@ class HealthPill(DbPill):
 
     def set_report(self, r: HealthReport | None, busy: bool = False) -> None:
         if busy:
-            self.set_state(tr("Library · checking…"), "MUTE", tr("Checking the library. Nothing is changed."))
+            self.set_state(tr("Library check · checking…"), "MUTE", tr("Checking the library. Nothing is changed."))
         elif r is None:
-            self.set_state(tr("Library · not checked"), "MUTE", summary(None))
+            self.set_state(tr("Library check · not yet"), "MUTE", summary(None))
         elif r.total:
-            self.set_state(tr("Library · {n} to check", n=f"{r.total:,}"), "WARN", summary(r))
+            self.set_state(tr("Library check · {n} to look at", n=f"{r.total:,}"), "WARN", summary(r))
         else:
-            self.set_state(tr("Library · OK"), "ACC", summary(r))
+            self.set_state(tr("Library check · OK"), "ACC", summary(r))
 
     def mousePressEvent(self, e):
         if e.button() == Qt.MouseButton.LeftButton:

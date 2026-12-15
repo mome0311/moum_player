@@ -62,16 +62,16 @@ def test_check_pill_panel_and_tools(qtbot, lib, deck_db_path, monkeypatch):
     music_before = {p.name: sha(p) for p in lib.glob("*.wav")}
     win = build(qtbot)
     pill = win.health_pill
-    assert pill.isVisible() and pill.label == "Library · not checked"
+    assert pill.isVisible() and pill.label == "Library check · not yet"
     shown = []
     monkeypatch.setattr(win, "show_toast", lambda text, *a, **k: shown.append((text, k.get("actions"))))
     job = health_check_ui.run_check(win)                            # a scheduled one
     assert job is not None and health_check_ui.run_check(win) is None   # one at a time
-    assert pill.label == "Library · checking…"
+    assert pill.label == "Library check · checking…"
     win.wait_jobs()
     r = health_check_ui.last_report(win)
     assert r is not None and r.duplicates >= 1                      # the test files are identical copies
-    assert pill.label == f"Library · {r.total:,} to check"
+    assert pill.label == f"Library check · {r.total:,} to look at"
     assert Settings().get("health_last")["duplicates"] == r.duplicates     # kept for the next start
     assert shown and shown[-1][1] and shown[-1][1][0][0] == "Show"  # more than before: a toast with Show
 
@@ -93,7 +93,7 @@ def test_check_pill_panel_and_tools(qtbot, lib, deck_db_path, monkeypatch):
 
     # survives a shell rebuild (zoom) and can be turned off
     win.set_zoom(110)
-    assert win.health_pill.label == f"Library · {r.total:,} to check"
+    assert win.health_pill.label == f"Library check · {r.total:,} to look at"
     health_check_ui.set_enabled(win, False)
     assert not win.health_pill.isVisible() and Settings().get("health_check") is False
     win.close()

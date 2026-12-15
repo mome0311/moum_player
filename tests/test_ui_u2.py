@@ -44,6 +44,7 @@ def lib(tmp_path, deck_db_path):
 
 def build(qtbot, settings=None, size=(1440, 900)):
     register_cjk_fonts()
+    shown = settings is None
     if settings is None:
         from test_ui_u1 import _settings_with_queue_open
         settings = _settings_with_queue_open()
@@ -52,6 +53,8 @@ def build(qtbot, settings=None, size=(1440, 900)):
     qtbot.addWidget(win)
     win.setMinimumSize(0, 0)
     win.resize(*size)
+    if shown and win.settings.get("queue_open"):
+        win.set_queue_open(True)       # the window starts with the queue closed (review U-4); these tests want it
     win.show()
     qtbot.waitExposed(win)
     win.activateWindow()
@@ -647,7 +650,7 @@ def test_banner_buttons_locate_and_retry(qtbot, deck_db_path, monkeypatch, tmp_p
     monkeypatch.setattr(QFileDialog, "getOpenFileName",
                         staticmethod(lambda *a, **k: (str(tmp_path / "elsewhere.db"), "")))
     win.banner.button.click()
-    assert win.banner.isHidden() and len(win.cache.tracks) == 5 and win.sidebar.db.label == "deck DB · connected"
+    assert win.banner.isHidden() and len(win.cache.tracks) == 5 and win.sidebar.db.label == "moum deck · connected"
 
 
 def test_empty_library_state(qtbot, deck_db_path):

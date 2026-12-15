@@ -99,24 +99,20 @@ class ShellMixin:
 
         # wiring
         mb = self.menubar
-        mb.zoom.set_pct(theme.zoom_pct())
-        mb.zoom.step.connect(self.step_zoom)
         mb.min_btn.clicked.connect(self.showMinimized)
         mb.max_btn.clicked.connect(lambda: self.showNormal() if self.isMaximized() else self.showMaximized())
         mb.close_btn.clicked.connect(self.close)
-        mb.mini_btn.clicked.connect(self.toggle_mini)
         tp.mini_btn.clicked.connect(self.toggle_mini)
-        tp.settings_btn.clicked.connect(lambda: self.open_settings())
         tp.now_clicked.connect(self.show_playing)
-        mb.mini_btn.setAccessibleName(tr("Mini player"))
         tp.mini_btn.setAccessibleName(tr("Mini player"))
-        tp.settings_btn.setAccessibleName(tr("Settings"))
         sb = self.sidebar
         sb.view_clicked.connect(self.set_view)
         sb.playlist_clicked.connect(self.open_playlist)
         sb.source_clicked.connect(self.open_source)
         sb.manage_sources_requested.connect(self.manage_sources)
         sb.toggle_requested.connect(self.toggle_sidebar)
+        sb.settings_btn.clicked.connect(lambda: self.open_settings())
+        sb.db.clicked.connect(lambda: self.open_settings("deck"))
         sb.set_rail(self.sidebar_collapsed())
         self.search.setText(self._q)
         self.search.textChanged.connect(self._search_changed)
@@ -128,6 +124,8 @@ class ShellMixin:
         pg.banner.button.clicked.connect(self._banner_action)
         pg.zero.clear_btn.clicked.connect(lambda: (self.search.clear(), self.search.setFocus()))
         pg.empty.add_btn.clicked.connect(lambda: self.add_folder())
+        pg.empty.itunes_btn.clicked.connect(lambda: self.import_itunes())
+        pg.empty.itunes_btn.setEnabled(self.pdb.writable)
         for view in (self.songs_pane, self.album_pane):
             view.tmodel.art_path = self.cache.art_path
             view.activated_row.connect(lambda r, v=view: self._play_from(v.tmodel.tracks, r))

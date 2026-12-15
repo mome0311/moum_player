@@ -146,7 +146,10 @@ class PlaybackMixin:
     def _set_up_next(self, items: list[QueueItem]) -> None:
         """Make `items` the Up next list: they play right after the current song, in order."""
         self._remove_explicit_from_engine()
+        added = len(items) > len(self._explicit)
         self._explicit = list(items)
+        if added and not self.queue_open and self.settings.get("queue_open"):
+            self.set_queue_open(True, remember=False)        # shown the way the user left it (review U-4)
         if items:
             self.engine.enqueue(self._explicit, next_up=True)
             if self.engine.state == STOPPED and self.engine.queue.current_index is None:
@@ -207,6 +210,12 @@ class PlaybackMixin:
                          "art_name": (t.album if t else e.album) or e.title,
                          "art_path": self.cache.art_path(t) if t else None, "item": e})
         self.queue_panel.set_rows(rows, sum(e.duration for e in self._explicit))
+        qb = self.transport.queue_btn                  # the number of added songs, also with the panel closed
+        badge = f"{len(rows)}" if 0 < len(rows) < 100 else ("99+" if rows else "")
+        if qb.badge != badge:
+            qb.badge = badge
+            qb.update()
+        qb.setAccessibleName(tr("Queue · {n} songs", n=len(rows)) if rows else tr("Queue"))
         # what plays after the added songs on its own (the rest of the list), shown apart from them
         mine = {id(e) for e in self._explicit}
         q = self.engine.queue

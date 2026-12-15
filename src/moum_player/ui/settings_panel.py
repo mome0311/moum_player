@@ -685,6 +685,10 @@ class SettingsPanel(QWidget):
                 tip=ro),
             self.rescan_row,
             self._sources_row(ro),
+            Row(tr("Show sources with no songs"), tr("Purchase sources with no songs are left out of the sidebar. "
+                                                     "Turn this on to always show every source."),
+                [self._tog("Show sources with no songs", bool(w.settings.get("sources_show_empty")),
+                           lambda on: w.set_setting("sources_show_empty", bool(on)))]),
             Row(tr("File types"), tr("What Add folder imports. M4A needs ffmpeg."), [self._file_types()], top=True),
             Row(tr("Folder names not to read"),
                 tr("Songs inside folders with these names are never imported and are hidden if already in the library "

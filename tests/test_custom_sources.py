@@ -256,6 +256,7 @@ def test_sidebar_rebuilds_leave_no_stale_rows(qtbot, tmp_path, deck_db_path):
 
     _lib(tmp_path, deck_db_path)
     win = build(qtbot)
+    win.set_setting("sources_show_empty", True)          # new sources have no songs yet; show them anyway
 
     def visible_labels():
         QApplication.processEvents()                     # shows the new rows; deleteLater() widgets are not flushed by this

@@ -203,9 +203,9 @@ def test_locked_library_keeps_previous_data(qtbot, deck, monkeypatch):
         other.close()
     assert win.songs_pane.tmodel.rowCount() == 107          # still showing the old list
     assert (not win.banner.isHidden()) and "using its database" in win.banner.text()
-    assert win.sidebar.db.label == "deck DB · locked"
+    assert win.sidebar.db.label == "moum deck · in use"
     win.load_library(force=True)
-    assert win.banner.isHidden() and win.sidebar.db.label == "deck DB · connected"
+    assert win.banner.isHidden() and win.sidebar.db.label == "moum deck · connected"
 
 
 def test_locked_library_at_startup_is_empty_with_message(qtbot, deck, monkeypatch):
@@ -417,7 +417,7 @@ def test_output_device_selection(qtbot, deck):
     assert acts == win.device_labels() and win._open_popup.actions()[0].isChecked()
     win._open_popup.actions()[2].trigger()
     assert win.engine.device == ("Speakers", "Windows WASAPI")
-    assert win.transport.device_btn.text() == "Speakers"
+    assert win.transport.device_name == "Speakers"
     assert Settings().get("output_device") == {"name": "Speakers", "hostapi": "Windows WASAPI"}
     win2 = build(qtbot, devices=devs)                          # remembered by (name, host API)
     assert win2.current_device_label() == "Speakers (Windows WASAPI)" and win2.engine.device == ("Speakers", "Windows WASAPI")

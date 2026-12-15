@@ -118,9 +118,12 @@ class NavigationMixin:
         self.grid.set_mode(self.grid_mode)
         self.page.seg.set_current(self.grid_mode)
 
-    def set_queue_open(self, on: bool) -> None:
+    def set_queue_open(self, on: bool, remember: bool = True) -> None:
+        """Show or hide the queue panel. remember=False: only this time (songs were added while the saved
+        choice is to show it)."""
         self.queue_open = bool(on)
-        self.settings.set("queue_open", self.queue_open)
+        if remember:
+            self.settings.set("queue_open", self.queue_open)
         self.transport.queue_btn.setChecked(self.queue_open)
         self._fit_queue()
 

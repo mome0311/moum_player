@@ -47,7 +47,8 @@ DEFAULTS: dict = {
     "update_notified": "",     # the newest version the daily check already told about
     "show_bpm_key": True,      # moum deck › Show BPM and key
     "show_cues": True,         # moum deck › Show cue points on the seek bar
-    "show_deck_playlists": True,  # moum deck › Show deck playlists
+    "show_deck_playlists": True,
+    "sources_show_empty": False,  # Library › Show sources with no songs (the sidebar hides them otherwise)  # moum deck › Show deck playlists
     "deck_auto_refresh": True,  # moum deck › Refresh when moum deck closes (re-read when deck's DB changes)
     "gapless": True,           # Playback › Gapless playback
     "resume": True,            # Playback › Resume where I left off

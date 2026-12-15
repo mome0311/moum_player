@@ -75,7 +75,7 @@ def test_settings_opens_from_menu_shortcut_and_gear_and_lists_the_tabs(qtbot, li
     p.done_btn.click()
     QApplication.processEvents()
     assert win._settings_win is None
-    win.transport.settings_btn.click()
+    win.sidebar.settings_btn.click()
     assert win.settings_panel() is not None and win.settings_panel().section == "advanced"   # remembers the tab
     win.close_settings_window()
     assert win.actions_by_name["settings"].shortcut().toString() == "Ctrl+,"

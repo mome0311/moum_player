@@ -104,68 +104,8 @@ class MenuTitle(_Button):
         p.drawText(QRectF(self.rect()), int(Qt.AlignmentFlag.AlignCenter), self.text())
 
 
-class ZoomPill(QWidget):
-    """"− 100% +" on a --tile pill; the % resets to 100."""
-
-    step = Signal(int)          # -1 / 0 / +1
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.pct = 100
-        self.setToolTip(tr("Display size (Ctrl + / Ctrl − / Ctrl 0)"))
-        lay = QHBoxLayout(self)
-        lay.setContentsMargins(px(2), px(2), px(2), px(2))
-        lay.setSpacing(px(2))
-        self.minus = _RoundText("−", 24, 15, 700)
-        self.label = _RoundText("100%", 0, 12, 700, min_w=42, hover=False)
-        self.plus = _RoundText("+", 24, 15, 700)
-        for w in (self.minus, self.label, self.plus):
-            lay.addWidget(w)
-        self.minus.clicked.connect(lambda: self.step.emit(-1))
-        self.plus.clicked.connect(lambda: self.step.emit(1))
-        self.label.clicked.connect(lambda: self.step.emit(0))
-        self.minus.setAccessibleName(tr("Zoom out"))
-        self.plus.setAccessibleName(tr("Zoom in"))
-        self.label.setAccessibleName(tr("Actual size"))
-
-    def set_pct(self, pct: int) -> None:
-        self.pct = pct
-        self.label.setText(f"{pct}%")
-
-    def paintEvent(self, e):
-        p = painter(self)
-        r = QRectF(self.rect())
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(qc("TILE"))
-        p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
-
-
-class _RoundText(_Button):
-    def __init__(self, text: str, d: float, size: float, weight: int, min_w: float = 0, hover: bool = True,
-                 parent=None):
-        super().__init__(parent)
-        self.setText(text)
-        self.fs, self.fw, self.hover_bg = size, weight, hover
-        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        if d:
-            self.setFixedSize(px(d), px(d))
-        else:
-            self.setFixedSize(px(min_w), px(24))
-
-    def paintEvent(self, e):
-        p = painter(self)
-        if self.hover_bg and self.hovered():
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(qc("RAISED"))
-            p.drawEllipse(QRectF(self.rect()))
-        p.setFont(theme.font(self.fs, self.fw, tnum=True))
-        p.setPen(qc("INK"))
-        p.drawText(QRectF(self.rect()), int(Qt.AlignmentFlag.AlignCenter), self.text())
-
-
 class MenuBar(QWidget):
-    """Logo mark, File / Edit / View / Controls / Help, display size, "moum player", mini player
-    and the window controls. Clicking a title opens its menu; while one is open, hovering
+    """Logo mark, the menu titles, "moum player" and the window controls. Clicking a title opens its menu; while one is open, hovering
     another title switches to it; Esc / a click outside closes (QMenu)."""
 
     def __init__(self, menus: list[tuple[str, PopupMenu]], window_buttons: bool = True, parent=None):
@@ -190,15 +130,10 @@ class MenuBar(QWidget):
             menu.aboutToHide.connect(lambda n=name: self._hidden(n))
             menu.installEventFilter(self)
         lay.addStretch(1)
-        self.zoom = ZoomPill()
-        lay.addWidget(self.zoom)
-        lay.addSpacing(px(14))
+        # the display size is in View and Settings, the mini player on the play bar (review U-13: one place each)
         self.app_label = Text(tr("moum player"), 12, 600, "MUTE")
         lay.addWidget(self.app_label)
         lay.addSpacing(px(12))
-        self.mini_btn = IconButton("mini", icon_size=14, square=(40, 28, 8), tooltip=tr("Mini player (Ctrl M)"))
-        self.mini_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        lay.addWidget(self.mini_btn)
         self.min_btn, self.max_btn, self.close_btn = WindowButton("min"), WindowButton("max"), WindowButton("close")
         for b in (self.min_btn, self.max_btn, self.close_btn):
             lay.addWidget(b)
@@ -449,10 +384,14 @@ class Sidebar(Tile):
         self.head_lay.setSpacing(0)
         self.logo_mark = LogoMark(40)               # the mark only, no wordmark
         self.logo_mark.setAccessibleName(tr("moum player"))
-        self.toggle_btn = IconButton("sidebar_toggle", 34, 18, "plain", tr("Collapse sidebar (Ctrl B)"))
+        self.toggle_btn = IconButton("sidebar_toggle", 34, 18, "plain", tr("Collapse sidebar (Ctrl Alt S)"))
         self.toggle_btn.setAccessibleName(tr("Collapse sidebar"))
         self.toggle_btn.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self.toggle_btn.clicked.connect(self.toggle_requested)
+        # Settings: here at the top of the sidebar rather than on the busy play bar (review U-13)
+        self.settings_btn = IconButton("gear", 34, 18, "plain", tr("Settings (Ctrl ,)"))
+        self.settings_btn.setAccessibleName(tr("Settings"))
+        self.settings_btn.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self._arrange_head()
         outer.addWidget(self.head)
 
@@ -501,6 +440,8 @@ class Sidebar(Tile):
         self.body.addLayout(self.src_box)
         self.src_rows: dict[str, NavRow] = {}
         self._sources_on = True
+        self._show_empty_sources = False     # Settings › Library › Show sources with no songs
+        self._src_counts: dict[str, int] = {}
         self._pl_on = True
         self.set_sources(psrc.visible_sources())
         self.body.addStretch(1)
@@ -513,23 +454,28 @@ class Sidebar(Tile):
     def _arrange_head(self) -> None:
         """Full: the logo on the left, the toggle on the right. Rail: the logo, the toggle under it."""
         g = self.head_lay
-        for w in (self.logo_mark, self.toggle_btn):
+        for w in (self.logo_mark, self.toggle_btn, self.settings_btn):
             g.removeWidget(w)
         A = Qt.AlignmentFlag
         if self.rail:
             g.setContentsMargins(0, 0, 0, px(12))
             g.setVerticalSpacing(px(10))
-            g.setColumnStretch(0, 0)
-            g.setColumnStretch(1, 0)
+            g.setHorizontalSpacing(0)
+            for c in range(3):
+                g.setColumnStretch(c, 0)
             g.addWidget(self.logo_mark, 0, 0, A.AlignHCenter | A.AlignVCenter)
             g.addWidget(self.toggle_btn, 1, 0, A.AlignHCenter | A.AlignVCenter)
+            g.addWidget(self.settings_btn, 2, 0, A.AlignHCenter | A.AlignVCenter)
         else:
             g.setContentsMargins(px(8), 0, px(2), px(16))
             g.setVerticalSpacing(0)
+            g.setHorizontalSpacing(px(2))
             g.setColumnStretch(0, 1)
             g.setColumnStretch(1, 0)
+            g.setColumnStretch(2, 0)
             g.addWidget(self.logo_mark, 0, 0, A.AlignLeft | A.AlignVCenter)
-            g.addWidget(self.toggle_btn, 0, 1, A.AlignRight | A.AlignVCenter)
+            g.addWidget(self.settings_btn, 0, 1, A.AlignRight | A.AlignVCenter)
+            g.addWidget(self.toggle_btn, 0, 2, A.AlignRight | A.AlignVCenter)
 
     def set_rail(self, on: bool) -> None:
         """Show the narrow icon-only rail (True) or the full sidebar (False). The width is MainWindow's."""
@@ -538,7 +484,7 @@ class Sidebar(Tile):
             return
         self.rail = on
         self._arrange_head()
-        tip = tr("Expand sidebar (Ctrl B)") if on else tr("Collapse sidebar (Ctrl B)")
+        tip = tr("Expand sidebar (Ctrl Alt S)") if on else tr("Collapse sidebar (Ctrl Alt S)")
         self.toggle_btn.setToolTip(tip)
         self.toggle_btn.setAccessibleName(tr("Expand sidebar") if on else tr("Collapse sidebar"))
         for r in self._all_rows():
@@ -559,14 +505,20 @@ class Sidebar(Tile):
         """Headers (full) or thin lines (rail) and which rows show."""
         full = not self.rail
         self.lib_header.setVisible(full)
-        self.pl_header.setVisible(self._pl_on and full)
+        self.pl_header.setVisible(self._pl_on and full and bool(self.playlist_rows))   # no lone header (U-5)
         self.pl_rule.setVisible(self._pl_on and self.rail and bool(self.playlist_rows))
-        self.src_header.setVisible(full)
-        self.src_rule.setVisible(self._sources_on and self.rail and bool(self.src_rows))
+        shown = [k for k in self.src_rows if self._source_shown(k)]
+        self.src_header.setVisible(full and bool(shown))
+        self.src_rule.setVisible(self.rail and bool(shown))
         for r in self.playlist_rows.values():
             r.setVisible(self._pl_on)
-        for r in self.src_rows.values():
-            r.setVisible(self._sources_on)
+        for k, r in self.src_rows.items():
+            r.setVisible(k in shown)
+
+    def _source_shown(self, key: str) -> bool:
+        """A purchase source shows when it has songs (review U-5: five rows of 0 took half the sidebar), or
+        always with Settings › Library › Show sources with no songs."""
+        return self._sources_on and (self._show_empty_sources or self._src_counts.get(key, 0) > 0)
 
     def add_pill(self, pill: DbPill) -> None:
         """Another status pill under the last one (the library check)."""
@@ -611,7 +563,7 @@ class Sidebar(Tile):
             row.clicked.connect(lambda _c=False, k=s.key: self.source_clicked.emit(k))
             self._ctx_menu(row)
             row.set_rail(self.rail)
-            row.setVisible(self._sources_on)
+            row.setVisible(self._source_shown(s.key))
             self.src_box.addWidget(row)
             self.src_rows[s.key] = row
         self._sync_sections()
@@ -646,8 +598,14 @@ class Sidebar(Tile):
         self._sync_sections()
 
     def set_source_counts(self, counts: dict[str, int]) -> None:
+        self._src_counts = dict(counts)
         for k, row in self.src_rows.items():
             row.set_count(f"{counts.get(k, 0):,}")
+        self._sync_sections()
+
+    def set_show_empty_sources(self, on: bool) -> None:
+        self._show_empty_sources = bool(on)
+        self._sync_sections()
 
     def select(self, view: str | None, playlist: int | None = None, source: str | None = None) -> None:
         for k, row in self.nav.items():
@@ -768,14 +726,9 @@ class Transport(Tile):
         self.volume_slider.setFixedWidth(px(88))
         self.volume_slider.setToolTip(tr("Volume"))
         rl.addWidget(self.volume_slider)
-        self.settings_btn = IconButton("gear", 38, 18, "plain", tr("Settings (Ctrl ,)"))
-        rl.addWidget(self.settings_btn)
-        self.device_btn = PillButton(tr("System default"), 34, (12, 12), "RAISED", "INK", hover=None, size=12,
-                                     weight=700, glyph="device", glyph_size=14, gap=6, max_width=130)
-        self.device_btn.setToolTip(tr("Output device"))
-        # the one item that may get narrower (name elided) - never drawn under the buttons beside it
-        self.device_btn.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
-        self.device_btn.setMinimumWidth(px(64))
+        # the output device: an icon only, its name in the tooltip (review U-14: rarely changed, so not spelt out)
+        self.device_btn = IconButton("device", 38, 18, "plain", tr("Output device"))
+        self.device_name = tr("System default")
         rl.addWidget(self.device_btn)
         self.mini_btn = IconButton("mini", 38, 18, "plain", tr("Mini player (Ctrl M)"))
         rl.addWidget(self.mini_btn)
@@ -804,7 +757,8 @@ class Transport(Tile):
         self.fit_sides()
 
     def set_device_text(self, text: str) -> None:
-        self.device_btn.setText(text)
+        self.device_name = text
+        self.device_btn.setAccessibleName(tr("Output device: {name}", name=text))
         self.device_btn.updateGeometry()
         self.fit_sides()
 

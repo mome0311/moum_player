@@ -49,6 +49,7 @@ def _settings_with_queue_open():
 
 def build(qtbot, settings=None, size=(1440, 900)):
     register_cjk_fonts()
+    shown = settings is None
     if settings is None:
         settings = _settings_with_queue_open()
     win = MainWindow(settings, PlayerEngine(output_factory=lambda: NullOutput(8000), threaded=False),
@@ -56,6 +57,8 @@ def build(qtbot, settings=None, size=(1440, 900)):
     qtbot.addWidget(win)
     win.setMinimumSize(0, 0)
     win.resize(*size)
+    if shown and win.settings.get("queue_open"):
+        win.set_queue_open(True)       # the window starts with the queue closed (review U-4); these tests want it
     win.show()
     qtbot.waitExposed(win)
     return win
@@ -81,7 +84,7 @@ def test_display_size_scales_contents_not_window(qtbot, lib):
     win.set_zoom(125)
     assert win.size() == before
     assert win.sidebar.width() == 290 and win.transport.height() == 130 and win.songs_pane.sizeHintForRow(0) == 50
-    assert Settings().get("display_scale") == 125 and win.menubar.zoom.label.text() == "125%"
+    assert Settings().get("display_scale") == 125 and not hasattr(win.menubar, "zoom")   # U-13: View / Settings only
     win.step_zoom(1)                                                   # already the largest
     assert theme.zoom_pct() == 125
     win.step_zoom(-1)
@@ -251,7 +254,7 @@ def test_no_results_and_empty_library_pages(qtbot, lib, deck_db_path):
     win2 = build(qtbot)
     assert win2.page.page() == "empty" and win2.banner.isHidden()
     assert win2.page.empty.add_btn.isEnabled()                       # P2: Add folder… works
-    assert not win2.page.empty.import_btn.isEnabled() and win2.page.empty.import_btn.toolTip()
+    assert win2.page.empty.itunes_btn.isEnabled() and win2.page.empty.itunes_btn.toolTip()   # U-6: from iTunes
     assert win2.transport.now_title() == "Nothing playing"
 
 
@@ -445,7 +448,7 @@ def test_frame_hit_test_edges():
 def test_caption_areas_of_the_menu_bar(qtbot, lib):
     win = build(qtbot)
     mb = win.menubar
-    empty_spot = QPoint(mb.zoom.x() - 40, mb.height() // 2)
+    empty_spot = QPoint(mb.app_label.x() - 40, mb.height() // 2)
     assert mb.is_caption(empty_spot)
     assert not mb.is_caption(mb.title("File").geometry().center())
     assert win._caption_at(mb.mapTo(win, mb.max_btn.geometry().center())) == "max"

@@ -35,7 +35,7 @@ class SettingsMixin:
         elif key == "show_cues":
             self._marks = None
             self._update_marks()
-        elif key == "show_deck_playlists":
+        elif key in ("show_deck_playlists", "sources_show_empty"):
             self._refresh_sidebar()
         elif key == "gapless":
             self.engine.prefetch_sec = self._prefetch_default if value else 0.0
@@ -101,7 +101,7 @@ class SettingsMixin:
         pass
 
     def open_settings(self, section: str | None = None) -> None:
-        """File › Settings… (Ctrl ,), the play bar's gear, Help › Keyboard shortcuts / About: the separate
+        """File › Settings… (Ctrl ,), the gear at the top of the sidebar, Help › Keyboard shortcuts / About: the separate
         Settings window - opened, or (when it is already open) brought to the front."""
         sec = section or self.settings.get("settings_section") or "general"
         w = self._settings_win
@@ -400,8 +400,7 @@ class SettingsMixin:
                            ("Right", lambda: self.seek_by(SEEK_STEP)), ("Ctrl+S", self.toggle_shuffle),
                            ("Ctrl+Up", lambda: self.step_volume(0.1)), ("Ctrl+Down", lambda: self.step_volume(-0.1)),
                            ("Ctrl++", lambda: self.step_zoom(1)), ("Ctrl+=", lambda: self.step_zoom(1)),
-                           ("Ctrl+-", lambda: self.step_zoom(-1)), ("Ctrl+0", lambda: self.step_zoom(0)),
-                           ("Ctrl+D", self.toggle_dark)):
+                           ("Ctrl+-", lambda: self.step_zoom(-1)), ("Ctrl+0", lambda: self.step_zoom(0))):
             sc = QShortcut(QKeySequence(keys), mp)
             sc.activated.connect(slot)
             mp.shortcuts.append(sc)

@@ -362,13 +362,13 @@ class IconButton(_Button):
                 p.setPen(Qt.PenStyle.NoPen)
                 p.setBrush(qc("ACC"))
                 p.drawEllipse(QRectF(self.width() / 2 - d / 2, self.height() - pxf(2) - d, d, d))
-            if self.badge:
-                f = theme.font(9, 800)
-                p.setFont(f)
-                p.setPen(qc("ACC"))
-                fm = QFontMetricsF(f)
-                p.drawText(QPointF(self.width() - pxf(2) - fm.horizontalAdvance(self.badge), pxf(3) + fm.ascent()),
-                           self.badge)
+        if self.badge:              # repeat-one's "1", the number of songs in the queue (review U-4)
+            f = theme.font(9, 800)
+            p.setFont(f)
+            p.setPen(qc("ACC"))
+            fm = QFontMetricsF(f)
+            p.drawText(QPointF(self.width() - pxf(2) - fm.horizontalAdvance(self.badge), pxf(3) + fm.ascent()),
+                       self.badge)
         self._focus_ring(p, path)
 
 
@@ -967,13 +967,16 @@ class Chip(_Button):
 
 # ---- status: DB pill, banner, toast ------------------------------------------------------------------------------
 class DbPill(QWidget):
-    """Sidebar foot: 7 px dot + "deck DB · connected" (11/700) on --raised, tooltip = explanation.
+    """Sidebar foot: 7 px dot + "moum deck · connected" (11/700) on --raised, tooltip = explanation.
     Compact (the sidebar's icon-only rail): just a round 28 px badge with the dot; the tooltip then says the
-    label too."""
+    label too. Clicking it emits clicked (the moum deck pill opens Settings › moum deck, review U-15)."""
+
+    clicked = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.label, self.dot = tr("deck DB · connected"), "ACC"
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.label, self.dot = tr("moum deck · connected"), "ACC"
         self.tip = ""
         self.compact = False
         self.setFixedHeight(px(28))
@@ -1014,6 +1017,13 @@ class DbPill(QWidget):
     def minimumSizeHint(self):
         # may get narrower than its text (elided) when the sidebar is dragged narrow
         return QSize(px(28) if self.compact else px(60), px(28))
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit()
+            e.accept()
+        else:
+            super().mousePressEvent(e)
 
     def paintEvent(self, e):
         p = painter(self)

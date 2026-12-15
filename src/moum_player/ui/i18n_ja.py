@@ -383,9 +383,9 @@ JA = {
     "changed until you open a tool and apply it.":
         "moum player は定期的にライブラリを見て、整理ツールで直せるものを数えます。ツールを開いて適用するまで、"
         "何も変更しません。",
-    "Not checked yet.": "まだ確認していません。",
-    "Checked {when}. Nothing to look at.": "{when} に確認しました。気になるところはありません。",
-    "Checked {when}: {what}.": "{when} に確認しました：{what}。",
+    "Not checked yet.": "まだ点検していません。",
+    "Checked {when}. Nothing to look at.": "{when} に点検しました。気になるところはありません。",
+    "Checked {when}: {what}.": "{when} に点検しました：{what}。",
     "Checking the library. Nothing is changed.": "ライブラリを確認しています。何も変更しません。",
     "Library check: nothing to look at.": "ライブラリの確認：気になるところはありません。",
     "The startup log folder could not be opened.": "起動ログのフォルダーを開けませんでした。",
@@ -1040,7 +1040,7 @@ JA.update({
     "{n:,} file": "{n:,}ファイル", "{n:,} files": "{n:,}ファイル",
     "{n:,} group": "{n:,}グループ", "{n:,} groups": "{n:,}グループ",
     "{n} h": "{n}時間", "{n} min": "{n}分", "{n} s": "{n}秒",
-    "{shown} of {total}": "{total} 中 {shown}件", "{done} of {total}": "{total} 中 {done}",
+    "{shown} of {total}": "{total}中 {shown}曲", "{done} of {total}": "{total} 中 {done}",
     "(No album)": "(アルバムなし)", "(Unknown artist)": "(不明なアーティスト)", "Artist: {name}": "アーティスト: {name}",
     "Read-only": "読み取り専用", "Mixed": "複数の値", "Album": "アルバム",
     "No results": "見つかりません", "Back to albums": "アルバムに戻る", "Columns": "表示項目",
@@ -1077,8 +1077,8 @@ JA.update({
     "Opening library": "ライブラリを開いています", "Opening library…": "ライブラリを開いています…",
     "Reading moum deck database": "moum deck のデータベースを読み込んでいます", "Reading moum deck's library…": "moum deck のライブラリを読み込んでいます…", "moum deck's library could not be read: {detail}. Close moum deck, then change a setting here or open Export library again to try again.": "moum deck のライブラリを読み込めませんでした: {detail}。moum deck を閉じてから、ここで設定を変えるか、書き出しを開き直すと、もう一度読み込みます。", "Checking {n} files": "{n}ファイルを確認しています",
     "Loading artwork": "ジャケットを読み込んでいます", "Ready": "準備完了",
-    "deck DB · connected": "deck DB · 接続済み", "deck DB · locked": "deck DB · 使用中", "deck DB · not found": "deck DB · 見つかりません",
-    "deck DB · error": "deck DB · エラー",
+    "moum deck · connected": "moum deck：つながっています", "moum deck · in use": "moum deck：使用中",
+    "moum deck · not found": "moum deck：見つかりません", "moum deck · cannot read": "moum deck：読めません",
     "MOUM DECK DB · LOOKING…": "MOUM DECK DB · 確認中…", "MOUM DECK DB · CONNECTED": "MOUM DECK DB · 接続済み",
     "MOUM DECK DB · NOT FOUND": "MOUM DECK DB · 見つかりません", "MOUM DECK DB · LOCKED": "MOUM DECK DB · 使用中",
     "MOUM DECK DB · ERROR": "MOUM DECK DB · エラー",
@@ -1087,7 +1087,7 @@ JA.update({
     "{name}: on": "{name}: オン", "{name}: off": "{name}: オフ",
     # ---- common buttons ----
     "Cancel": "キャンセル", "Done": "完了", "Save": "保存", "Remove": "削除", "Back": "戻る", "Stop": "停止",
-    "Open…": "開く…", "Open {name}": "{name} を開く", "Check now": "今すぐ確認", "Fix": "修正", "Fix {n}": "{n}件を修正",
+    "Open…": "開く…", "Open {name}": "{name} を開く", "Check now": "今すぐ点検", "Fix": "修正", "Fix {n}": "{n}件を修正",
     "Save {n}": "{n}件を保存", "Write": "書き込む", "Write {n}": "{n}件を書き込む", "Restore": "元に戻す",
     "Restore {n}": "{n}件を元に戻す", "Undo {t}": "{t} の書き込みを元に戻す", "Merge": "統一", "Merge {n}": "{n}件を統一",
     "Merge {name}": "{name} を統一", "Move": "移動", "Move {n}": "{n}件を移動", "Hide {name}": "{name} を非表示",
@@ -1103,10 +1103,10 @@ JA.update({
     "Write tags": "タグを書き込む", "Write tags to files": "タグをファイルに書き込む", "Use suggestions": "候補を使う",
     "Change artwork…": "ジャケットを変更…", "FILE": "ファイル", "BPM · KEY": "BPM · キー",
     "Fix garbled tags": "文字化けを直す", "Edit properties…": "プロパティを編集…",
-    "{n} to look at": "確認したいもの {n}件", "Library check": "ライブラリの確認", "Checking…": "確認中…",
-    "Not checked yet": "未確認", "Nothing to look at": "問題なし", "Library · checking…": "ライブラリ · 確認中…",
-    "Library · not checked": "ライブラリ · 未確認", "Library · OK": "ライブラリ · 問題なし",
-    "Library · {n} to check": "ライブラリ · 確認 {n}件", "Open {name}": "{name} を開く",
+    "{n} to look at": "見てほしいもの {n}件", "Library check": "ライブラリの点検", "Checking…": "点検中…",
+    "Not checked yet": "まだ点検していません", "Nothing to look at": "問題なし", "Library check · checking…": "ライブラリの点検：点検中…",
+    "Library check · not yet": "ライブラリの点検：まだ", "Library check · OK": "ライブラリの点検：問題なし",
+    "Library check · {n} to look at": "ライブラリの点検：{n}件", "Open {name}": "{name} を開く",
     "Missing files": "見つからないファイル", "Duplicates": "重複", "Garbled tags": "文字化けしたタグ",
     "Artist name variants": "アーティスト名の表記揺れ", "Albums without a cover": "ジャケットのないアルバム",
     "Artist names": "アーティスト名", "Missing tags": "足りないタグ", "Covers": "ジャケット", "Updates": "アップデート",
@@ -1192,7 +1192,7 @@ JA.update({
     "Keep playing in tray": "トレイで再生を続ける", "Quit": "終了", "Add music": "曲を追加", "iTunes / Music library": "iTunes / ミュージックのライブラリ",
     "Watch folders": "フォルダーを監視", "File types": "ファイル形式", "Rescan library": "ライブラリを再スキャン",
     "Add imported folders to moum deck": "取り込んだフォルダーを moum deck に追加", "Songs outside the library folder": "ライブラリフォルダー外の曲",
-    "moum deck folders": "moum deck のフォルダー", "Check the library regularly": "ライブラリを定期的に確認",
+    "moum deck folders": "moum deck のフォルダー", "Check the library regularly": "ライブラリを定期的に点検",
     "Write changes into the music files": "変更内容を音楽ファイルに書き込む", "Look up covers and tags online": "ジャケットとタグをオンラインで検索",
     "Check for updates": "アップデートを確認", "Show BPM and key": "BPM とキーを表示", "Estimate missing BPM": "足りない BPM を推定",
     "Show cue points": "キューポイントを表示", "Show deck playlists": "deck のプレイリストを表示", "Refresh when moum deck closes": "moum deck を閉じたら更新",
@@ -1267,7 +1267,7 @@ JA.update({
 # ---- sidebar icons, the collapsible sidebar, purchase source icons ----
 JA.update({
     "Collapse sidebar": "サイドバーをたたむ", "Expand sidebar": "サイドバーを広げる",
-    "Collapse sidebar (Ctrl B)": "サイドバーをたたむ (Ctrl B)", "Expand sidebar (Ctrl B)": "サイドバーを広げる (Ctrl B)",
+    "Collapse sidebar (Ctrl Alt S)": "サイドバーをたたむ (Ctrl Alt S)", "Expand sidebar (Ctrl Alt S)": "サイドバーを広げる (Ctrl Alt S)",
     "Sidebar": "サイドバー",
     "Choose a PNG, JPEG, SVG or ICO image.": "PNG、JPEG、SVG、ICO のいずれかの画像を選んでください。",
     "The image is larger than {n} MB.": "画像が {n} MB を超えています。",
@@ -1738,9 +1738,22 @@ JA.update({
         "整える・探す・タグの道具は、メニューの「ライブラリ」（と右クリックのメニュー）にあります。",
     "Looking up album info and covers is in the Library menu and on an album's right-click menu.":
         "アルバム情報とジャケットを調べるのは、メニューの「ライブラリ」とアルバムの右クリックからできます。",
-    "Open the Library menu": "ライブラリのメニューを開く",
     "Reload the list of songs from the library (Ctrl R). Nothing on disk is read again.":
         "曲の一覧をライブラリから読み直します（Ctrl R）。ディスクのファイルは読みません。",
     "Plays are not kept for moum deck meanwhile. After moum deck has been opened, moum player checks again; with an updated moum deck they are kept again.":
         "その間の再生は moum deck 用には取っておきません。moum deck を開いたあとに、もう一度確かめます。moum deck が新しくなっていれば、また取っておくようになります。",
+})
+
+
+# ---- UX review 2 (U-4 to U-6, U-13 to U-15): the queue, sources, the empty library, the play bar, the pills ----
+JA.update({
+    "Show sources with no songs": "曲のない購入元も表示",
+    "Purchase sources with no songs are left out of the sidebar. Turn this on to always show every source.":
+        "曲が1曲もない購入元は、サイドバーに出しません。オンにすると、すべての購入元をいつも出します。",
+    "Queue · {n} songs": "キュー · {n}曲",
+    "Add a folder, or import your iTunes library, to get started.":
+        "フォルダーを追加するか、iTunes のライブラリを取り込みましょう。",
+    "Import iTunes / Music library…": "iTunes / ミュージックのライブラリを取り込む…",
+    "Choose the Library.xml that iTunes or Music exports. It is only read; iTunes is not changed.":
+        "iTunes（ミュージック）が書き出した Library.xml を選びます。読むだけで、iTunes は変わりません。",
 })

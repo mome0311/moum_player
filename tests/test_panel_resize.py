@@ -75,6 +75,7 @@ def test_widths_are_saved_and_restored(qtbot, lib):
     assert saved(win, "sidebar_width") == 272 and saved(win, "queue_width") == 350
     win.close()
     win2 = build(qtbot, Settings())
+    win2.set_queue_open(True)                       # the queue starts closed (review U-4); its width was kept
     assert win2.sidebar.width() == 272 and win2.queue_panel.width() == 350
 
 

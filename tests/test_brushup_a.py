@@ -120,6 +120,8 @@ def test_a4_sidebar_scrolls_with_a_visible_bar_and_pinned_pills(qtbot, lib, zoom
     from PySide6.QtCore import Qt
 
     win = build(qtbot, size=(1280, 800))
+    win.set_setting("sources_show_empty", True)          # every source row, so the list is longer than the room
+    QApplication.processEvents()
     if zoom != 100:
         win.set_zoom(zoom)
         win.resize(1280, 800)

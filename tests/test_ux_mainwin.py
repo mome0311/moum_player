@@ -1,0 +1,149 @@
+"""UX review, second part (U-4, U-5, U-6, U-13, U-14, U-15): the queue starts closed and counts its songs,
+sources with no songs leave the sidebar, the empty library offers iTunes, one place each for the display size,
+the mini player and Settings, the output device as an icon, plain words on the sidebar's foot. Offscreen Qt,
+synthetic data in tmp."""
+from PySide6.QtCore import QPointF, Qt
+from PySide6.QtGui import QMouseEvent
+from PySide6.QtWidgets import QApplication
+
+from moum_player.settings import Settings
+from moum_player.ui.widgets import IconButton
+from test_ui_u2 import build, lib, track  # noqa: F401
+
+
+def pump(n=5):
+    for _ in range(n):
+        QApplication.processEvents()
+
+
+def click(w):
+    for kind in (QMouseEvent.Type.MouseButtonPress, QMouseEvent.Type.MouseButtonRelease):
+        QApplication.sendEvent(w, QMouseEvent(kind, QPointF(w.rect().center()), QPointF(w.mapToGlobal(w.rect().center())),
+                                              Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton,
+                                              Qt.KeyboardModifier.NoModifier))
+
+
+def test_the_queue_starts_closed_and_opens_when_songs_are_added_if_it_was_left_open(qtbot, lib):
+    s = Settings()
+    s.set("queue_open", True)                                       # it was open when moum player was closed
+    win = build(qtbot, s)
+    assert not win.queue_open and not win.queue_panel.isVisible()   # empty at start: closed (U-4)
+    assert not win.transport.queue_btn.isChecked() and win.transport.queue_btn.badge == ""
+    win._enqueue([track(win, "Song 2"), track(win, "Song 3")], next_up=False)
+    pump()
+    assert win.queue_open and win.queue_panel.isVisible() and win.transport.queue_btn.isChecked()
+    assert win.transport.queue_btn.badge == "2"
+    assert win.settings.get("queue_open") is True
+    win.clear_up_next()
+    assert win.transport.queue_btn.badge == ""
+
+
+def test_a_queue_left_closed_stays_closed_and_shows_the_number_on_its_button(qtbot, lib):
+    s = Settings()
+    s.set("queue_open", False)
+    win = build(qtbot, s)
+    win._enqueue([track(win, "Song 4")], next_up=True)
+    pump()
+    assert not win.queue_panel.isVisible() and win.transport.queue_btn.badge == "1"
+    assert win.transport.queue_btn.accessibleName() == "Queue · 1 songs"
+
+
+def test_sources_with_no_songs_leave_the_sidebar_unless_asked_for(qtbot, lib):
+    win = build(qtbot)
+    sb = win.sidebar
+    keys = list(sb.src_rows)
+    assert len(keys) >= 2
+    counts = {k: 0 for k in keys}
+    sb.set_source_counts(counts)
+    pump()
+    assert not any(r.isVisible() for r in sb.src_rows.values()) and not sb.src_header.isVisible()
+    counts[keys[1]] = 3
+    sb.set_source_counts(counts)
+    pump()
+    assert sb.src_rows[keys[1]].isVisible() and sb.src_header.isVisible()
+    assert not sb.src_rows[keys[0]].isVisible()
+    win.set_setting("sources_show_empty", True)                    # Settings › Library › Show sources with no songs
+    pump()
+    assert all(r.isVisible() for r in win.sidebar.src_rows.values())
+
+
+def test_the_empty_library_offers_itunes_and_no_deck_button(qtbot, lib, monkeypatch):
+    win = build(qtbot)
+    e = win.page.empty
+    assert not hasattr(e, "import_btn")
+    assert e.itunes_btn.text() == "Import iTunes / Music library…" and e.itunes_btn.isEnabled()
+    assert "iTunes" in e.text.text()
+    called = []
+    monkeypatch.setattr(win, "import_itunes", lambda *a: called.append(a))
+    win._build_shell()                                              # the click is wired at build time
+    win.page.empty.itunes_btn.click()
+    assert called
+
+
+def test_one_place_each_for_display_size_mini_player_and_settings(qtbot, lib):
+    win = build(qtbot)
+    mb, tp, sb = win.menubar, win.transport, win.sidebar
+    assert not hasattr(mb, "zoom") and not hasattr(mb, "mini_btn")       # View › zoom, the play bar's mini
+    assert not hasattr(tp, "settings_btn") and tp.mini_btn.isVisible()
+    assert sb.settings_btn.isVisible() and sb.settings_btn.toolTip() == "Settings (Ctrl ,)"
+    sb.settings_btn.click()
+    pump()
+    assert win._settings_win is not None and win._settings_win.isVisible()
+    win.close_settings_window()
+    win.set_sidebar_collapsed(True)                                      # still there on the rail
+    pump()
+    assert win.sidebar.settings_btn.isVisible()
+
+
+def test_the_output_device_is_an_icon_with_its_name_in_the_tooltip(qtbot, lib):
+    win = build(qtbot)
+    b = win.transport.device_btn
+    assert isinstance(b, IconButton) and not b.text()
+    assert b.toolTip().startswith("Output device: ") and win.transport.device_name in b.toolTip()
+
+
+def test_the_sidebar_foot_says_it_in_plain_words_and_opens_what_it_is_about(qtbot, lib):
+    win = build(qtbot)
+    db = win.sidebar.db
+    assert db.label.startswith("moum deck · ")
+    assert win.health_pill.label.startswith("Library check · ")
+    click(db)
+    pump()
+    assert win._settings_win is not None and win._settings_win.panel.section == "deck"
+    win.close_settings_window()
+    win.set_language("ja")
+    pump()
+    assert win.sidebar.db.label == "moum deck：つながっています"
+    assert win.health_pill.label.startswith("ライブラリの点検：")
+    assert win.page.empty.itunes_btn.text() == "iTunes / ミュージックのライブラリを取り込む…"
+    win.set_language("en")
+
+
+def test_small_points_from_the_first_ux_review(qtbot, lib):
+    from moum_player.ui import i18n
+    from moum_player.ui.i18n_ja import JA
+    from moum_player.ui.mainwin.common import plural
+
+    win = build(qtbot)
+    win.show_mini()
+    pump()
+    keys = [sc.key().toString() for sc in win.mini.shortcuts]
+    assert "Ctrl+D" not in keys and "Ctrl+M" in keys           # dark mode has no key any more, in the mini player too
+    win.show_full()
+    pump()
+    assert "Open the Library menu" not in JA                     # an unused label is gone
+    i18n.set_language("ja")
+    try:
+        assert i18n.tr("{shown} of {total}", shown="8", total=plural(48, "song")) == "48曲中 8曲"
+    finally:
+        i18n.set_language("en")
+
+
+def test_the_deck_playlists_heading_goes_with_its_last_playlist(qtbot, lib):
+    win = build(qtbot)
+    sb = win.sidebar
+    pump()
+    assert sb.playlist_rows and sb.pl_header.isVisible()
+    sb.set_playlists([])
+    pump()
+    assert not sb.pl_header.isVisible()                             # no heading over nothing

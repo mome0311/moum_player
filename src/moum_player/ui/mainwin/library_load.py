@@ -240,20 +240,20 @@ class LibraryMixin:
     def _show_db_state(self) -> None:
         st = self._db_state
         if st == lm.OK:
-            self.sidebar.db.set_state(tr("deck DB · connected"), "ACC", tr("BPM and Key come from moum deck. Read-only."))
+            self.sidebar.db.set_state(tr("moum deck · connected"), "ACC", tr("BPM and Key come from moum deck. Read-only."))
             self.banner.hide()
         elif st == lm.LOCKED:
-            self.sidebar.db.set_state(tr("deck DB · locked"), "LOCKED", tr("In use by moum deck. Showing last values."))
+            self.sidebar.db.set_state(tr("moum deck · in use"), "LOCKED", tr("In use by moum deck. Showing last values."))
             self.banner.set_content(tr("moum deck is using its database right now. "
                                        "BPM and Key will refresh when it is free."), "LOCKED", tr("Retry"))
             self.banner.show()
         elif st == lm.MISSING:
-            self.sidebar.db.set_state(tr("deck DB · not found"), "WARN", tr("Not found. Provisional BPM and key shown."))
+            self.sidebar.db.set_state(tr("moum deck · not found"), "WARN", tr("Not found. Provisional BPM and key shown."))
             self.banner.set_content(tr("moum deck database not found. BPM and key shown fainter are moum player's "
                                        "provisional values until moum deck has analysed your library."), "WARN", tr("Locate…"))
             self.banner.show()
         else:
-            self.sidebar.db.set_state(tr("deck DB · error"), "WARN",
+            self.sidebar.db.set_state(tr("moum deck · cannot read"), "WARN",
                                       tr("The moum deck database could not be read: {detail}", detail=self._db_detail))
             self.banner.set_content(tr("The moum deck database could not be read: {detail}", detail=self._db_detail),
                                     "WARN", tr("Locate…"))
@@ -342,6 +342,7 @@ class LibraryMixin:
         self.sidebar.set_playlists_visible(bool(self.settings.get("show_deck_playlists")))
         if self.sidebar.src_sig != self.sidebar.source_signature(psrc.visible_sources()):
             self.sidebar.set_sources(psrc.visible_sources())
+        self.sidebar.set_show_empty_sources(bool(self.settings.get("sources_show_empty")))
         self.sidebar.set_source_counts(self.source_counts())
         self._show_db_state()
         self._select_sidebar()

@@ -339,11 +339,12 @@ def test_toggle_collapses_to_the_rail_and_back(qtbot, lib):
     QApplication.processEvents()
     assert win.sidebar_collapsed() and sb.rail and sb.width() == px(SIDEBAR_RAIL) == 64
     assert not sb.lib_header.isVisible() and not sb.pl_header.isVisible() and not sb.src_header.isVisible()
-    assert sb.pl_rule.isVisible() and sb.src_rule.isVisible()               # thin lines instead of the headers
+    assert sb.pl_rule.isVisible()                                           # thin lines instead of the headers
+    assert sb.src_rule.isVisible() == any(sb._src_counts.values())          # U-5: no line for sources of 0 songs
     assert all(r.width() == px(40) and r.height() == px(40) for r in sb.nav.values())
     assert all(p.width() == px(28) and p.compact for p in sb.pills)
     assert sb.logo_mark.isVisible() and sb.toggle_btn.isVisible()
-    assert sb.toggle_btn.toolTip() == "Expand sidebar (Ctrl B)"
+    assert sb.toggle_btn.toolTip() == "Expand sidebar (Ctrl Alt S)"
     assert win.sidebar_collapsed() and saved(win, "sidebar_collapsed") is True and saved(win, "sidebar_width") == 232
     sb.toggle_btn.click()
     QApplication.processEvents()
@@ -487,13 +488,14 @@ def test_rail_survives_theme_zoom_and_language_changes(qtbot, lib):
     assert win.sidebar.width() == px(SIDEBAR_RAIL) == 80
     win.set_language("ja")
     QApplication.processEvents()
-    assert win.sidebar.rail and win.sidebar.toggle_btn.toolTip() == "サイドバーを広げる (Ctrl B)"
+    assert win.sidebar.rail and win.sidebar.toggle_btn.toolTip() == "サイドバーを広げる (Ctrl Alt S)"
     assert win.sidebar.nav["songs"].toolTip() == "曲"
     win.set_language("en")
 
 
 def test_rail_scrolls_when_there_are_many_sources(qtbot, lib):
     win = build(qtbot, size=(1440, 900))
+    win.set_setting("sources_show_empty", True)              # the new sources have no songs (U-5 hides those)
     for i in range(30):
         win.add_source(f"Shop {i}")
     win.toggle_sidebar()

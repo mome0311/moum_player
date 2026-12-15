@@ -17,7 +17,7 @@ def test_opens_as_a_separate_top_level_window_and_only_one(qtbot, lib):
     assert win.overlay is None                                   # not an overlay inside the main window
     win.open_settings("library")
     win.actions_by_name["settings"].trigger()
-    win.transport.settings_btn.click()
+    win.sidebar.settings_btn.click()
     assert win._settings_win is sw and sw.panel.section == "library"
     assert len([w for w in QApplication.topLevelWidgets() if type(w).__name__ == "SettingsWindow"]) == 1
     win.close_settings_window()
