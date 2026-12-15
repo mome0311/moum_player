@@ -105,7 +105,7 @@ class PlaybackMixin:
         if self.filter and self.filter[0] == "pp":
             add_action(m, tr("Remove from this playlist"), lambda: self.remove_from_player_playlist(tracks),
                        key_text="Del", enabled=self.pdb.writable)
-            if len(tracks) == 1:
+            if len(tracks) == 1 and not self._q.strip():            # not while a search hides some songs
                 add_action(m, tr("Move up in the playlist"), lambda: self.move_in_player_playlist(t, -1, row),
                            enabled=self.pdb.writable)
                 add_action(m, tr("Move down in the playlist"), lambda: self.move_in_player_playlist(t, 1, row),

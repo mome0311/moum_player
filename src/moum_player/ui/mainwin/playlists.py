@@ -6,6 +6,7 @@ page of one: ("pp", id). moum deck gets them through player_changes (kind playli
 for it: until then `_queue_playlist` leaves them in player.db only."""
 from __future__ import annotations
 
+import json
 import logging
 
 from PySide6.QtCore import QPoint
@@ -173,8 +174,20 @@ class PlaylistMixin:
                         dot="ACC")
 
     def _shown_places(self, pid: int) -> list[int]:
-        """The place in the playlist of each row on its page (songs missing from the library have no row)."""
+        """The place in the playlist of each song the playlist shows (songs missing from the library have no row)."""
         return [i for i, (_x, t) in enumerate(self._ppl[pid][1]) if t is not None]
+
+    def _place_of_row(self, pid: int, row: int) -> int | None:
+        """The place in the playlist of row `row` of the list on screen. A search leaves rows out, so a row number is
+        not a place: the row's song is found again (the n-th time it is on screen = the n-th time it is in the list)."""
+        pane = getattr(self, "songs_pane", None)
+        shown = pane.tmodel.tracks if pane is not None else []
+        if not 0 <= row < len(shown):
+            return None
+        t = shown[row]
+        nth = sum(1 for x in shown[:row] if x.id == t.id)
+        hits = [i for i, (_x, tt) in enumerate(self._ppl[pid][1]) if tt is not None and tt.id == t.id]
+        return hits[nth] if nth < len(hits) else None
 
     def remove_from_player_playlist(self, tracks: list[lm.Track] | None = None) -> None:
         """On a playlist page: take the selected songs out of the playlist (not out of the library). A song that is
@@ -188,10 +201,10 @@ class PlaylistMixin:
         pid = f[1]
         items = [x for x, _t in self._ppl[pid][1]]
         before = list(items)
-        places = self._shown_places(pid)
         rows = self._selected_rows_of(tracks)
-        if rows is not None and all(r < len(places) for r in rows):
-            for i in sorted({places[r] for r in rows}, reverse=True):
+        places = [self._place_of_row(pid, r) for r in rows] if rows is not None else []
+        if rows is not None and None not in places:
+            for i in sorted(set(places), reverse=True):
                 del items[i]
         else:                                              # no row to go by: the first place of each song
             for t in tracks:
@@ -243,6 +256,8 @@ class PlaylistMixin:
             return
         pid = f[1]
         items = [x for x, _t in self._ppl[pid][1]]
+        if self._q.strip():                                # a search hides songs: next to each other is not next in the list
+            return
         places = self._shown_places(pid)
         if row is None or not 0 <= row < len(places):
             key = path_key(track.path)
@@ -289,15 +304,22 @@ class PlaylistMixin:
         self._remember_sent_playlist(pid, False)
         self._kick_deck_outbox()
 
+    SENT_PLAYLISTS_KEY = "deck_sent_playlist_ids"        # in player.db: ids restart from 1 when the file is made again
+
+    def _sent_playlist_ids(self) -> list[int]:
+        try:
+            got = json.loads(self.pdb.session(self.SENT_PLAYLISTS_KEY) or "[]")
+        except (ValueError, TypeError):
+            return []
+        return sorted({i for i in got if isinstance(i, int) and not isinstance(i, bool)}) if isinstance(got, list) else []
+
     def _remember_sent_playlist(self, pid: int, sent: bool) -> None:
         """Which playlists moum deck has been given (their ids), so one deleted while sending was off can be taken
         out of moum deck when sending is on again."""
-        ids = [i for i in self.settings.get("deck_sent_playlist_ids") if i != pid]
-        if sent:
-            ids.append(pid)
-        if ids != self.settings.get("deck_sent_playlist_ids"):
-            self.settings.set("deck_sent_playlist_ids", ids)
-            self.settings.save()
+        old = self._sent_playlist_ids()
+        ids = [i for i in old if i != pid] + ([pid] if sent else [])
+        if ids != old:
+            self.pdb.set_session({self.SENT_PLAYLISTS_KEY: json.dumps(ids)})
 
     def _kick_deck_outbox(self) -> None:
         ob = getattr(self, "deck_outbox", None)
@@ -315,7 +337,7 @@ class PlaylistMixin:
     def requeue_player_playlists(self) -> None:
         """moum deck's library was read again with other songs (a rescan): a song it did not have before is skipped by
         moum deck until the playlist is sent again, so every playlist is sent again."""
-        for pid in [i for i in self.settings.get("deck_sent_playlist_ids") if i not in self._ppl]:
+        for pid in [i for i in self._sent_playlist_ids() if i not in self._ppl]:
             self._queue_playlist_delete(pid)               # made, sent, then deleted while sending was off
         for pid in list(self._ppl):
             self._queue_playlist(pid)

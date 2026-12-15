@@ -258,12 +258,40 @@ def test_playlists_deleted_while_sending_was_off_are_deleted_in_deck_when_it_is_
     win = build(qtbot)
     pid = make(win, "Gone soon", [track(win, "Song 0")])
     win._queue_playlist(pid)
-    assert win.settings.get("deck_sent_playlist_ids") == [pid]
+    assert win._sent_playlist_ids() == [pid]
     win.pdb.deck_changes()
     win.settings.set("deck_send_playlists", False)
     win.delete_player_playlist(pid)                                             # nothing is queued while off
     win.settings.set("deck_send_playlists", True)
     win.requeue_player_playlists()
     kinds = [(c.kind, c.playlist_id) for c in win.pdb.deck_changes()]
-    assert ("playlist_delete", pid) in kinds and win.settings.get("deck_sent_playlist_ids") == []
+    assert ("playlist_delete", pid) in kinds and win._sent_playlist_ids() == []
+    win.close()
+
+
+# ---- review 2: a search on a playlist page, and the record of what deck was given ---------------------------------
+def test_del_and_move_use_the_song_not_the_row_number_while_a_search_is_on(qtbot, lib):
+    win = build(qtbot)
+    s5, s6, s0 = track(win, "Song 5"), track(win, "Song 6"), track(win, "Song 0")        # Beta, Beta, Alpha
+    pid = make(win, "Mixed", [s5, s6, s0])
+    win.open_player_playlist(pid)
+    win.search.setText("Alpha")
+    win.refresh()
+    assert [t.id for t in win.songs_pane.tmodel.tracks] == [s0.id]
+    win.songs_pane.setCurrentIndex(win.songs_pane.tmodel.index(0))
+    win.songs_pane.selectionModel().select(win.songs_pane.tmodel.index(0),
+                                           win.songs_pane.selectionModel().SelectionFlag.Select)
+    win.move_in_player_playlist(s0, -1, 0)                                   # not while a search hides songs
+    assert [t.id for t in win.player_playlist_tracks(pid)] == [s5.id, s6.id, s0.id]
+    win.remove_from_player_playlist(win.songs_pane.selected_tracks())
+    assert [t.id for t in win.player_playlist_tracks(pid)] == [s5.id, s6.id]          # Song 0 went, not Song 5
+    win.close()
+
+
+def test_the_record_of_sent_playlists_lives_in_player_db(tmp_path, qtbot, lib):
+    win = build(qtbot)
+    pid = make(win, "Sent", [track(win, "Song 0")])
+    win._queue_playlist(pid)
+    assert win._sent_playlist_ids() == [pid] and win.pdb.session("deck_sent_playlist_ids") == f"[{pid}]"
+    assert "deck_sent_playlist_ids" not in win.settings.data                  # not in settings.json (db may be remade)
     win.close()
