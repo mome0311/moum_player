@@ -1381,8 +1381,8 @@ class PopupMenu(QMenu):
         s = super().sizeHint()
         m = self.contentsMargins()
         inner = s.width() - m.left() - m.right()
-        if self._w:
-            inner = px(self._w) - 2 * px(self.pad)
+        if self._w:                                   # the mock-up's width; a longer item (a translation) widens it
+            inner = max(inner, px(self._w) - 2 * px(self.pad)) if self.look == "context" else px(self._w) - 2 * px(self.pad)
         elif self._min_w:
             inner = max(inner, px(self._min_w) - 2 * px(self.pad))
         return QSize(inner + m.left() + m.right(), s.height())

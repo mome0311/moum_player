@@ -57,6 +57,9 @@ class ActionsMixin:
         A["convert"] = act(tr("Convert…"), lambda: self.open_convert())
         A["write_files"] = act(tr("Write tags to files…"), lambda: self.open_write_tags())
         A["undo_tag_writes"] = act(tr("Undo tag writes…"), lambda: self.open_undo_tags())
+        for n in range(6):                                 # the stars of the selected songs (0 = none)
+            A[f"rate_{n}"] = act(tr("Rate {stars}", stars=n), lambda _c=False, n=n: self.rate_selected(n), f"Alt+{n}",
+                                 f"Alt {n}")
         for i, v in enumerate(VIEWS, 1):
             A["view_" + v] = act(VIEW_NAMES[v](), lambda _c=False, v=v: self.set_view(v), f"Ctrl+{i}", f"Ctrl {i}",
                                  checkable=True)

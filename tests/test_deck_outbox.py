@@ -85,11 +85,13 @@ def test_plays_are_added_as_moum_players_once(tmp_path, deck):
     db, songs = deck
     pdb = PlayerDB(tmp_path / "p.db")
     changes = queued(pdb, ("play", songs[0], "2026-12-15T11:00:00+09:00"), ("play", songs[0], "2026-12-15T11:05:00+09:00"),
-                     ("play", songs[2], "2026-12-15T11:10:00+09:00"), ("rating", songs[1], "4"))
+                     ("play", songs[2], "2026-12-15T11:10:00+09:00"))
+    pdb.queue_deck_change("playlist", playlist_id=1)
+    changes = pdb.deck_changes()
     out = O.deliver(db, db, changes)
     assert out.status == O.DELIVERED and len(out.done) == 2 and len(out.dropped) == 1 and out.failed == []
-    rating = [c.id for c in changes if c.kind == "rating"]
-    assert not set(rating) & set(out.done + out.dropped)               # no writer for ratings yet: left queued
+    later = [c.id for c in changes if c.kind == "playlist"]
+    assert not set(later) & set(out.done + out.dropped)                # no writer for playlists yet: left queued
     assert history(db)[1:] == [(1, "2026-12-15T02:00:00+00:00", "player"), (1, "2026-12-15T02:05:00+00:00", "player")]
     assert out.backup and Path(out.backup).is_file()
     again = O.deliver(db, db, changes)                                 # not settled (a crash in between): no doubles
@@ -98,7 +100,7 @@ def test_plays_are_added_as_moum_players_once(tmp_path, deck):
     assert c.execute("PRAGMA user_version").fetchone()[0] == 7
     c.close()
     pdb.settle_deck_changes(out.settled, out.failed)
-    assert [c.kind for c in pdb.deck_changes()] == ["rating"]
+    assert [c.kind for c in pdb.deck_changes()] == ["playlist"]
 
 
 def test_an_older_deck_gets_nothing_and_the_plays_wait(tmp_path, deck_db_path):

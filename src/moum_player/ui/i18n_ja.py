@@ -1605,11 +1605,11 @@ JA.update({
         "moum player で曲のファイルを動かしたとき、moum deck が閉じていれば、moum deck の曲の場所も自動で更新します。"
         "開いているときは、閉じたあとすぐに更新します。",
     "moum player writes nothing to the moum deck database except the folders of imported songs (only while Add "
-    "imported folders to moum deck is on), the new place of songs it moved and the songs it played (both only while "
-    "moum deck is closed).":
+    "imported folders to moum deck is on), and, only while moum deck is closed, the new place of songs it moved, the "
+    "songs it played and the stars given in moum player.":
         "moum player が moum deck のデータベースに書き込むのは、取り込んだ曲のフォルダー"
-        "（「取り込んだフォルダーを moum deck に追加」がオンのときのみ）と、動かした曲の新しい場所、"
-        "再生した曲（どちらも moum deck が閉じているときのみ）だけです。",
+        "（「取り込んだフォルダーを moum deck に追加」がオンのときのみ）と、moum deck が閉じているときの"
+        "動かした曲の新しい場所・再生した曲・moum player で付けた評価だけです。",
     "the new path already has a song in moum deck": "移動先に、moum deck の曲がすでにあります",
     "the file is not there": "ファイルが見つかりません",
     "another move of the same song": "同じ曲の別の移動があります",
@@ -1711,4 +1711,21 @@ JA.update({
         "その間の再生は moum deck 用には取っておきません。moum deck を新しくして開くと、また取っておくようになります。",
     "moum deck's library has no play history with a source column (an older moum deck)":
         "moum deck のライブラリの再生履歴に再生元の列がありません（古い moum deck です）",
+    # ---- stars (theme 3: ui/mainwin/play_stats.py, library/deck_outbox.py) ------------------------------------------
+    "RATING": "評価", "Rating": "評価", "No stars": "評価なし", "Rate {stars}": "評価 {stars}",
+    "Rate the selected songs": "選んだ曲に評価を付ける",
+    "Click a star to rate. Click the same star again to take the stars away.":
+        "星をクリックすると評価を付けます。同じ星をもう一度クリックすると外します。",
+    "{stars} for {n} song.": "{n}曲に「{stars}」を付けました。",
+    "{stars} for {n} songs.": "{n}曲に「{stars}」を付けました。",
+    "Took the stars of {n} song away.": "{n}曲の評価を外しました。",
+    "Took the stars of {n} songs away.": "{n}曲の評価を外しました。",
+    "Give stars to moum deck too": "評価を moum deck にも付ける",
+    "Stars you give in moum player become moum deck's stars too, while moum deck is closed. If the stars were "
+    "changed in moum deck later, moum deck's stay.":
+        "moum player で付けた評価を、moum deck が閉じているときに moum deck の評価にも反映します。"
+        "あとから moum deck で評価を変えていた場合は、moum deck の評価を残します。",
+    "{n} song's stars wait until moum deck is closed.": "moum deck が閉じたら、{n}曲の評価を反映します。",
+    "{n} songs' stars wait until moum deck is closed.": "moum deck が閉じたら、{n}曲の評価を反映します。",
+    "moum deck's library has no stars column": "moum deck のライブラリに評価の列がありません",
 })

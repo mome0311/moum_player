@@ -284,8 +284,8 @@ def labels(menu):
 def test_context_menu_items_and_actions(qtbot, lib, monkeypatch):
     win = build(qtbot)
     m = open_song_menu(win, "Song 4")
-    assert labels(m) == ["Play", "Play next", "Add to queue", "Go to album", "Go to artist", "Edit properties…",
-                         "Look up album info online…", "Convert…", "Show in folder"]
+    assert labels(m) == ["Play", "Play next", "Add to queue", "Go to album", "Go to artist", "",   # "" = the Rating row
+                         "Edit properties…", "Look up album info online…", "Convert…", "Show in folder"]
     assert m.actions()[0].text() == "Play\tEnter" and "Ctrl I" in [a.text().split("\t")[-1] for a in m.actions()]
     win.grab()
     m.close()

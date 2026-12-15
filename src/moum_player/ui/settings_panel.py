@@ -41,6 +41,7 @@ KEY_ROWS = (
     ("Add folder", ("add_folder",), ""), ("Import CD", ("import_cd",), ""),
     ("Search", ("find",), ""), ("Select all", ("select_all",), ""), ("Copy", ("copy",), ""),
     ("Remove from library", ("remove",), ""), ("Edit properties", ("edit",), ""),
+    ("Rate the selected songs", tuple(f"rate_{n}" for n in range(6)), "Alt 1–5 / 0"),
     ("Refresh library", ("refresh",), ""), ("Export library", ("export",), ""), ("Settings", ("settings",), ""),
     ("Mini player", ("mini",), ""),
     ("Views", ("view_songs", "view_albums", "view_artists", "view_playlists"), "Ctrl 1–4"),
@@ -1027,9 +1028,10 @@ class SettingsPanel(QWidget):
             self._deck_register_row(),
             *self._deck_relink_rows(),
             self._deck_plays_row(),
+            self._deck_stars_row(),
             Row(tr("moum player writes nothing to the moum deck database except the folders of imported songs "
-                   "(only while Add imported folders to moum deck is on), the new place of songs it moved and the "
-                   "songs it played (both only while moum deck is closed)."), info=True),
+                   "(only while Add imported folders to moum deck is on), and, only while moum deck is closed, the "
+                   "new place of songs it moved, the songs it played and the stars given in moum player."), info=True),
         ]
         return rows
 
@@ -1098,6 +1100,21 @@ class SettingsPanel(QWidget):
         return Row(tr("Add plays to moum deck's play history"), hint,
                    [self._tog("Add plays to moum deck's play history", bool(s.get("deck_send_plays")),
                               lambda on: (w.set_setting("deck_send_plays", bool(on)), w.deck_outbox.poll()))], dot=dot)
+
+    def _deck_stars_row(self) -> Row:
+        """Stars given in moum player go to moum deck while moum deck is closed; the line says how many wait."""
+        w, s = self.win, self.win.settings
+        ctl = w.deck_outbox
+        n = len(ctl.waiting(("rating",)))
+        hint = tr("Stars you give in moum player become moum deck's stars too, while moum deck is closed. If the stars "
+                  "were changed in moum deck later, moum deck's stay.")
+        if n and s.get("deck_send_ratings"):
+            hint += " " + trn("{n} song's stars wait until moum deck is closed.",
+                              "{n} songs' stars wait until moum deck is closed.", n)
+        return Row(tr("Give stars to moum deck too"), hint,
+                   [self._tog("Give stars to moum deck too", bool(s.get("deck_send_ratings")),
+                              lambda on: (w.set_setting("deck_send_ratings", bool(on)),
+                                          on and w._apply_song_stats(w.cache.tracks), w.deck_outbox.poll()))])
 
     def _deck_register_row(self) -> Row:
         w, s = self.win, self.win.settings

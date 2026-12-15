@@ -133,6 +133,7 @@ class ShellMixin:
             view.enqueue_requested.connect(self._enqueue)
             view.menu_requested.connect(lambda ts, r, gp, v=view: self._song_menu(v, ts, r, gp))
             view.remove_requested.connect(self.remove_from_library)
+            view.stars_clicked.connect(lambda t, n: self.set_stars([t], n))
         pg.songs.header.sort_changed.connect(self._header_sort)
         self.grid.activated_card.connect(self._card_activated)
         self.grid.menu_card.connect(self._card_menu)

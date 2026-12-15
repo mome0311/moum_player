@@ -100,6 +100,7 @@ class PlaybackMixin:
         add_action(m, tr("Go to album"), lambda: self.open_album(album_key(t)), enabled=bool(album_key(t)))
         add_action(m, tr("Go to artist"), lambda: self.open_artist(self.cache.artist_name_of(t)))
         m.addSeparator()
+        self._stars_menu(m, tracks)
         one = len(tracks) == 1
         add_action(m, tr("Edit properties…"), lambda: self.edit_track(t) if one else self.edit_multi(tracks),
                    key_text="Ctrl I")
@@ -114,6 +115,20 @@ class PlaybackMixin:
         add_action(m, tr("Show in folder"), lambda: self._reveal(t.path))
         m.popup_at(gpos)
         self._open_popup = view._open_menu = m
+
+    def _stars_menu(self, m, tracks: list[lm.Track]) -> None:
+        """The Rating row: five stars to click (lit: the songs' stars when they all have the same). Alt 0-5 too."""
+        from PySide6.QtWidgets import QWidgetAction
+
+        from ..song_list import StarPicker
+
+        same = {int(t.rating or 0) for t in tracks}
+        picker = StarPicker(same.pop() if len(same) == 1 else None, enabled=not self._read_only_reason())
+        picker.picked.connect(lambda n: (m.close(), self.set_stars(tracks, n)))
+        wa = QWidgetAction(m)
+        wa.setDefaultWidget(picker)
+        m.addAction(wa)
+        self._stars_pick = picker
 
     # ---- Up next (UI side, decision D4 b): explicit songs, kept right after the current one ---------------------
     def _remove_explicit_from_engine(self) -> None:

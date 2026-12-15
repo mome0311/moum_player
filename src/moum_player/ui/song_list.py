@@ -40,12 +40,14 @@ COLUMNS = (
     ("plays", "PLAYS", 52, True, "plays"),
     ("played", "LAST PLAYED", 96, True, "played"),
     ("skips", "SKIPS", 48, True, "skips"),
+    ("rating", "RATING", 76, False, "rating"),
 )
 OPTIONAL = ("album", "bpm", "key", "src", "added", "label", "cat", "bought", "price", "plays", "played",
-            "skips")   # the Columns popover
+            "skips", "rating")   # the Columns popover
 DEFAULT_COLS = {"album": True, "bpm": True, "key": True, "src": False, "added": True,
                 "label": False, "cat": False, "bought": False, "price": False, "plays": False, "played": False,
-                "skips": False}
+                "skips": False, "rating": False}
+STAR_W = 14                        # one star of the RATING column (px); a click on the n-th star gives n stars
 DASH = "—"
 
 
@@ -282,7 +284,29 @@ class SongDelegate(QStyledItemDelegate):
             elif key == "played":
                 d = added_date(t.last_played_at)
                 self._text(p, cell, d or DASH, theme.font(13, 500, tnum=True), "MUTE" if d else "SOFT", True)
+            elif key == "rating":
+                self._stars(p, cell, int(t.rating or 0), sel or hover)
         p.restore()
+
+    @staticmethod
+    def _stars(p: QPainter, cell: QRectF, n: int, show_empty: bool) -> None:
+        """n filled stars (--acc); the empty ones only on the hovered / selected row (click to rate), else a dash."""
+        if not n and not show_empty:
+            SongDelegate._text(p, cell, DASH, theme.font(13, 500), "SOFT", False)
+            return
+        f = theme.font(13, 600)
+        p.setFont(f)
+        w = pxf(STAR_W)
+        for i in range(5):
+            r = QRectF(cell.x() + i * w, cell.y(), w, cell.height())
+            if r.right() > cell.right() + 0.5:
+                break
+            if i < n:
+                p.setPen(qc("ACC"))
+                p.drawText(r, int(Qt.AlignmentFlag.AlignCenter), "★")
+            elif show_empty:
+                p.setPen(qc("SOFT"))
+                p.drawText(r, int(Qt.AlignmentFlag.AlignCenter), "☆")
 
     @staticmethod
     def _text(p: QPainter, cell: QRectF, text: str, font, color: str, right: bool) -> None:
@@ -321,6 +345,7 @@ class SongListView(QListView):
     enqueue_requested = Signal(list, bool)
     menu_requested = Signal(list, int, QPoint)
     remove_requested = Signal(list)
+    stars_clicked = Signal(object, int)            # (track, stars): a click in the RATING column
     layout_changed = Signal()
 
     def __init__(self, cols: dict | None = None, album_mode: bool = False, parent=None):
@@ -396,6 +421,33 @@ class SongListView(QListView):
                 self.remove_requested.emit(tracks)
             return
         super().keyPressEvent(e)
+
+    def star_at(self, pos) -> tuple[Track, int] | None:
+        """(track, stars) for a click at viewport `pos` in the RATING column; a click on the star the song already
+        has takes its stars away (like moum deck). None elsewhere."""
+        idx = self.indexAt(pos)
+        if not idx.isValid() or idx.row() >= len(self.tmodel.tracks):
+            return None
+        x = pos.x() - self.inner_left()
+        for (c, cx, w) in self.layout(self.inner_width()):
+            if c[0] == "rating" and cx <= x < cx + w:
+                n = int((x - cx) // pxf(STAR_W)) + 1
+                if n > 5:
+                    return None
+                t = self.tmodel.tracks[idx.row()]
+                return t, (0 if int(t.rating or 0) == n else n)
+        return None
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton and e.modifiers() == Qt.KeyboardModifier.NoModifier:
+            pos = e.position().toPoint()
+            hit = self.star_at(pos)
+            if hit is not None:
+                self.setCurrentIndex(self.indexAt(pos))
+                self.stars_clicked.emit(*hit)
+                e.accept()
+                return
+        super().mousePressEvent(e)
 
     def selected_tracks(self) -> list[Track]:
         rows = sorted({i.row() for i in self.selectionModel().selectedIndexes()})
@@ -525,3 +577,88 @@ class SongPanel(QWidget):
         lay.addWidget(self.header)
         lay.addWidget(self.view, 1)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+
+
+class StarPicker(QWidget):
+    """The Rating row of the song context menu: "Rating" and five stars; a click on the n-th star gives n stars (on
+    the star the songs already have: no stars, like the RATING column). `stars` None = the songs differ (all hollow)."""
+
+    picked = Signal(int)
+    PICK_W = 18                                   # one star (px)
+
+    def __init__(self, stars: int | None, enabled: bool = True, parent=None):
+        super().__init__(parent)
+        self.stars = stars
+        self._hover: int | None = None
+        self.setEnabled(enabled)
+        self.setMouseTracking(True)
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAccessibleName(tr("Rating"))
+        self.setToolTip(tr("Click a star to rate. Click the same star again to take the stars away."))
+
+    def sizeHint(self) -> QSize:
+        return QSize(px(198), px(34))
+
+    def minimumSizeHint(self) -> QSize:
+        return self.sizeHint()
+
+    def _inner_w(self) -> float:
+        """The width that shows: a menu can give the row more width than its panel (the panel is fixed)."""
+        m = self.parentWidget()
+        if m is not None and hasattr(m, "panel_rect"):
+            return max(0.0, min(float(self.width()), m.panel_rect().right() - px(getattr(m, "pad", 0)) - self.x()))
+        return float(self.width())
+
+    def _star_rect(self, i: int) -> QRectF:
+        w = pxf(self.PICK_W)
+        x0 = self._inner_w() - pxf(12) - 5 * w
+        return QRectF(x0 + i * w, 0, w, self.height())
+
+    def star_at(self, x: float) -> int | None:
+        for i in range(5):
+            r = self._star_rect(i)
+            if r.left() <= x < r.right():
+                return i + 1
+        return None
+
+    def mouseMoveEvent(self, e):
+        n = self.star_at(e.position().x())
+        if n != self._hover:
+            self._hover = n
+            self.update()
+
+    def leaveEvent(self, e):
+        self._hover = None
+        self.update()
+
+    def mouseReleaseEvent(self, e):
+        n = self.star_at(e.position().x()) if e.button() == Qt.MouseButton.LeftButton else None
+        if n is not None and self.isEnabled():
+            self.pick(n)
+
+    def pick(self, n: int) -> int:
+        """Click on the n-th star: the stars it gives (emitted)."""
+        stars = 0 if self.stars == n else n
+        self.picked.emit(stars)
+        return stars
+
+    def paintEvent(self, e):
+        p = painter(self)
+        r = QRectF(0, 0, self._inner_w(), self.height())
+        if self._hover is not None and self.isEnabled():
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(qc("RAISED"))
+            p.drawRoundedRect(r, pxf(10), pxf(10))
+        f = theme.font(14, 500)
+        p.setFont(f)
+        p.setPen(qc("INK" if self.isEnabled() else "SOFT"))
+        p.drawText(r.adjusted(pxf(12), 0, 0, 0), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
+                   tr("Rating"))
+        p.setFont(theme.font(15, 600))
+        lit = self._hover if self._hover is not None else (self.stars or 0)
+        for i in range(5):
+            on = i < lit
+            p.setPen(qc("ACC" if on and self.isEnabled() else "SOFT"))
+            p.drawText(self._star_rect(i), int(Qt.AlignmentFlag.AlignCenter), "★" if on else "☆")
+        p.end()

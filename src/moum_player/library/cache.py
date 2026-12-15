@@ -20,7 +20,7 @@ _NUM = re.compile(r"(\d+)")
 
 # sortable columns -> index into Track.sk
 SORT_KEYS = ("title", "artist", "album", "duration", "added", "year", "bpm", "album_order", "key", "number", "source",
-             "label", "catalog", "purchased", "price", "plays", "played", "skips")
+             "label", "catalog", "purchased", "price", "plays", "played", "skips", "rating")
 _SK_INDEX = {k: i for i, k in enumerate(SORT_KEYS)}
 _BIG = 10 ** 6
 
@@ -100,6 +100,7 @@ def _prep(t: Track) -> None:
         (t.play_count, t.last_played_at, artist, album, *in_album, title),      # plays: fewest first
         (t.last_played_at, artist, album, *in_album, title),       # never played first (newest last)
         (t.skip_count, artist, album, *in_album, title),
+        (t.rating or 0, artist, album, *in_album, title),          # stars: fewest first
     )
 
 
@@ -191,11 +192,11 @@ class LibraryCache:
         return sorted(tracks, key=lambda t: t.sk[i], reverse=desc)
 
     def stats_changed(self, tracks) -> None:
-        """Play / skip counts of `tracks` changed while the library is shown: their sort keys follow, and the
-        library-wide sorts by those counts are made again when next asked for."""
+        """Play / skip counts or the stars of `tracks` changed while the library is shown: their sort keys follow, and
+        the library-wide sorts by those values are made again when next asked for."""
         for t in tracks:
             _prep(t)
-        for ck in [ck for ck in self._sorted if ck[0] in ("plays", "played", "skips")]:
+        for ck in [ck for ck in self._sorted if ck[0] in ("plays", "played", "skips", "rating")]:
             del self._sorted[ck]
 
     def sorted_all(self, key: str = "title", desc: bool = False) -> list[Track]:

@@ -47,6 +47,9 @@ class Track:
     play_count: int = 0
     last_played_at: str = ""
     skip_count: int = 0
+    # player.db play_state.rating (theme 3): `rating` is the stars shown (the player's own value when it has one, else
+    # moum deck's); `deck_rating` is moum deck's own value while the player's shows (None: deck's value shows)
+    deck_rating: int | None = field(default=None, repr=False)
     # derived in LibraryCache (search haystack and sort keys)
     hay: str = field(default="", repr=False)
     sk: tuple = field(default=(), repr=False)

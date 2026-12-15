@@ -1,8 +1,9 @@
 """Hands what moum player queued for moum deck (player.db `deck_outbox`) to moum deck's library while it is closed.
 
 moum player never writes moum deck's database while moum deck runs (R1). What moum deck should learn from the player
-- for now: the songs moum player really played (D-2, deck's `play_history` with source 'player') - is queued in
-player.db as it happens (PlayerDB.queue_deck_change) and handed over here, the moment moum deck is closed.
+- the songs moum player really played (D-2, deck's `play_history` with source 'player') and the stars given in moum
+player (D-1, deck's `tracks.rating`) - is queued in player.db as it happens (PlayerDB.queue_deck_change) and handed
+over here, the moment moum deck is closed.
 
 The shape of one hand-over is the same as the relink (library/deck_relink.py): only the configured library; a library
 that is not the agreed shape gets nothing; the R1 lock check, then SQLite's exclusive lock, a zip backup at most once
@@ -11,7 +12,12 @@ never written. Rows are matched to deck's songs by the absolute rel_path (path_k
 
 What each kind of change writes is in WRITERS (one entry per kind), so the statements can be swapped for what moum
 deck settles on (D-4: moum deck's own receiving table) without touching the rest. Kinds without a writer here stay
-queued in player.db (ratings and playlists: later themes).
+queued in player.db (playlists: a later theme).
+
+Stars: the side that changed them last wins. moum deck keeps no time for its stars, so the change carries moum deck's
+value as moum player last read it (`base`). Under the lock: deck still has `base` -> the new stars are written; deck
+already has the new stars -> nothing to write; deck has something else -> moum deck changed them after (deck's value
+stays, `Outcome.kept`). Either way the player then lets go of its own value (`Outcome.released`), so deck's shows.
 
 Idempotent: a play already in deck's history (same song, same time, source 'player') is not added twice, so a
 hand-over whose result could not be settled in player.db (a crash in between) does no harm when it runs again.
@@ -21,6 +27,7 @@ deck library cannot take the change (LASTING) counts as a failed try; errors are
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import sqlite3
@@ -42,11 +49,12 @@ MAX_ATTEMPTS = 3                     # refused this often by a deck that cannot 
 PLAYER_SOURCE = "player"             # deck's play_history.source for moum player's plays (deck: HISTORY_SOURCE_PLAYER)
 
 D_HISTORY = "moum deck's library has no play history with a source column (an older moum deck)"
-KNOWN_DETAILS = (*_RELINK_DETAILS, D_HISTORY)
+D_RATING = "moum deck's library has no stars column"
+KNOWN_DETAILS = (*_RELINK_DETAILS, D_HISTORY, D_RATING)
 # Refusals that say "this moum deck library cannot take it" (counted towards MAX_ATTEMPTS). Anything else that goes
 # wrong (an error, a disk that is full for a while, a database that cannot be opened right now) is tried again later,
 # with growing pauses, and never counted (review PC-2).
-LASTING = (D_OTHER, D_SHAPE, D_SCAN, D_HISTORY)
+LASTING = (D_OTHER, D_SHAPE, D_SCAN, D_HISTORY, D_RATING)
 
 
 @dataclass
@@ -56,12 +64,15 @@ class Outcome:
     done: list[int] = field(default_factory=list)         # handed over: the outbox rows go
     dropped: list[int] = field(default_factory=list)      # moum deck has no such song (any more): they go too
     failed: list[int] = field(default_factory=list)       # refused by a deck that cannot take them: counted, kept
+    kept: list[int] = field(default_factory=list)         # stars moum deck changed after the player: deck's stay
+    released: list[tuple[str, int, int]] = field(default_factory=list)   # (path, the player's stars, deck's stars now)
+    unknown: list[str] = field(default_factory=list)      # paths of dropped star changes (deck has no such song)
     backup: str = ""
     checked: dict[str, str] = field(default_factory=dict)  # kind looked at -> '' (it can take it) or why it cannot
 
     @property
     def settled(self) -> list[int]:
-        return [*self.done, *self.dropped]
+        return [*self.done, *self.dropped, *self.kept]
 
 
 def deck_time(stamp: str) -> str:
@@ -94,13 +105,58 @@ def _write_play(conn: sqlite3.Connection, track_id: int, change) -> bool:
     return True
 
 
+def rating_value(stars: int, base: int | None) -> str:
+    """The queued value of a star change: the new stars and moum deck's stars as moum player last read them."""
+    return json.dumps({"stars": int(stars), "base": None if base is None else int(base)})
+
+
+def read_rating(value) -> tuple[int, int | None] | None:
+    """(stars, base) of a queued star change; None when it is not one this version reads."""
+    try:
+        d = json.loads(value) if isinstance(value, str) else None
+        stars, base = d.get("stars"), d.get("base")
+    except (ValueError, AttributeError):
+        return None
+    ok = lambda v: isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 5   # noqa: E731
+    if not ok(stars) or not (base is None or ok(base)):
+        return None
+    return stars, base
+
+
+def _stars(v) -> int:
+    try:
+        return max(0, min(5, int(v or 0)))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _check_rating(conn: sqlite3.Connection) -> str:
+    return "" if "rating" in {r[1] for r in conn.execute("PRAGMA table_info(tracks)")} else D_RATING
+
+
+def _write_rating(conn: sqlite3.Connection, track_id: int, change):
+    got = read_rating(change.value)
+    if got is None:
+        return False
+    stars, base = got
+    row = conn.execute("SELECT rating FROM tracks WHERE id = ?", (track_id,)).fetchone()
+    now = _stars(row[0] if row else 0)
+    if now == stars:                                    # deck already has them (or a run before this one wrote them)
+        return "done", (change.path, stars, now)
+    if base is not None and now != base:                # moum deck changed them after moum player read them: deck's stay
+        return "kept", (change.path, stars, now)
+    conn.execute("UPDATE tracks SET rating = ? WHERE id = ?", (stars, track_id))
+    return "done", (change.path, stars, stars)
+
+
 @dataclass(frozen=True)
 class Writer:
     check: Callable[[sqlite3.Connection], str]             # '' when deck's library can take this kind, else why not
-    write: Callable[[sqlite3.Connection, int, object], bool]   # one change for one deck song; False = cannot (dropped)
+    # one change for one deck song: True = done, False = cannot (dropped), or ("done" | "kept", released row)
+    write: Callable[[sqlite3.Connection, int, object], object]
 
 
-WRITERS: dict[str, Writer] = {"play": Writer(_check_play, _write_play)}
+WRITERS: dict[str, Writer] = {"play": Writer(_check_play, _write_play), "rating": Writer(_check_rating, _write_rating)}
 
 
 def handled(change) -> bool:
@@ -120,8 +176,9 @@ def _deck_ids(conn: sqlite3.Connection) -> dict[str, int]:
 
 def deliver(db: str | Path, configured: str | Path, changes, is_running=None, backup: bool = True) -> Outcome:
     """Hand `changes` (PlayerDB.deck_changes rows) to moum deck's library `db`, which must be the `configured` one.
-    Kinds without a writer are left alone (in no list). `is_running`: the R1 look right before the write (default:
-    the lock file / deck 4 look). `backup`: a zip backup at most once a day. Worker thread; never raises."""
+    Kinds without a writer are left alone (in no list). Stars that went (written, or deck's newer ones kept) are in
+    `released`: the caller lets go of the player's own value (PlayerDB.settle_deck_changes(release=...)).
+    `is_running`: the R1 look right before the write (default: the lock file / deck 4 look). `backup`: a zip backup at most once a day. Worker thread; never raises."""
     todo = [c for c in changes if c.kind in WRITERS]
     out = Outcome(NOTHING)
     if not todo:
@@ -180,13 +237,19 @@ def deliver(db: str | Path, configured: str | Path, changes, is_running=None, ba
             conn.execute("BEGIN EXCLUSIVE")
             try:
                 deck = _deck_ids(conn)
-                done, dropped = [], []
+                done, dropped, kept, released, unknown = [], [], [], [], []
                 for c in ready:
                     tid = deck.get(path_key(c.path)) if c.path else None
-                    if tid is None or not WRITERS[c.kind].write(conn, tid, c):
-                        dropped.append(c.id)
-                    else:
+                    r = WRITERS[c.kind].write(conn, tid, c) if tid is not None else False
+                    if isinstance(r, tuple):
+                        (kept if r[0] == "kept" else done).append(c.id)
+                        released.append(r[1])
+                    elif r:
                         done.append(c.id)
+                    else:
+                        dropped.append(c.id)
+                        if c.kind == "rating" and c.path:
+                            unknown.append(c.path)
                 conn.execute("COMMIT")
             except BaseException:
                 try:
@@ -196,19 +259,20 @@ def deliver(db: str | Path, configured: str | Path, changes, is_running=None, ba
                 raise
         finally:
             conn.close()
-        out.done, out.dropped, out.failed = done, dropped, not_ready
+        out.done, out.dropped, out.failed, out.kept, out.released = done, dropped, not_ready, kept, released
+        out.unknown = unknown
         if not_ready:
             out.detail = next(v for v in refused.values() if v)
         if before is not None and _user_version(path) != before:       # we never write it: only a sign of trouble
             logger.warning("moum deck's user_version changed during the hand-over")
-        out.status = DELIVERED if done else NOTHING
+        out.status = DELIVERED if done or kept else NOTHING
         return out
     except DeckBusy as exc:
         out.status, out.detail = BUSY, str(exc)
-        out.done, out.dropped, out.failed = [], [], []
+        out.done, out.dropped, out.failed, out.kept, out.released = [], [], [], [], []
         return out
     except Exception as exc:  # noqa: BLE001 - a worker thread never takes the window down
         logger.warning("moum deck hand-over failed", exc_info=True)
         out.status, out.detail = ERROR, f"{type(exc).__name__}: {exc}"
-        out.done, out.dropped, out.failed = [], [], []       # tried again later, not counted (PC-2)
+        out.done, out.dropped, out.failed, out.kept, out.released = [], [], [], [], []   # tried again later (PC-2)
         return out

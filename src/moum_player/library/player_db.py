@@ -1366,16 +1366,28 @@ class PlayerDB:
                                   created_at=str(at or ""), attempts=_int(n, 0) or 0))
         return out
 
-    def settle_deck_changes(self, done_ids, failed_ids=()) -> None:
-        """Handed over: the rows go. Tried and not done: counted, kept for the next time. ONE transaction."""
+    def settle_deck_changes(self, done_ids, failed_ids=(), release=()) -> list[str]:
+        """Handed over: the rows go. Tried and not done: counted, kept for the next time. `release`: (path, stars) of
+        star changes that went (moum deck has its own value now): the player's own stars of that song go too, unless
+        they were changed again meanwhile (another value, or a newer change still waiting). ONE transaction. Returns
+        the path keys whose own stars went."""
         self._check_writable()
-        done, failed = list(done_ids), list(failed_ids)
-        if not done and not failed:
-            return
+        done, failed, release = list(done_ids), list(failed_ids), list(release)
+        if not done and not failed and not release:
+            return []
+        gone = []
         with self._txn(wrap=(sqlite3.Error,)) as c:
             c.executemany("DELETE FROM deck_outbox WHERE id=?", [(i,) for i in done])
             now = _now()
             c.executemany("UPDATE deck_outbox SET attempts=attempts+1, last_try=? WHERE id=?", [(now, i) for i in failed])
+            for p, stars in release:
+                key = path_key(p)
+                n = c.execute("UPDATE play_state SET rating=NULL, rated_at=NULL WHERE path_key=? AND rating=? AND NOT "
+                              "EXISTS (SELECT 1 FROM deck_outbox WHERE kind='rating' AND path_key=?)",
+                              (key, stars, key)).rowcount
+                if n:
+                    gone.append(key)
+        return gone
 
     def retry_deck_changes(self) -> None:
         """At start-up: the counts of refused tries start again, so a moum deck that was updated meanwhile gets them."""

@@ -1,6 +1,6 @@
 """moum deck learns what moum player played: the player's side of the hand-over (library/deck_outbox.py).
 
-The plays (and later the ratings and playlists) are queued in player.db as they happen. This controller hands them to
+The plays and the stars (and later the playlists) are queued in player.db as they happen. This controller hands them to
 moum deck's library while moum deck is closed, in batches:
 
   * a few seconds after start-up (what the last session left), then every POLL_SEC;
@@ -33,6 +33,8 @@ logger = logging.getLogger(__name__)
 
 QUIT_WAIT = 3.0
 ERROR_PAUSES = (60.0, 120.0, 300.0, 900.0)        # seconds after the 1st, 2nd, 3rd, 4th+ try in a row that went wrong
+# the setting that lets each kind go to moum deck (a kind whose setting is off waits in player.db)
+KIND_SETTINGS = {"play": "deck_send_plays", "rating": "deck_send_ratings"}
 
 
 class DeckOutboxController:
@@ -41,6 +43,7 @@ class DeckOutboxController:
         self.running = False
         self.busy: bool | None = None
         self.delivered_total = 0
+        self.kept_total = 0                                # stars moum deck changed later: deck's stayed
         self.problem = ""                                  # the last reason a hand-over could not be done (English)
         self.retrying = False                              # that reason passes: it is tried again after a pause
         self._busy_count = 0
@@ -57,8 +60,10 @@ class DeckOutboxController:
         self.timer.timeout.connect(self.poll)
         self.timer.start()
 
-    def enabled(self) -> bool:
-        return bool(self.win.settings.get("deck_send_plays"))
+    def kinds(self) -> tuple[str, ...]:
+        """The kinds whose setting is on."""
+        s = self.win.settings
+        return tuple(k for k in O.WRITERS if k in KIND_SETTINGS and s.get(KIND_SETTINGS[k]))
 
     def accepts(self, kind: str) -> bool:
         """False while this run found the deck library cannot take `kind` (then nothing of it is queued). Once the
@@ -84,9 +89,14 @@ class DeckOutboxController:
                 seen.append(None)
         return tuple(seen)
 
-    def waiting(self) -> list:
+    def enabled(self) -> bool:
+        return bool(self.kinds())
+
+    def waiting(self, kinds=None) -> list:
+        """The changes that will be handed over (only the kinds whose setting is on, unless `kinds` says)."""
         try:
-            return [c for c in self.win.pdb.deck_changes(tuple(O.WRITERS)) if O.handled(c)]
+            return [c for c in self.win.pdb.deck_changes(tuple(self.kinds() if kinds is None else kinds))
+                    if O.handled(c)]
         except Exception:  # noqa: BLE001
             return []
 
@@ -162,10 +172,28 @@ class DeckOutboxController:
         self._backoff_until = max(self._backoff_until, time.monotonic() + pause)
 
     def _settle(self, out) -> None:
+        released = list(getattr(out, "released", ()) or ())
         try:
-            self.win.pdb.settle_deck_changes(out.settled, out.failed)
+            gone = self.win.pdb.settle_deck_changes(out.settled, out.failed, release=[(p, s) for p, s, _d in released])
         except Exception:  # noqa: BLE001 - the rows stay and are handed over again (idempotent)
             logger.info("deck changes could not be settled", exc_info=True)
+            gone = []
+        if gone:
+            hook = getattr(self.win, "_ratings_released", None)
+            if hook is not None:
+                try:
+                    hook(released, set(gone))
+                except Exception:  # noqa: BLE001 - the next library load shows the right stars anyway
+                    logger.info("released stars not shown", exc_info=True)
+        self.kept_total += len(getattr(out, "kept", ()) or ())
+        unknown = getattr(out, "unknown", ()) or ()
+        if unknown:                                        # not queued again at each load (they stay in player.db)
+            from ..library.player_db import path_key
+
+            seen = getattr(self.win, "_stars_not_in_deck", None)
+            if seen is None:
+                seen = self.win._stars_not_in_deck = set()
+            seen.update(path_key(p) for p in unknown)
         if out.status == R.BUSY:
             self._busy(True)
             return
