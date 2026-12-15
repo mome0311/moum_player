@@ -51,7 +51,7 @@ def test_schema_is_9_and_a_v8_file_migrates_keeping_its_rows(tmp_path):
     c.commit()
     c.close()
     db2 = PlayerDB(p)
-    assert db2.conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 10 and db2.writable
+    assert db2.conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 11 and db2.writable
     row = next(iter(db2.load_overrides().values()))
     assert row.title == "X" and row.disc_number is None                 # the dropped data is gone, the rest is intact
     db2.save_overrides([Override(path="C:/m/a.flac", title="X", disc_number=2, disc_total=3)])

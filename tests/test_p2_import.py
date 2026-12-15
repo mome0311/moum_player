@@ -15,6 +15,7 @@ from moum_player.library.player_db import LibRow, PlayerDB, path_key
 from moum_player.library.tags import read_file_tags
 from p2_helpers import make_itunes_xml, make_song, sha, sjis_as_latin1
 from platform_marks import windows_only
+from moum_player.library.player_db import SCHEMA_VERSION as P_VERSION  # the newest (11 since U-9)
 
 
 @pytest.fixture
@@ -327,7 +328,7 @@ def test_version_1_file_migrates_to_2_and_keeps_its_rows():
     c.commit()
     c.close()
     db = PlayerDB()
-    assert db.conn.execute("PRAGMA user_version").fetchone()[0] == 10 and db.writable
+    assert db.conn.execute("PRAGMA user_version").fetchone()[0] == P_VERSION and db.writable
     assert db.conn.execute("SELECT title FROM tracks").fetchone()[0] == "Kept" and db.library_rows() == []
     db.close()
 

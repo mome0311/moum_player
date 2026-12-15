@@ -22,8 +22,8 @@ from .widgets import CheckBox, Heading, PillButton
 MAX_ROWS = 300
 FIELD_NAMES = {"title": "Title", "artist": "Artist", "album_artist": "Album artist", "album": "Album",
                "genre": "Genre", "year": "Year", "track_no": "Track #", "disc_no": "Disc #", "bpm": "BPM",
-               "key": "Key", "label": "Label", "catalog_no": "Catalog #", "compilation": "Compilation",
-               "cover": "Cover"}
+               "key": "Key", "label": "Label", "catalog_no": "Catalog #", "composer": "Composer", "comment": "Comment",
+               "compilation": "Compilation", "cover": "Cover"}
 
 
 def diff_text(diff: dict) -> str:

@@ -13,6 +13,7 @@ from moum_player.ui import i18n
 from test_japanese_ui import latin_words, shown_texts
 from test_p2_ui import build
 from test_ui_sources import _lib
+from moum_player.library.player_db import SCHEMA_VERSION as P_VERSION  # the newest (11 since U-9)
 
 
 @pytest.fixture(autouse=True)
@@ -36,7 +37,7 @@ def test_migration_from_v6_keeps_song_sources():
     c.commit()
     c.close()
     db = PlayerDB()
-    assert db.conn.execute("PRAGMA user_version").fetchone()[0] == 10
+    assert db.conn.execute("PRAGMA user_version").fetchone()[0] == P_VERSION
     assert [(s.key, s.builtin, s.hidden) for s in db.list_sources()] == [
         ("bandcamp", True, False), ("beatport", True, False), ("itunes", True, False), ("cd", True, False),
         ("other", True, False)]

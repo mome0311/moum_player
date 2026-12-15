@@ -6,8 +6,8 @@ from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFontMetricsF, QIcon, QKeySequence, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import (QAbstractButton, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QProxyStyle,
-                               QScrollArea, QSizePolicy, QSlider, QStyle, QToolTip, QWidget)
+from PySide6.QtWidgets import (QAbstractButton, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QPlainTextEdit,
+                               QProxyStyle, QScrollArea, QSizePolicy, QSlider, QStyle, QToolTip, QWidget)
 
 from . import icons, theme
 from .i18n import tr
@@ -1587,6 +1587,41 @@ def field(text: str = "") -> QLineEdit:
     e.setMinimumWidth(0)
     e.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
     return e
+
+
+class NoteField(QPlainTextEdit):
+    """Edit properties' Comment (U-9): a few lines, styled like `field` (QSS `QPlainTextEdit#field`), with the
+    QLineEdit calls the dialog uses (text / setText / setPlaceholderText / returnPressed). Enter makes a new line
+    (a comment may have several); Ctrl+Enter is "Save", like Enter in the other fields. Tab moves on, it does not
+    type a tab."""
+
+    returnPressed = Signal()
+
+    def __init__(self, text: str = "", lines: int = 3, parent=None):
+        super().__init__(parent)
+        self.setObjectName("field")
+        self.setFont(theme.font(14, 600))
+        self.setTabChangesFocus(True)
+        self.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
+        self.setPlainText(text)
+        fm = QFontMetricsF(self.font())
+        # padding 6 + border 2 on each side, and the document's own margin (4 by default) above and below
+        self.setFixedHeight(int(fm.lineSpacing() * lines + 2 * self.document().documentMargin() + px(18)))
+        self.setMinimumWidth(0)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+
+    def text(self) -> str:
+        return self.toPlainText()
+
+    def setText(self, text: str) -> None:
+        self.setPlainText(text or "")
+
+    def keyPressEvent(self, e):
+        if e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and e.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            self.returnPressed.emit()
+            e.accept()
+            return
+        super().keyPressEvent(e)
 
 
 class DropHint(QWidget):

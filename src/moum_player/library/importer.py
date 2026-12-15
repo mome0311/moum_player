@@ -646,7 +646,7 @@ def run(scan_res: ScanResult, mode: str = "link", dest_root: str | Path = "", la
                      mode="copy" if mode == "copy" else ("itunes" if scan_res.itunes_xml else "link"),
                      added_at=it.added_at or "", scanned_at=_now(),
                      bpm=t.bpm, musical_key=t.key or "", bpm_origin="tag" if (t.bpm or t.key) else None,
-                     label=t.label, catalog_no=t.catalog_no)
+                     label=t.label, catalog_no=t.catalog_no, composer=t.composer, comment=t.comment)
         res.added.append(row)
         pending.append(row)
         if fix_garbled and it.fixes:
@@ -716,7 +716,7 @@ def rescan(rows: list[LibRow], progress: ProgressFn | None = None,
             r2.size, r2.mtime = int(st.st_size), float(st.st_mtime)
             if not t.error:
                 for f in ("title", "artist", "album", "album_artist", "genre", "year", "track_number", "disc_number",
-                          "duration", "file_format", "label", "catalog_no"):
+                          "duration", "file_format", "label", "catalog_no", "composer", "comment"):
                     setattr(r2, f, getattr(t, f))
                 if r2.bpm is None and not r2.musical_key and (t.bpm or t.key):
                     r2.bpm, r2.musical_key, r2.bpm_origin = t.bpm, t.key, "tag"

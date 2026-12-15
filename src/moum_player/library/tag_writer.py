@@ -4,7 +4,7 @@ Used by Edit properties / Edit album, Merge artist names, the online tag / cover
 "Write tags to files". The setting "write_tags" (default on) decides whether the callers write at all.
 
 Fields (priority 1): title, artist, album_artist, album, genre, year, track_no, disc_no, cover.
-(priority 2): bpm, key, label, catalog_no, compilation, and the MusicBrainz ids that make a later lookup exact:
+(priority 2): bpm, key, label, catalog_no, composer, comment (U-9), compilation, and the MusicBrainz ids that make a later lookup exact:
 mb_release_id, mb_group_id (Picard's "MusicBrainz Album Id" / "MusicBrainz Release Group Id") and barcode.  Not written, because iTunes and friends have no
 tag for them: purchase date, price, currency, source, added date.
 
@@ -32,9 +32,10 @@ import threading
 from pathlib import Path
 
 FIELDS = ("title", "artist", "album_artist", "album", "genre", "year", "track_no", "track_total", "disc_no",
-          "disc_total", "bpm", "key", "label", "catalog_no", "compilation", "mb_release_id", "mb_group_id", "barcode")
+          "disc_total", "bpm", "key", "label", "catalog_no", "compilation", "mb_release_id", "mb_group_id", "barcode",
+          "composer", "comment")
 _STR = ("title", "artist", "album_artist", "album", "genre", "key", "label", "catalog_no", "mb_release_id",
-        "mb_group_id", "barcode")
+        "mb_group_id", "barcode", "composer", "comment")
 # the freeform tags of the MusicBrainz ids: writer field -> (the name written, the names read - lower case)
 _FREE = {"mb_release_id": ("MusicBrainz Album Id", ("musicbrainz album id", "musicbrainz_albumid")),
          "mb_group_id": ("MusicBrainz Release Group Id", ("musicbrainz release group id", "musicbrainz_releasegroupid")),
@@ -246,7 +247,7 @@ def _canon(audio, ext: str) -> dict:
                 out["compilation"] = get("compilation").strip() == "1"
         except Exception:  # noqa: BLE001 - a malformed tag reads as empty
             pass
-    for k in ("title", "artist", "album_artist", "album", "genre", "key", "label", "catalog_no"):
+    for k in ("title", "artist", "album_artist", "album", "genre", "key", "label", "catalog_no", "composer", "comment"):
         out[k] = getattr(ft, k) or ""
     out.update(_read_free(tg, ext))
     if tg is not None:                  # tags.py falls back to the album artist for a missing artist: not here
@@ -539,10 +540,15 @@ def _set_id3(audio, vals: dict, cover: bytes | None) -> None:
             t.add(getattr(id3, frame.split(":")[0])(encoding=1, text=[text], **kw))
 
     simple = {"title": "TIT2", "artist": "TPE1", "album_artist": "TPE2", "album": "TALB", "genre": "TCON",
-              "key": "TKEY", "label": "TPUB"}
+              "key": "TKEY", "label": "TPUB", "composer": "TCOM"}
     for k, frame in simple.items():
         if k in vals:
             put(frame, vals[k])
+    if "comment" in vals:            # the song's comment(s); iTunes' own iTunNORM / iTunSMPB ... comments stay
+        for key in [k for k, f in t.items() if k.startswith("COMM") and not str(getattr(f, "desc", "")).startswith("iTun")]:
+            del t[key]
+        if vals["comment"]:
+            t.add(id3.COMM(encoding=1, lang="eng", desc="", text=[vals["comment"]]))
     if "label" in vals:
         t.delall("TXXX:LABEL")
     if "catalog_no" in vals:
@@ -591,7 +597,8 @@ def _set_mp4(audio, vals: dict, cover: bytes | None) -> None:
             t.pop(atom, None)
         else:
             t[atom] = [value] if not isinstance(value, list) else value
-    simple = {"title": "\xa9nam", "artist": "\xa9ART", "album_artist": "aART", "album": "\xa9alb", "genre": "\xa9gen"}
+    simple = {"title": "\xa9nam", "artist": "\xa9ART", "album_artist": "aART", "album": "\xa9alb", "genre": "\xa9gen",
+              "composer": "\xa9wrt", "comment": "\xa9cmt"}
     for k, atom in simple.items():
         if k in vals:
             put(atom, vals[k])
@@ -643,11 +650,13 @@ def _set_vorbis(audio, vals: dict, cover: bytes | None) -> None:
                 old_date = str(t[dk][0])
                 break
     simple = {"title": "title", "artist": "artist", "album_artist": "albumartist", "album": "album",
-              "genre": "genre", "key": "initialkey", "label": "label", "catalog_no": "catalognumber"}
+              "genre": "genre", "key": "initialkey", "label": "label", "catalog_no": "catalognumber",
+              "composer": "composer", "comment": "comment"}
     for k, key in simple.items():
         if k in vals:
             put(key, vals[k])
     for k, aliases in (("album_artist", ("album artist",)), ("key", ("key",)), ("label", ("organization", "publisher")),
+                       ("comment", ("description",)),
                        ("catalog_no", ("catalog", "catalog #")), ("year", ("year",))):
         if k in vals:
             for a in aliases:
@@ -706,7 +715,8 @@ def values_from_track(t, with_priority2: bool = True) -> dict:
     v = {"title": t.title, "artist": t.artist, "album_artist": t.album_artist, "album": t.album,
          "genre": t.genre, "year": t.year, "track_no": t.track_number, "disc_no": t.disc_number}
     if with_priority2:
-        v.update(bpm=t.bpm, key=t.key, label=t.label, catalog_no=t.catalog_no)
+        v.update(bpm=t.bpm, key=t.key, label=t.label, catalog_no=t.catalog_no,
+                 composer=getattr(t, "composer", ""), comment=getattr(t, "comment", ""))
         if is_various(t.album_artist):
             v["compilation"] = True
     return {k: x for k, x in v.items() if x not in ("", None, 0, 0.0)}

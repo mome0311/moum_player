@@ -43,6 +43,12 @@ class Track:
     catalog_no: str = ""
     tag_label: str = ""          # the file's label tag (own songs)
     tag_catalog_no: str = ""     # the file's catalog number tag (own songs)
+    # U-9: composer / comment shown (the player's own value where set, else the file's tag / moum deck's) and the
+    # file's (or deck's) own values, which an edit is compared with
+    composer: str = ""
+    comment: str = ""
+    tag_composer: str = ""
+    tag_comment: str = ""
     # player.db play_state (theme 2): played / skipped in moum player (library/play_count.py)
     play_count: int = 0
     last_played_at: str = ""

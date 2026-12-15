@@ -1781,3 +1781,13 @@ JA.update({
     "No matching settings": "一致する設定はありません",
     "No settings match “{q}”.": "「{q}」に一致する設定はありません。",
 })
+
+# ---- U-9: Edit properties gets the stars, Composer and Comment ------------------------------------------------
+JA.update({
+    "Composer": "作曲者",
+    "Comment": "コメント",
+    "{n} star": "星 {n}つ", "{n} stars": "星 {n}つ",
+    "Tags are saved to moum player (and to the files when ticked). moum deck's tags are not changed.":
+        "タグは moum player に保存します（チェックを入れるとファイルにも）。moum deck のタグは変えません。",
+    "Enter makes a new line. Ctrl+Enter saves.": "Enter で改行、Ctrl+Enter で保存します。",
+})

@@ -382,6 +382,7 @@ def test_edit_several_songs_together(qtbot, lib, deck_db_path):
     p = win.overlay.panel
     assert p.kind == "multi" and p.heading.lines() == ("Edit properties", "3 songs")
     assert list(p.fields) == ["artist", "album_artist", "album", "genre", "year", "disc_total", "disc_no",
+                              "composer", "comment",                                  # U-9
                               "label", "catalog_no", "purchase_date", "price"]       # + purchase details (E)
     assert p.fields["artist"].text() == "" and p.fields["artist"].placeholderText() == "Mixed"
     assert "artist" in p.mixed and p.art_btn is not None

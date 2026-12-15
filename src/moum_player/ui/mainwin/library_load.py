@@ -155,7 +155,8 @@ class LibraryMixin:
                 track_number=r.track_number, disc_number=r.disc_number, own=True, tag_album_artist=r.album_artist,
                 album_artist=r.album_artist, missing=r.missing, bpm=r.bpm, key=r.musical_key,
                 bpm_prov=r.bpm is not None, key_prov=bool(r.musical_key), label=r.label, tag_label=r.label,
-                catalog_no=r.catalog_no, tag_catalog_no=r.catalog_no)
+                catalog_no=r.catalog_no, tag_catalog_no=r.catalog_no, composer=r.composer, tag_composer=r.composer,
+                comment=r.comment, tag_comment=r.comment)
                 for r in self._own_rows if r.id is not None]
         return self._own_tracks
 
@@ -197,7 +198,7 @@ class LibraryMixin:
                 deck_keys.add(k)
                 o = own_by_key.get(k)
                 if o is not None and ((not t.bpm and o.bpm) or (not t.key and o.key)
-                                      or o.tag_label or o.tag_catalog_no):
+                                      or o.tag_label or o.tag_catalog_no or o.tag_composer or o.tag_comment):
                     t = dataclasses.replace(t)
                     if not t.bpm and o.bpm:
                         t.bpm, t.bpm_prov = o.bpm, True
@@ -207,6 +208,9 @@ class LibraryMixin:
                     # own value stays where the file tag is empty)
                     t.tag_label = t.label = o.tag_label or t.tag_label
                     t.tag_catalog_no = t.catalog_no = o.tag_catalog_no or t.tag_catalog_no
+                    # the composer / comment the player read from the file (U-9) win over deck's where they are set
+                    t.tag_composer = t.composer = o.tag_composer or t.tag_composer
+                    t.tag_comment = t.comment = o.tag_comment or t.tag_comment
             out.append(t)
         return out + [t for t in own if path_key(t.path) not in deck_keys]
 

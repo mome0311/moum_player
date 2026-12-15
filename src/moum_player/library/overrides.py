@@ -37,11 +37,12 @@ def restore(t: Track) -> None:
     t.purchase_date = t.currency = ""
     t.price = None
     t.label, t.catalog_no = t.tag_label, t.tag_catalog_no
+    t.composer, t.comment = t.tag_composer, t.tag_comment
 
 
 def _has_purchase(t: Track) -> bool:
     return bool(t.purchase_date or t.price is not None or t.currency or t.label != t.tag_label
-                or t.catalog_no != t.tag_catalog_no)
+                or t.catalog_no != t.tag_catalog_no or t.composer != t.tag_composer or t.comment != t.tag_comment)
 
 
 def apply_one(t: Track, o: Override | None, art_files: dict[int, str] | None = None) -> None:
@@ -73,6 +74,10 @@ def apply_one(t: Track, o: Override | None, art_files: dict[int, str] | None = N
         t.label = o.label
     if o.catalog_no is not None:
         t.catalog_no = o.catalog_no
+    if o.composer is not None:
+        t.composer = o.composer
+    if o.comment is not None:
+        t.comment = o.comment
 
 
 def apply(tracks: list[Track], overrides: dict[str, Override],
@@ -119,6 +124,9 @@ def override_for(t: Track, current: Override | None, form: dict) -> Override:
             o.__setattr__(f, None if (v or "") == d else (v or ""))
         elif f in ("label", "catalog_no"):
             d = (t.tag_label if f == "label" else t.tag_catalog_no) or ""
+            o.__setattr__(f, None if (v or "").strip() == d else (v or "").strip())
+        elif f in ("composer", "comment"):
+            d = (t.tag_composer if f == "composer" else t.tag_comment) or ""
             o.__setattr__(f, None if (v or "").strip() == d else (v or "").strip())
         elif f == "purchase_date":
             o.purchase_date = (v or "").strip() or None

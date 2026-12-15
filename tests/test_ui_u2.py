@@ -674,7 +674,7 @@ def test_japanese_texts_of_u2(qtbot, lib):
     win.set_language("ja")
     win.edit_track(track(win, "Song 1"))
     p = win.overlay.panel
-    assert p.note.text() == "moum player のライブラリに保存します。moum deck は変更しません。"
+    assert p.note.text() == "タグは moum player に保存します（チェックを入れるとファイルにも）。moum deck のタグは変えません。"
     assert p.deck_note.text() == "moum deck の解析値です。変更は moum deck で行います。"
     assert p.save_btn.text() == "保存" and p.tags.text() == "タグもファイルに書き込む"
     win.close_overlay()
