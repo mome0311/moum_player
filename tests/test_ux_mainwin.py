@@ -139,14 +139,15 @@ def test_small_points_from_the_first_ux_review(qtbot, lib):
         i18n.set_language("en")
 
 
-def test_the_deck_playlists_heading_goes_with_its_last_playlist(qtbot, lib):
+def test_the_playlists_heading_stays_over_new_playlist(qtbot, lib):
+    """Theme 4: one PLAYLISTS section; "New playlist" sits under the heading even with no playlist at all."""
     win = build(qtbot)
     sb = win.sidebar
     pump()
-    assert sb.playlist_rows and sb.pl_header.isVisible()
+    assert sb.playlist_rows and sb.pl_header.isVisible() and sb.new_pl_row.isVisible()
     sb.set_playlists([])
     pump()
-    assert not sb.pl_header.isVisible()                             # no heading over nothing
+    assert sb.pl_header.isVisible() and sb.new_pl_row.isVisible() and not sb.playlist_rows
 
 
 def test_small_points_from_the_second_ux_review(qtbot, lib):

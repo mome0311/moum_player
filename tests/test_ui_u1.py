@@ -215,7 +215,7 @@ def test_album_detail_hero_order_and_back(qtbot, lib):
     assert win.engine.queue.current.track_id == v.tmodel.tracks[0].id
     win._album_menu()
     assert [a.text() for a in win._open_popup.actions() if not a.isSeparator()] == \
-        ["Play", "Play next", "Add to queue", "Edit album info…", "Change artwork…", "Find cover online…",
+        ["Play", "Play next", "Add to queue", "Add to playlist", "Edit album info…", "Change artwork…", "Find cover online…",
          "Look up album info online…",
          "Show in folder"]
     win._open_popup.close()
@@ -263,7 +263,7 @@ def test_menu_bar_items_and_states(qtbot, lib):
     win = build(qtbot)
     names = {n: [a.text().split("\t")[0] for a in m.actions() if not a.isSeparator()]
              for n, m in win.menubar.menus.items()}
-    assert names["File"] == ["Add folder…", "Add files…", "Import iTunes library…", "Import CD…",
+    assert names["File"] == ["New playlist…", "Add folder…", "Add files…", "Import iTunes library…", "Import CD…",
                              "Export library…", "Export again…", "Settings…", "Exit"]
     # UX review U-1 / U-3: Edit is the plain editing, Song the selected songs, Library the tools
     assert names["Edit"] == ["Find", "Select all", "Copy"]

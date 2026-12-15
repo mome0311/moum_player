@@ -43,7 +43,7 @@ TAB_W, TAB_H = 80, 66
 KEY_ROWS = (
     ("Play / pause", ("play",), ""), ("Seek 5 s", ("seek_back", "seek_fwd"), "← →"),
     ("Select", (), "↑ ↓"), ("Play selected", (), "Enter"),
-    ("Add folder", ("add_folder",), ""), ("Import CD", ("import_cd",), ""),
+    ("New playlist", ("new_playlist",), ""), ("Add folder", ("add_folder",), ""), ("Import CD", ("import_cd",), ""),
     ("Search", ("find",), ""), ("Select all", ("select_all",), ""), ("Copy", ("copy",), ""),
     ("Remove from library", ("remove",), ""), ("Edit properties", ("edit",), ""),
     ("Rate the selected songs", tuple(f"rate_{n}" for n in range(6)), "Alt 1–5 / 0"),

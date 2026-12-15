@@ -208,3 +208,37 @@ def test_writing_the_tags_puts_composer_and_comment_in_the_file(qtbot, lib):
     ft = read_file_tags(t.path)
     assert (ft.composer, ft.comment) == ("Bach", "note")
     win.close()
+
+
+# ---- review of fix/ux-props: deleting a source keeps a row that holds a composer / comment; Undo tag writes ----------
+def test_deleting_a_source_keeps_a_row_that_holds_a_comment():
+    db = PlayerDB()
+    key = db.add_source("My shop") if hasattr(db, "add_source") else None
+    assert key
+    db.save_overrides([Override(path="C:/a.flac", source=key, comment="note", composer="Bach"),
+                       Override(path="C:/b.flac", source=key)])
+    db.delete_source(key)
+    ov = db.load_overrides()
+    assert (ov[path_key("C:/a.flac")].comment, ov[path_key("C:/a.flac")].composer) == ("note", "Bach")
+    assert path_key("C:/b.flac") not in ov                       # a row that held only the source still goes
+    db.close()
+
+
+def test_undo_tag_writes_puts_back_the_composer_and_the_comment():
+    from moum_player.library import tag_undo
+    from moum_player.library.models import Track
+
+    t = Track(id=1, path="C:/a.flac", composer="New C", comment="New note")
+    row = LibRow(path="C:/a.flac", composer="New C", comment="New note")
+    ov = Override(path="C:/a.flac", composer="New C", comment="New note")
+    entry = {"path": "C:/a.flac", "old": {"composer": "Old C", "comment": "Old note"},
+             "new": {"composer": "New C", "comment": "New note"}}
+    plan = tag_undo.plan_one(entry, t, ov, row)
+    assert plan.lib_values == {"composer": "Old C", "comment": "Old note"}
+    assert {"composer", "comment"} <= set(plan.reverted)
+    db = PlayerDB()
+    db.add_library([row])
+    db.set_library_values({path_key("C:/a.flac"): plan.lib_values})
+    [r] = db.library_rows()
+    assert (r.composer, r.comment) == ("Old C", "Old note")
+    db.close()

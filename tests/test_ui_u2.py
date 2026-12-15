@@ -296,7 +296,7 @@ def test_context_menu_items_and_actions(qtbot, lib, monkeypatch):
     win = build(qtbot)
     m = open_song_menu(win, "Song 4")
     # UX review U-3 / U-26: play / the stars / go to / change / the file / out of the library
-    assert labels(m) == ["Play", "Play next", "Add to queue", "",                                 # "" = the Rating row
+    assert labels(m) == ["Play", "Play next", "Add to queue", "Add to playlist", "",           # "" = the Rating row
                          "Go to album", "Go to artist", "Edit properties…", "Convert…", "Show in folder",
                          "Remove from library"]
     assert m.actions()[0].text() == "Play\tEnter" and "Ctrl I" in [a.text().split("\t")[-1] for a in m.actions()]

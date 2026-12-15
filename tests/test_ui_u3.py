@@ -139,7 +139,8 @@ def test_show_bpm_key_playlists_gapless_and_deck_refresh(qtbot, lib):
     p.controls["Show BPM and key"].setChecked(True)
     assert win.songs_pane.cols["bpm"]
     p.controls["Show deck playlists"].setChecked(False)
-    assert win.sidebar.pl_header.isHidden() and all(r.isHidden() for r in win.sidebar.playlist_rows.values())
+    assert all(r.isHidden() for r in win.sidebar.playlist_rows.values())    # deck's go; the PLAYLISTS heading stays
+    assert win.sidebar.pl_header.isVisible() and win.sidebar.new_pl_row.isVisible()
     p.controls["Refresh when moum deck closes"].setChecked(False)
     assert Settings().get("deck_auto_refresh") is False
     p.show_section("playback")

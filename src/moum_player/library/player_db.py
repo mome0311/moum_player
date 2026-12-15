@@ -1003,7 +1003,8 @@ class PlayerDB:
                       "AND COALESCE(added_at,'')='' AND title IS NULL AND artist IS NULL AND album_artist IS NULL "
                       "AND album IS NULL AND genre IS NULL AND track_no IS NULL AND year IS NULL "
                       "AND purchase_date IS NULL AND price IS NULL AND currency IS NULL AND label IS NULL "
-                      "AND catalog_no IS NULL AND disc_number IS NULL AND disc_total IS NULL")
+                      "AND catalog_no IS NULL AND disc_number IS NULL AND disc_total IS NULL "
+                      "AND composer IS NULL AND comment IS NULL")
             return n
         n = self._source_txn(run)
         for v in gone_icon:
@@ -1590,7 +1591,7 @@ class PlayerDB:
         the number of songs changed."""
         self._check_writable()
         allowed = {"bpm", "musical_key", "bpm_origin", "title", "artist", "album", "album_artist", "genre", "year",
-                   "track_number", "disc_number", "label", "catalog_no",       # the last ones: Undo tag writes
+                   "track_number", "disc_number", "label", "catalog_no", "composer", "comment",   # Undo tag writes
                    "file_format", "size", "mtime", "duration"}                   # Convert: the new file's facts
         c = self.conn
         n = 0
