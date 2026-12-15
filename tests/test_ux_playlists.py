@@ -1,0 +1,137 @@
+"""④ Own playlists (UX review U-18, U-3): New playlist (sidebar, page, Ctrl N), the sidebar's single PLAYLISTS
+section, Add to playlist in the context menus, remove / move / rename / delete with Undo. Offscreen Qt."""
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QApplication
+
+from moum_player.library.player_db import path_key
+from moum_player.ui.playlist_panel import PlaylistNamePanel
+from test_ui_u2 import build, lib, track  # noqa: F401
+
+
+def pump(n=5):
+    for _ in range(n):
+        QApplication.processEvents()
+
+
+def make(win, name, tracks):
+    pid = win.pdb.create_playlist(name)
+    win.pdb.set_playlist_paths(pid, [t.path for t in tracks])
+    win._playlists_changed()
+    return pid
+
+
+def test_a_new_playlist_is_made_from_the_panel_and_listed_before_decks(qtbot, lib):
+    win = build(qtbot)
+    t = track(win, "Song 1")
+    assert win.sidebar.new_pl_row.isVisible() and win.sidebar.pl_header.isVisible()
+    win.new_playlist([t])                                       # as "Add to playlist > New playlist…"
+    panel = win.overlay.panel
+    assert isinstance(panel, PlaylistNamePanel) and not panel.ok_btn.isEnabled()
+    panel.edit.setText("  Night   drive ")
+    assert panel.ok_btn.isEnabled()
+    panel.accept()
+    pump()
+    assert win.overlay is None
+    [(pid, name, ts)] = win.player_playlists()
+    assert name == "Night drive" and [x.id for x in ts] == [t.id]
+    assert win.filter == ("pp", pid) and win.sidebar.own_playlist_rows[pid].selected
+    assert list(win.sidebar.own_playlist_rows) == [pid]
+    assert len(win.sidebar.playlist_rows) == 2                   # deck's two stay, after the player's
+    rows = [w.widget().text() for w in map(win.sidebar.pl_box.itemAt, range(win.sidebar.pl_box.count()))]
+    assert rows[0] == "Night drive" and "Zed" in rows
+    win.close()
+
+
+def test_ctrl_n_and_the_page_button_open_the_panel_and_an_empty_name_is_refused(qtbot, lib):
+    win = build(qtbot)
+    win.set_view("playlists")
+    assert win.page.new_playlist_btn.isVisible()
+    win.page.new_playlist_btn.click()
+    assert isinstance(win.overlay.panel, PlaylistNamePanel)
+    win.close_overlay()
+    assert win.actions_by_name["new_playlist"].shortcut().toString() == "Ctrl+N"
+    win.set_view("songs")
+    assert not win.page.new_playlist_btn.isVisible()
+    win.close()
+
+
+def test_add_remove_move_rename_delete_and_undo(qtbot, lib):
+    win = build(qtbot)
+    a, b, c = track(win, "Song 0"), track(win, "Song 1"), track(win, "Song 2")
+    pid = make(win, "Mix", [a])
+    win.add_to_player_playlist(pid, [b, c])
+    assert [t.id for t in win.player_playlist_tracks(pid)] == [a.id, b.id, c.id]
+    win.add_to_player_playlist(pid, [a])                         # a song may be in a playlist twice
+    assert [t.id for t in win.player_playlist_tracks(pid)] == [a.id, b.id, c.id, a.id]
+    win.open_player_playlist(pid)
+    assert [t.id for t in win.current_tracks()] == [a.id, b.id, c.id, a.id]   # the list's own order, no sorting
+    win.move_in_player_playlist(c, -1)
+    assert [t.id for t in win.player_playlist_tracks(pid)] == [a.id, c.id, b.id, a.id]
+    win.remove_from_player_playlist([a])                         # one place per selected song
+    assert [t.id for t in win.player_playlist_tracks(pid)] == [c.id, b.id, a.id]
+    assert a.id in {t.id for t in win.cache.tracks}              # still in the library
+    win.rename_player_playlist(pid)
+    win.overlay.panel.edit.setText("Mix 2")
+    win.overlay.panel.accept()
+    pump()
+    assert win.player_playlist_name(pid) == "Mix 2"
+    win.delete_player_playlist(pid)
+    assert win.player_playlists() == [] and win.filter is None and win.view == "playlists"
+    # Undo makes it again from what it held
+    win._undo_delete_playlist("Mix 2", [c.path, b.path, a.path])
+    [(npid, name, ts)] = win.player_playlists()
+    assert name == "Mix 2" and [t.id for t in ts] == [c.id, b.id, a.id]
+    win.close()
+
+
+def test_a_song_missing_from_the_library_stays_in_the_list_but_is_not_shown(qtbot, lib):
+    win = build(qtbot)
+    a = track(win, "Song 0")
+    pid = win.pdb.create_playlist("Gone")
+    win.pdb.set_playlist_paths(pid, ["C:/not/in/the/library.flac", a.path])
+    win._playlists_changed()
+    assert [t.id for t in win.player_playlist_tracks(pid)] == [a.id]
+    assert len(win.pdb.playlist_paths(pid)) == 2
+    win.close()
+
+
+def test_the_page_lists_own_playlists_as_cards_and_the_menus_offer_add_to_playlist(qtbot, lib):
+    win = build(qtbot)
+    a, b = track(win, "Song 0"), track(win, "Song 1")
+    pid = make(win, "Cards", [a, b])
+    win.set_view("playlists")
+    cards = win.grid.cmodel.cards
+    assert cards[0].payload == ("pp", pid) and cards[0].title == "Cards" and len(cards) == 3
+    assert {c.payload[0] for c in cards[1:]} == {"pl"}
+    win._card_activated(cards[0])
+    assert win.filter == ("pp", pid)
+    win.set_view("songs")
+    win._song_menu(win.songs_pane, [a], 0, win.mapToGlobal(win.rect().center()))
+    m = win._open_popup
+    texts = [x.text() for x in m.actions()]
+    assert any(x.startswith("Add to playlist") for x in texts) and "Remove from this playlist" not in texts
+    sub = win._playlist_sub
+    assert [x.text() for x in sub.actions() if x.text()] == ["New playlist…", "Cards"]
+    sub.actions()[-1].trigger()
+    assert [t.id for t in win.player_playlist_tracks(pid)] == [a.id, b.id, a.id]
+    m.close()
+    win.open_player_playlist(pid)
+    win._song_menu(win.songs_pane, [b], 1, win.mapToGlobal(win.rect().center()))
+    assert "Remove from this playlist" in [x.text().split("\t")[0] for x in win._open_popup.actions()]
+    win._open_popup.close()
+    win.close()
+
+
+def test_read_only_player_db_makes_no_playlist(qtbot, lib):
+    win = build(qtbot)
+    win.pdb.read_only = True
+    win.new_playlist()
+    assert win.overlay is None
+    win.close()
+
+
+def test_the_panel_stores_nothing_in_the_deck_queue_yet(qtbot, lib):
+    win = build(qtbot)
+    make(win, "Q", [track(win, "Song 0")])
+    assert win.pdb.deck_changes(["playlist"]) == []              # no writer for it yet: nothing waits for deck
+    win.close()

@@ -339,9 +339,11 @@ class LibraryMixin:
 
     def _refresh_sidebar(self) -> None:
         c = self.cache
+        self._rebuild_player_playlists()
         self.sidebar.set_counts({"songs": len(c.tracks), "albums": c.album_count(), "artists": c.artist_count(),
-                                 "playlists": len(c.playlists)})
-        self.sidebar.set_playlists([(p.id, p.name, len(c.playlist_tracks(p))) for p in self.playlists()])
+                                 "playlists": len(c.playlists) + len(self._ppl)})
+        self.sidebar.set_playlists([(p.id, p.name, len(c.playlist_tracks(p))) for p in self.playlists()],
+                                   [(pid, name, len(ts)) for pid, name, ts in self.player_playlists()])
         self.sidebar.set_sources_visible(bool(c.tracks))
         self.sidebar.set_playlists_visible(bool(self.settings.get("show_deck_playlists")))
         if self.sidebar.src_sig != self.sidebar.source_signature(psrc.visible_sources()):
@@ -355,4 +357,5 @@ class LibraryMixin:
         f = self.filter
         pl = f[1] if f and f[0] == "pl" else None
         src = f[1] if f and f[0] == "src" else None
-        self.sidebar.select(self.view, pl, src)
+        own = f[1] if f and f[0] == "pp" else None
+        self.sidebar.select(self.view, pl, src, own)

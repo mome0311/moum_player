@@ -86,6 +86,7 @@ SHAPES.update({
     "nav_artists": (_NAV, '<circle cx="12" cy="8" r="3.9"/><path d="M4.6 20c.7-4.1 3.5-6.2 7.4-6.2s6.7 2.1 7.4 6.2"/>'),
     "nav_playlists": (_NAV, '<path d="M4 6.5h11.5M4 11.5h11.5M4 16.5h6.5"/><path d="M19.2 8.5v8.4"/>'
                             '<circle cx="17.1" cy="17" r="2.1"/>'),
+    "nav_new_playlist": (_NAV, '<path d="M4 6.5h9M4 11.5h6M4 16.5h6"/><path d="M17 9.5v8M13 13.5h8"/>'),
     "nav_deck_playlist": (_NAV, '<path d="M4 6.5h9.5M4 11.5h5.5M4 16.5h5.5"/><circle cx="17" cy="15" r="4.2"/>'
                                 '<circle cx="17" cy="15" r="1" fill="currentColor"/>'),
     "sidebar_toggle": (_NAV, '<rect x="3" y="4.5" width="18" height="15" rx="3.2"/><path d="M9.5 4.5v15"/>'),

@@ -108,6 +108,10 @@ class ShellMixin:
         sb = self.sidebar
         sb.view_clicked.connect(self.set_view)
         sb.playlist_clicked.connect(self.open_playlist)
+        sb.player_playlist_clicked.connect(self.open_player_playlist)
+        sb.new_playlist_requested.connect(self.new_playlist)
+        sb.player_playlist_menu.connect(self._player_playlist_menu)
+        pg.new_playlist_clicked.connect(self.new_playlist)
         sb.source_clicked.connect(self.open_source)
         sb.manage_sources_requested.connect(self.manage_sources)
         sb.toggle_requested.connect(self.toggle_sidebar)

@@ -57,6 +57,7 @@ class PlaybackMixin:
         add_action(m, tr("Play"), lambda: (self.set_shuffle(False), self._play_from(list(a.tracks), 0)))
         add_action(m, tr("Play next"), lambda: self._enqueue(list(a.tracks), True))
         add_action(m, tr("Add to queue"), lambda: self._enqueue(list(a.tracks), False))
+        self._add_to_playlist_menu(m, list(a.tracks))
         m.addSeparator()
         add_action(m, tr("Edit album info…"), lambda: self.edit_album(key))
         add_action(m, tr("Change artwork…"), lambda: self.edit_album(key, pick_artwork=True))
@@ -73,7 +74,9 @@ class PlaybackMixin:
         if self.overlay is not None:
             return
         kind, val = card.payload
-        if kind == "album":
+        if kind == "pp":
+            self._player_playlist_menu(val, gpos)
+        elif kind == "album":
             self._album_menu_for(val, gpos)
         elif kind == "artist":
             ar = self.cache.artist_entry(val)
@@ -84,6 +87,7 @@ class PlaybackMixin:
             add_action(m, tr("Play"), lambda: self._play_from(ts, 0))
             add_action(m, tr("Play next"), lambda: self._enqueue(ts, True))
             add_action(m, tr("Add to queue"), lambda: self._enqueue(ts, False))
+            self._add_to_playlist_menu(m, list(ts))
             m.addSeparator()
             add_action(m, tr("Go to artist"), lambda: self.open_artist(val))
             m.popup_at(gpos)
@@ -97,6 +101,15 @@ class PlaybackMixin:
         add_action(m, tr("Play"), lambda: self._play_from(view.tmodel.tracks, row), key_text="Enter")
         add_action(m, tr("Play next"), lambda: self._enqueue(tracks, True))
         add_action(m, tr("Add to queue"), lambda: self._enqueue(tracks, False))
+        self._add_to_playlist_menu(m, tracks)
+        if self.filter and self.filter[0] == "pp":
+            add_action(m, tr("Remove from this playlist"), lambda: self.remove_from_player_playlist(tracks),
+                       key_text="Del", enabled=self.pdb.writable)
+            if len(tracks) == 1:
+                add_action(m, tr("Move up in the playlist"), lambda: self.move_in_player_playlist(t, -1),
+                           enabled=self.pdb.writable)
+                add_action(m, tr("Move down in the playlist"), lambda: self.move_in_player_playlist(t, 1),
+                           enabled=self.pdb.writable)
         m.addSeparator()
         self._stars_menu(m, tracks)
         m.addSeparator()

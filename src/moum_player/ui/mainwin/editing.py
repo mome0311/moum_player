@@ -693,6 +693,8 @@ class EditingMixin:
         database are not touched. Undo in the toast (decision D13)."""
         if self.overlay is not None:
             return
+        if self.filter and self.filter[0] == "pp":             # Del on one of my playlists: out of the playlist only
+            return self.remove_from_player_playlist(tracks)
         tracks = list(tracks) if tracks else self._selected_tracks()
         if not tracks:
             return

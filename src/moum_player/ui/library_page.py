@@ -188,6 +188,7 @@ class LibraryPage(QWidget):
     chip_closed = Signal()
     scope_changed = Signal(str)
     album_sort_clicked = Signal()
+    new_playlist_clicked = Signal()
 
     PAGES = ("songs", "grid", "album", "empty", "zero")
 
@@ -223,6 +224,12 @@ class LibraryPage(QWidget):
         self.album_sort_btn.setToolTip(tr("Order of the albums: by date added (newest or oldest first) or by name"))
         self.album_sort_btn.hide()
         hl.addWidget(self.album_sort_btn)
+        # the Playlists page: make one of your own (also Ctrl N, and in the sidebar)
+        self.new_playlist_btn = PillButton(tr("New playlist"), 40, (16, 16), "ACC", "ACC_INK", hover="bright",
+                                           size=13)
+        self.new_playlist_btn.setToolTip(tr("Make a playlist of your own. Ctrl N"))
+        self.new_playlist_btn.hide()
+        hl.addWidget(self.new_playlist_btn)
         self.columns_btn = PillButton(tr("Columns"), 40, (16, 16), "TILE", "INK", hover="RAISED", size=13)
         hl.addWidget(self.columns_btn)
         self.seg = Segmented([("grid", tr("Grid")), ("list", tr("List"))], grid_mode)
@@ -254,6 +261,7 @@ class LibraryPage(QWidget):
         self.seg.changed.connect(self.grid_mode_changed)
         self.scope_seg.changed.connect(self.scope_changed)
         self.album_sort_btn.clicked.connect(self.album_sort_clicked)
+        self.new_playlist_btn.clicked.connect(self.new_playlist_clicked)
         self.chip.clicked.connect(self.chip_closed)
 
     def show_page(self, name: str) -> None:
@@ -271,6 +279,9 @@ class LibraryPage(QWidget):
             self.chip.updateGeometry()
         self.columns_btn.setVisible(songs_like)
         self.seg.setVisible(grid_like)
+
+    def set_new_playlist(self, on: bool) -> None:
+        self.new_playlist_btn.setVisible(bool(on))
 
     def set_album_sort(self, order: str | None) -> None:
         """The album order button: shown (saying `order`) while albums are shown as cards."""

@@ -48,6 +48,7 @@ from .mainwin.importing import ImportMixin
 from .mainwin.settings_ctl import SettingsMixin
 from .mainwin.shutdown import ShutdownMixin
 from .mainwin.play_stats import PlayStatsMixin
+from .mainwin.playlists import PlaylistMixin
 from ..library.play_count import PlayCounter
 from .mainwin.common import FFMPEG_HELP_URL, OWN_ID_BASE, QUEUE_MIN_WINDOW, VIEWS, open_url, queue_item  # noqa: F401
 
@@ -55,7 +56,7 @@ logger = logging.getLogger(__name__)
 
 
 class MainWindow(ActionsMixin, FrameMixin, ShellMixin, LibraryMixin, NavigationMixin, ListViewMixin, PlaybackMixin,
-                 EditingMixin, ImportMixin, SettingsMixin, ShutdownMixin, PlayStatsMixin, QMainWindow):
+                 EditingMixin, ImportMixin, SettingsMixin, ShutdownMixin, PlayStatsMixin, PlaylistMixin, QMainWindow):
     """The window and its state. Its methods are grouped by subject in ui/mainwin/ (one mixin each); the start-up,
     the periodic tick and what the engine reports stay here."""
 
@@ -119,6 +120,7 @@ class MainWindow(ActionsMixin, FrameMixin, ShellMixin, LibraryMixin, NavigationM
         self._deck_tracks: list[lm.Track] = []        # every song (deck's + the player's own, incl. removed ones)
         self._deck_raw: list[lm.Track] = []           # deck's songs from the last good read
         self._deck_playlists: list[lm.Playlist] = []
+        self._ppl: dict = {}                  # the player's own playlists (mainwin/playlists.py)
         from ..library import skip_folders
         skip_folders.configure(settings.get("skip_folder_names"))
         self._skip_off = False                        # Undo of the "left out" toast: show them again until restart

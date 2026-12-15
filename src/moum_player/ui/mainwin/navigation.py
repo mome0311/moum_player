@@ -109,6 +109,8 @@ class NavigationMixin:
             self.open_album(val)
         elif kind == "artist":
             self.open_artist(val)
+        elif kind == "pp":
+            self.open_player_playlist(val)
         else:
             self.open_playlist(val)
 

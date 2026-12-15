@@ -35,6 +35,7 @@ class ActionsMixin:
             return a
 
         A = self.actions_by_name = {}
+        A["new_playlist"] = act(tr("New playlist…"), lambda: self.new_playlist(), "Ctrl+N", "Ctrl N")
         A["add_folder"] = act(tr("Add folder…"), lambda: self.add_folder(), "Ctrl+O", "Ctrl O")
         A["add_files"] = act(tr("Add files…"), lambda: self.add_files())
         A["import_itunes"] = act(tr("Import iTunes library…"), lambda: self.import_itunes())
@@ -124,7 +125,7 @@ class ActionsMixin:
     # review U-1 / U-3: Edit keeps the plain editing, Song acts on the selected songs, Library holds the tools
     # that look after the whole library (tidy / find / tags); "rating" is the Rating submenu
     MENUS = (
-        ("File", ("add_folder", "add_files", "import_itunes", "import_cd", "-", "export", "export_again", "-",
+        ("File", ("new_playlist", "-", "add_folder", "add_files", "import_itunes", "import_cd", "-", "export", "export_again", "-",
                   "settings", "-", "exit")),
         ("Edit", ("find", "-", "select_all", "copy")),
         ("Song", ("edit", "rating", "-", "show_in_folder", "-", "remove")),
@@ -183,6 +184,7 @@ class ActionsMixin:
             A["repeat_" + mode].setChecked(self.engine.queue.repeat == mode)
         A["show_in_folder"].setEnabled(bool(self._focus_tracks()))
         A["edit"].setEnabled(self._edit_target() is not None)
+        A["new_playlist"].setEnabled(self.pdb.writable)
         A["add_folder"].setEnabled(self.pdb.writable)
         A["add_files"].setEnabled(self.pdb.writable)
         A["import_itunes"].setEnabled(self.pdb.writable)
