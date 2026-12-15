@@ -11,7 +11,7 @@ While a hand-over runs, the window keeps no connection to moum deck's database (
 hand-over starts while the window is reading the library or a relink runs (review PC-1). A try that goes wrong is
 tried again with growing pauses (ERROR_PAUSES); only a deck library that cannot take a kind counts towards
 deck_outbox.MAX_ATTEMPTS, the counts start again at each start-up, and while it cannot no new change of that kind
-is queued (review PC-2).
+is queued (review PC-2) - until the deck library file changes, as it does when moum deck is updated (OF-1).
 
 When moum deck is open nothing is written: the changes wait in player.db. A library whose state cannot be told
 cheaply (no lock file, an older deck) gets the strict process look on the worker thread right before the write.
@@ -47,6 +47,7 @@ class DeckOutboxController:
         self._error_count = 0
         self._backoff_until = 0.0
         self.cannot: dict[str, str] = {}                  # kind -> why the deck library cannot take it (this run)
+        self._cannot_seen = None                          # the deck library file as it was when that was found
         try:
             win.pdb.retry_deck_changes()                   # what was refused last time is tried again (PC-2)
         except Exception:  # noqa: BLE001
@@ -60,8 +61,28 @@ class DeckOutboxController:
         return bool(self.win.settings.get("deck_send_plays"))
 
     def accepts(self, kind: str) -> bool:
-        """False while this run found the deck library cannot take `kind` (then nothing of it is queued)."""
+        """False while this run found the deck library cannot take `kind` (then nothing of it is queued). Once the
+        deck library file changes (moum deck was updated and opened, which updates its library), it is looked at
+        again: no restart of moum player is needed (review OF-1)."""
+        if kind in self.cannot and self._deck_file_state() != self._cannot_seen:
+            self.cannot.clear()
+            self._cannot_seen = None
         return kind not in self.cannot
+
+    def _deck_file_state(self):
+        """(size, time) of moum deck's library and its WAL: changes whenever moum deck writes to it."""
+        try:
+            db = self.win.deck_db_path()
+        except Exception:  # noqa: BLE001
+            return None
+        seen = []
+        for f in (db, db.with_name(db.name + "-wal")):
+            try:
+                st = f.stat()
+                seen.append((st.st_size, st.st_mtime_ns))
+            except OSError:
+                seen.append(None)
+        return tuple(seen)
 
     def waiting(self) -> list:
         try:
@@ -153,6 +174,8 @@ class DeckOutboxController:
                 self.cannot[kind] = why
             else:
                 self.cannot.pop(kind, None)
+        if self.cannot and any(out.checked.values()):
+            self._cannot_seen = self._deck_file_state()
         if out.status == R.ERROR or (out.status == R.REFUSED and not out.failed):
             self._went_wrong()                             # tried again later, with a pause; not counted
         elif out.status in (O.DELIVERED, R.NOTHING):

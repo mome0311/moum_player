@@ -36,8 +36,10 @@ import logging
 import os
 import re
 import sqlite3
+import sys
 import threading
 import time
+import traceback
 import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass, fields
@@ -459,6 +461,7 @@ class PlayerDB:
         self.update_held_detail = ""
         self.unavailable = ""               # could not be opened (in use / no disk): in-memory session
         self.recovered_from: Path | None = None
+        self.unavailable_trace = ""         # where opening went wrong (the traceback), for the log and the tests
         self.conn: sqlite3.Connection | None = None
         self._open()
 
@@ -485,8 +488,9 @@ class PlayerDB:
             self._fallback(str(exc))
 
     def _prepare(self) -> None:
-        # Another moum player starting at the same moment may hold the file while it updates it (SV-2): the first
-        # look waits as long as that update may take, not the usual 2 s (a slow PC could time out there).
+        # Another moum player starting at the same moment may hold the file while it updates it (SV-2): everything
+        # done while opening (the first look, the update, the meta rows, the sources) waits as long as that update
+        # may take, not the usual 2 s (a slow PC could time out there); the 2 s come back once it is open (OF-3).
         self.conn.execute(f"PRAGMA busy_timeout={UPDATE_WAIT_MS}")
         try:
             self._prepare_now()
@@ -517,12 +521,10 @@ class PlayerDB:
         c.execute("PRAGMA synchronous=NORMAL")
         c.execute("PRAGMA foreign_keys=ON")
         if 0 < ver < SCHEMA_VERSION:
-            c.execute(f"PRAGMA busy_timeout={UPDATE_WAIT_MS}")   # another moum player may be updating the same file
             try:
                 self._backup_before_update(ver)
             except _NoCopy as exc:
                 # no copy, no update (a full disk ...): the library as it is, shown read-only, rather than an empty one
-                c.execute("PRAGMA busy_timeout=2000")
                 self.read_only = True
                 self.update_held = UPDATE_HELD_NO_COPY
                 self.update_held_detail = str(exc)
@@ -549,7 +551,6 @@ class PlayerDB:
                 raise _MigrationFailed(f"update to version {v}: {exc}") from exc
             finally:
                 c.execute("PRAGMA foreign_keys=ON")
-        c.execute("PRAGMA busy_timeout=2000")
         self._set_meta()
         if checked:
             c.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('quick_check_at', ?)", (str(int(time.time())),))
@@ -678,7 +679,11 @@ class PlayerDB:
             self._fallback(str(err))
 
     def _fallback(self, why: str) -> None:
-        logger.warning("player.db unavailable (%s): edits are kept for this session only", why)
+        # Where it went wrong goes to the log (and to unavailable_trace), so a rare "database is locked" at start-up
+        # says which step it came from the next time it happens (review of fix/outbox-followup).
+        failing = sys.exc_info()[0] is not None
+        self.unavailable_trace = traceback.format_exc() if failing else ""
+        logger.warning("player.db unavailable (%s): edits are kept for this session only", why, exc_info=failing)
         self._close_conn()
         self.unavailable = why or "unavailable"
         self.conn = self._connect(":memory:")

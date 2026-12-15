@@ -1092,6 +1092,9 @@ class SettingsPanel(QWidget):
                                  detail=detail)
             else:
                 hint += " " + tr("Could not be added: {detail}", detail=detail)
+        if "play" in ctl.cannot:
+            hint += " " + tr("Plays are not kept for moum deck meanwhile; they are again once moum deck is updated and "
+                             "opened.")
         return Row(tr("Add plays to moum deck's play history"), hint,
                    [self._tog("Add plays to moum deck's play history", bool(s.get("deck_send_plays")),
                               lambda on: (w.set_setting("deck_send_plays", bool(on)), w.deck_outbox.poll()))], dot=dot)

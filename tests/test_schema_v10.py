@@ -166,13 +166,15 @@ def test_two_starts_at_the_same_moment(tmp_path):
         "while time.time() < go: time.sleep(0.001)\n"
         "db = m.PlayerDB(sys.argv[1])\n"
         "print(repr(db.unavailable), db.read_only, len(db.play_counts()))\n"
+        "sys.stderr.write(db.unavailable_trace)\n"           # where it went wrong, should it ever (a rare "locked")
         "db.close()\n", encoding="utf-8")
     for _ in range(3):
         go = time.time() + 1.5
         ps = [subprocess.Popen([sys.executable, "-I", str(script), str(db_file()), str(go)], stdout=subprocess.PIPE,
-                               text=True) for _ in range(2)]
-        outs = [p.communicate(timeout=60)[0].strip() for p in ps]
-        assert outs == ["'' False 1", "'' False 1"]
+                               stderr=subprocess.PIPE, text=True) for _ in range(2)]
+        got = [p.communicate(timeout=60) for p in ps]
+        outs = [o.strip() for o, _ in got]
+        assert outs == ["'' False 1", "'' False 1"], "\n".join(e for _, e in got)
         c = sqlite3.connect(db_file())
         assert c.execute("PRAGMA user_version").fetchone()[0] == 10
         c.execute("PRAGMA user_version=9")                                      # back to 9 for the next round

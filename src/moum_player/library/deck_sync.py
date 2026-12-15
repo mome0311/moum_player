@@ -432,12 +432,16 @@ def backup_locked(conn: sqlite3.Connection, db: Path, keep: int = BACKUPS_KEPT, 
     # Written under a temporary name and renamed only when whole (review PC-3): a zip cut off half-way (moum player
     # quitting, a full disk) is never taken for today's backup, and is deleted when the write fails.
     part = db.with_name(f".{db.name}.{kind}-{stamp}-{os.getpid()}.zip.part")
-    for old in db.parent.glob(f".{db.name}.{kind}-*.zip.part"):     # left by a moum player that was killed mid-way
-        try:
-            if time.time() - old.stat().st_mtime > 3600:
-                old.unlink()
-        except OSError:
-            pass
+    # Left by a moum player that was killed mid-way: half-written zips of this kind, and whole copies of the
+    # database (with their journal) of any kind (review OF-2). Only older than an hour, so a backup another
+    # moum player is writing right now is never touched.
+    for pattern in (f".{db.name}.{kind}-*.zip.part", f".{db.name}.snapshot-*"):
+        for old in db.parent.glob(pattern):
+            try:
+                if time.time() - old.stat().st_mtime > 3600:
+                    old.unlink()
+            except OSError:
+                pass
     try:
         dst = sqlite3.connect(snap)
         try:
