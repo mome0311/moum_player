@@ -216,6 +216,7 @@ class LibraryMixin:
         self._keys = {}
         startup_log.mark("tracks_merged")
         visible, removed = overrides.apply(merged, self._ov, self._art_files)
+        self._apply_song_stats(visible)
         startup_log.mark("overrides_applied")
         self._removed_ids = {t.id for t in removed}
         self.cache.load(lm.LibraryData(status=self._db_state, message=self._db_detail, tracks=visible,

@@ -206,6 +206,7 @@ class ShutdownMixin:
             self._deck_watch.close()
         self.deck_relink.timer.stop()
         self.deck_relink.on_shutdown()                # moves still waiting for moum deck: quickly, never for long
+        self.deck_outbox.on_shutdown()                # plays waiting for moum deck: the same
         self._save_session()
         self.pdb.close()
         self.settings.save()

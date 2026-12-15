@@ -37,10 +37,15 @@ COLUMNS = (
     ("cat", "CAT#", 84, False, "catalog"),
     ("bought", "PURCHASED", 92, True, "purchased"),
     ("price", "PRICE", 72, True, "price"),
+    ("plays", "PLAYS", 52, True, "plays"),
+    ("played", "LAST PLAYED", 96, True, "played"),
+    ("skips", "SKIPS", 48, True, "skips"),
 )
-OPTIONAL = ("album", "bpm", "key", "src", "added", "label", "cat", "bought", "price")   # the Columns popover
+OPTIONAL = ("album", "bpm", "key", "src", "added", "label", "cat", "bought", "price", "plays", "played",
+            "skips")   # the Columns popover
 DEFAULT_COLS = {"album": True, "bpm": True, "key": True, "src": False, "added": True,
-                "label": False, "cat": False, "bought": False, "price": False}
+                "label": False, "cat": False, "bought": False, "price": False, "plays": False, "played": False,
+                "skips": False}
 DASH = "—"
 
 
@@ -270,6 +275,13 @@ class SongDelegate(QStyledItemDelegate):
             elif key == "price":
                 v = format_price(t.price, t.currency)
                 self._text(p, cell, v or DASH, theme.font(13, 500, tnum=True), "MUTE" if v else "SOFT", True)
+            elif key in ("plays", "skips"):
+                n = t.play_count if key == "plays" else t.skip_count
+                self._text(p, cell, str(n) if n else DASH, theme.font(13, 500, tnum=True), "MUTE" if n else "SOFT",
+                           True)
+            elif key == "played":
+                d = added_date(t.last_played_at)
+                self._text(p, cell, d or DASH, theme.font(13, 500, tnum=True), "MUTE" if d else "SOFT", True)
         p.restore()
 
     @staticmethod

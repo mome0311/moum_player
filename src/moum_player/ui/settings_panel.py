@@ -1026,9 +1026,10 @@ class SettingsPanel(QWidget):
                            lambda on: w.set_setting("deck_auto_refresh", bool(on)))]),
             self._deck_register_row(),
             *self._deck_relink_rows(),
+            self._deck_plays_row(),
             Row(tr("moum player writes nothing to the moum deck database except the folders of imported songs "
-                   "(only while Add imported folders to moum deck is on) and the new place of songs it moved "
-                   "(only while moum deck is closed)."), info=True),
+                   "(only while Add imported folders to moum deck is on), the new place of songs it moved and the "
+                   "songs it played (both only while moum deck is closed)."), info=True),
         ]
         return rows
 
@@ -1069,6 +1070,27 @@ class SettingsPanel(QWidget):
                 [self._tog("Update moum deck automatically", bool(s.get("deck_auto_relink")),
                            lambda on: (w.set_setting("deck_auto_relink", bool(on)), w.deck_relink.poll()))]),
         ]
+
+    def _deck_plays_row(self) -> Row:
+        """The songs moum player played go to moum deck's play history (as moum player's plays) while moum deck is
+        closed; the line says how many wait."""
+        w, s = self.win, self.win.settings
+        ctl = w.deck_outbox
+        n = sum(1 for c in ctl.waiting() if c.kind == "play")
+        hint = tr("Songs you listen to in moum player are added to moum deck's play history, marked as played in "
+                  "moum player, while moum deck is closed.")
+        dot = None
+        if n and s.get("deck_send_plays"):
+            hint += " " + trn("{n} play waits until moum deck is closed.", "{n} plays wait until moum deck is closed.", n)
+            dot = "WARN" if ctl.problem else None
+        if ctl.problem:
+            from ..library.deck_outbox import KNOWN_DETAILS
+
+            hint += " " + tr("Could not be added: {detail}",
+                             detail=tr(ctl.problem) if ctl.problem in KNOWN_DETAILS else ctl.problem)
+        return Row(tr("Add plays to moum deck's play history"), hint,
+                   [self._tog("Add plays to moum deck's play history", bool(s.get("deck_send_plays")),
+                              lambda on: (w.set_setting("deck_send_plays", bool(on)), w.deck_outbox.poll()))], dot=dot)
 
     def _deck_register_row(self) -> Row:
         w, s = self.win, self.win.settings

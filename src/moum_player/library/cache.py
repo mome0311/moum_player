@@ -20,7 +20,7 @@ _NUM = re.compile(r"(\d+)")
 
 # sortable columns -> index into Track.sk
 SORT_KEYS = ("title", "artist", "album", "duration", "added", "year", "bpm", "album_order", "key", "number", "source",
-             "label", "catalog", "purchased", "price")
+             "label", "catalog", "purchased", "price", "plays", "played", "skips")
 _SK_INDEX = {k: i for i, k in enumerate(SORT_KEYS)}
 _BIG = 10 ** 6
 
@@ -97,6 +97,9 @@ def _prep(t: Track) -> None:
         (t.catalog_no == "", _natural(t.catalog_no), *in_album, title),
         (t.purchase_date == "", t.purchase_date, album, *in_album, title),
         (t.price is None, t.currency or "JPY", t.price or 0.0, album, *in_album, title),
+        (t.play_count, t.last_played_at, artist, album, *in_album, title),      # plays: fewest first
+        (t.last_played_at, artist, album, *in_album, title),       # never played first (newest last)
+        (t.skip_count, artist, album, *in_album, title),
     )
 
 
@@ -186,6 +189,14 @@ class LibraryCache:
     def sort(self, tracks: list[Track], key: str = "title", desc: bool = False) -> list[Track]:
         i = _SK_INDEX.get(key, 0)
         return sorted(tracks, key=lambda t: t.sk[i], reverse=desc)
+
+    def stats_changed(self, tracks) -> None:
+        """Play / skip counts of `tracks` changed while the library is shown: their sort keys follow, and the
+        library-wide sorts by those counts are made again when next asked for."""
+        for t in tracks:
+            _prep(t)
+        for ck in [ck for ck in self._sorted if ck[0] in ("plays", "played", "skips")]:
+            del self._sorted[ck]
 
     def sorted_all(self, key: str = "title", desc: bool = False) -> list[Track]:
         ck = (key, desc)

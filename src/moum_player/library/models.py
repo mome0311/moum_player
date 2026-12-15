@@ -43,6 +43,10 @@ class Track:
     catalog_no: str = ""
     tag_label: str = ""          # the file's label tag (own songs)
     tag_catalog_no: str = ""     # the file's catalog number tag (own songs)
+    # player.db play_state (theme 2): played / skipped in moum player (library/play_count.py)
+    play_count: int = 0
+    last_played_at: str = ""
+    skip_count: int = 0
     # derived in LibraryCache (search haystack and sort keys)
     hay: str = field(default="", repr=False)
     sk: tuple = field(default=(), repr=False)

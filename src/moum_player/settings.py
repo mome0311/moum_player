@@ -25,7 +25,8 @@ DEFAULTS: dict = {
     "album_sort": "new",       # Albums grid: new | old (date added) | az
     "display_scale": 100,      # 80 / 90 / 100 / 110 / 125 (%), multiplied with the OS scale
     "columns": {"album": True, "bpm": True, "key": True, "src": False, "added": True,   # the Columns popover
-                "label": False, "cat": False, "bought": False, "price": False},
+                "label": False, "cat": False, "bought": False, "price": False, "plays": False, "played": False,
+                "skips": False},
     "grid_mode": "grid",       # Albums / Artists / Playlists: grid | list
     "queue_open": False,       # Up next panel shown (hidden until the user opens it)
     "start_maximized": True,   # open filling the screen; remembers whether the window was maximized at close
@@ -72,6 +73,7 @@ DEFAULTS: dict = {
     "import_types": ["flac", "mp3", "m4a", "wav", "aiff", "ogg"],   # Settings › Library › File types
     "deck_register": True,     # moum deck › Add imported folders to moum deck (DECK_CHANGES_PROPOSAL D6)
     "deck_auto_relink": True,  # moum deck › re-point moum deck's rows of songs moum player moved (library/deck_relink.py)
+    "deck_send_plays": True,   # moum deck › hand moum player's plays to moum deck's play history (library/deck_outbox.py)
     "last_rescan": "",         # ISO time of the last Rescan library
     "last_import_dir": "",     # where Add folder… / Add files… opened last time
     "analyze_bpm": True,       # a provisional BPM for songs without one (worker thread)

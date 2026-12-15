@@ -231,7 +231,8 @@ class ListViewMixin:
             off = hidden and k in ("bpm", "key")
             a = add_action(m, {"album": tr("Album"), "bpm": tr("BPM"), "key": tr("Key"), "src": tr("Source"), "added": tr("Added"),
                                "label": tr("Label"), "cat": tr("Catalog #"), "bought": tr("Purchased"),
-                               "price": tr("Price")}[k],
+                               "price": tr("Price"), "plays": tr("Plays"), "played": tr("Last played"),
+                               "skips": tr("Skips")}[k],
                            checkable=True, checked=self.cols.get(k, False) and not off, enabled=not off,
                            tip=tr("Turned off in Settings › moum deck › Show BPM and key.") if off else "")
             a.toggled.connect(lambda on, k=k: self.set_column(k, on))

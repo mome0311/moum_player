@@ -1052,6 +1052,8 @@ JA.update({
     "SOURCE": "購入元", "ADDED": "追加日", "LABEL": "レーベル", "CAT#": "カタログ番号", "PURCHASED": "購入日",
     "PRICE": "価格", "Source": "購入元", "Added": "追加日", "Catalog #": "カタログ番号", "Purchased": "購入日",
     "Price": "価格", "Cue {i}": "キュー {i}",
+    "PLAYS": "再生回数", "LAST PLAYED": "最終再生日", "SKIPS": "スキップ", "Plays": "再生回数",
+    "Last played": "最終再生日", "Skips": "スキップ回数",
     "Play next": "次に再生", "Add to queue": "キューに追加", "Edit album info…": "アルバム情報を編集…",
     "Change artwork": "ジャケットを選択", "Find cover online…": "ジャケットをオンラインで探す…",
     "Go to album": "アルバムへ移動", "Go to artist": "アーティストへ移動", "Fix garbled tags…": "文字化けを直す…",
@@ -1603,10 +1605,11 @@ JA.update({
         "moum player で曲のファイルを動かしたとき、moum deck が閉じていれば、moum deck の曲の場所も自動で更新します。"
         "開いているときは、閉じたあとすぐに更新します。",
     "moum player writes nothing to the moum deck database except the folders of imported songs (only while Add "
-    "imported folders to moum deck is on) and the new place of songs it moved (only while moum deck is closed).":
+    "imported folders to moum deck is on), the new place of songs it moved and the songs it played (both only while "
+    "moum deck is closed).":
         "moum player が moum deck のデータベースに書き込むのは、取り込んだ曲のフォルダー"
-        "（「取り込んだフォルダーを moum deck に追加」がオンのときのみ）と、動かした曲の新しい場所"
-        "（moum deck が閉じているときのみ）だけです。",
+        "（「取り込んだフォルダーを moum deck に追加」がオンのときのみ）と、動かした曲の新しい場所、"
+        "再生した曲（どちらも moum deck が閉じているときのみ）だけです。",
     "the new path already has a song in moum deck": "移動先に、moum deck の曲がすでにあります",
     "the file is not there": "ファイルが見つかりません",
     "another move of the same song": "同じ曲の別の移動があります",
@@ -1693,4 +1696,15 @@ JA.update({
     "The moum player library could not be updated to the new format (not enough free space). "
     "Changes cannot be saved this time.":
         "moum player のライブラリを新しい形にできませんでした（空き容量不足）。今回は変更を保存できません。",
+    # ---- moum deck learns what moum player played (library/deck_outbox.py, ui/deck_outbox_ui.py) -------------------
+    "Add plays to moum deck's play history": "再生した曲を moum deck の再生履歴に追加",
+    "Songs you listen to in moum player are added to moum deck's play history, marked as played in moum player, "
+    "while moum deck is closed.":
+        "moum player で聴いた曲を、moum deck が閉じているときに moum deck の再生履歴に"
+        "「moum player で再生」として追加します。",
+    "{n} play waits until moum deck is closed.": "moum deck が閉じたら、{n}回分の再生を追加します。",
+    "{n} plays wait until moum deck is closed.": "moum deck が閉じたら、{n}回分の再生を追加します。",
+    "Could not be added: {detail}": "追加できませんでした: {detail}",
+    "moum deck's library has no play history with a source column (an older moum deck)":
+        "moum deck のライブラリの再生履歴に再生元の列がありません（古い moum deck です）",
 })

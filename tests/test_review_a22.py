@@ -154,14 +154,14 @@ def test_a_panel_deleted_while_its_worker_emits_does_not_crash(qtbot):
 
 
 def test_one_worker_class_runs_every_background_thread():
-    """No panel starts a bare thread with its own signal bridge any more (deck_relink's synchronous wait at quit
-    aside)."""
+    """No panel starts a bare thread with its own signal bridge any more (the synchronous waits at quit of
+    deck_relink and deck_outbox aside)."""
     from pathlib import Path
 
     import moum_player.ui as ui
     root = Path(ui.__file__).parent
     starts = {p.relative_to(root).as_posix() for p in root.rglob("*.py") if "threading.Thread(" in p.read_text("utf-8")}
-    assert starts == {"worker.py", "deck_relink_ui.py"}
+    assert starts == {"worker.py", "deck_relink_ui.py", "deck_outbox_ui.py"}
     bridges = [p.name for p in root.rglob("*.py") if "class _Bridge" in p.read_text("utf-8")]
     assert bridges == []
 

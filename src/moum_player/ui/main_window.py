@@ -47,13 +47,15 @@ from .mainwin.editing import EditingMixin
 from .mainwin.importing import ImportMixin
 from .mainwin.settings_ctl import SettingsMixin
 from .mainwin.shutdown import ShutdownMixin
+from .mainwin.play_stats import PlayStatsMixin
+from ..library.play_count import PlayCounter
 from .mainwin.common import FFMPEG_HELP_URL, OWN_ID_BASE, QUEUE_MIN_WINDOW, VIEWS, open_url, queue_item  # noqa: F401
 
 logger = logging.getLogger(__name__)
 
 
 class MainWindow(ActionsMixin, FrameMixin, ShellMixin, LibraryMixin, NavigationMixin, ListViewMixin, PlaybackMixin,
-                 EditingMixin, ImportMixin, SettingsMixin, ShutdownMixin, QMainWindow):
+                 EditingMixin, ImportMixin, SettingsMixin, ShutdownMixin, PlayStatsMixin, QMainWindow):
     """The window and its state. Its methods are grouped by subject in ui/mainwin/ (one mixin each); the start-up,
     the periodic tick and what the engine reports stay here."""
 
@@ -82,6 +84,7 @@ class MainWindow(ActionsMixin, FrameMixin, ShellMixin, LibraryMixin, NavigationM
         self._drag_start = None                  # a panel border drag in progress: the width it started from
         self._drag_saved = (None, None, False)
         self._drop_hint = None
+        self._plays = PlayCounter()              # when the playing song counts as played / skipped
         self._focus_before = None                # the widget that had the focus before an edit panel opened
         self._bpm_show_timer = None
         self._bpm_shown_once = False
@@ -209,6 +212,10 @@ class MainWindow(ActionsMixin, FrameMixin, ShellMixin, LibraryMixin, NavigationM
 
         self.deck_relink = DeckRelinkController(self)        # moum deck follows the files moum player moved
         QTimer.singleShot(4000, self, self.deck_relink.poll)  # leftovers of the last session: after start-up, not during it
+        from .deck_outbox_ui import DeckOutboxController
+
+        self.deck_outbox = DeckOutboxController(self)        # moum deck learns what moum player played (D-2)
+        QTimer.singleShot(6000, self, self.deck_outbox.poll)
         startup_log.mark("window_constructed")
 
     def _step(self, text: str, frac: float, db_state=None) -> None:
@@ -244,6 +251,7 @@ class MainWindow(ActionsMixin, FrameMixin, ShellMixin, LibraryMixin, NavigationM
         for ev in self.engine.drain_events():
             self._on_event(ev)
         self._update_position()
+        self._count_tick()
         self._update_level_tip()
         self._reload_ticks += 1
         if self._reload_ticks >= 30:
@@ -260,9 +268,11 @@ class MainWindow(ActionsMixin, FrameMixin, ShellMixin, LibraryMixin, NavigationM
                 self._hide_toasts()
             cur = self.engine.queue.current
             if cur is not None:
-                self.pdb.record_play(cur.path)
+                self._count_start(cur)                 # counted as played once listened to (play_count.py)
             self._after_transport_change()
         elif kind == "state":
+            if self.engine.state == STOPPED:
+                self._count_stop()
             self._update_transport()
             self._update_now_playing()
             self._update_current_marker()
