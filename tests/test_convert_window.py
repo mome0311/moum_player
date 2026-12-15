@@ -38,7 +38,7 @@ def test_opens_as_one_separate_window_and_previews_skips(qtbot, lib):
 
 def test_menu_and_context_entries(qtbot, lib):
     win = build(qtbot)
-    assert "convert" in win.actions_by_name and "convert" in dict(win.MENUS)["Edit"]
+    assert "convert" in win.actions_by_name and "convert" in dict(win.MENUS)["Library"]
     assert win.open_convert([]) is None                      # nothing selected: a toast, no window
     assert win._convert_win is None
 

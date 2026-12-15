@@ -29,7 +29,7 @@ def test_of1_plays_are_kept_again_once_moum_deck_is_updated(qtbot, lib, deck_db_
     assert win.deck_outbox.accepts("play") is False
     win.open_settings("deck")
     hint = win.settings_panel().row("Add plays to moum deck's play history").hint.text()
-    assert "once moum deck is updated and opened" in hint
+    assert "After moum deck has been opened, moum player checks again" in hint
     play_once(win, clock, track(win, "Song 0"))
     assert len(win.pdb.deck_changes()) == 1                             # not kept for moum deck meanwhile
     with_source(deck_db_path)                                           # moum deck was updated and opened
@@ -44,7 +44,7 @@ def test_of1_plays_are_kept_again_once_moum_deck_is_updated(qtbot, lib, deck_db_
     assert win.pdb.deck_changes() == [] and len(history(deck_db_path)) == 2
     win.open_settings("deck")
     hint = win.settings_panel().row("Add plays to moum deck's play history").hint.text()
-    assert "once moum deck is updated and opened" not in hint
+    assert "After moum deck has been opened, moum player checks again" not in hint
 
 
 def test_of1_an_unchanged_library_stays_refused(qtbot, lib, deck_db_path, monkeypatch):

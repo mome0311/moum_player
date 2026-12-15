@@ -91,16 +91,18 @@ class PlaybackMixin:
 
     # ---- the song context menu (README "Context menu", width 210) ---------------------------------------------------
     def _song_menu(self, view, tracks: list[lm.Track], row: int, gpos: QPoint) -> None:
+        """Groups (review U-3): play / the stars / go to / change the songs / the file / out of the library."""
         t = tracks[0]
         m = PopupMenu("context", self, width=210, bold_first=True)
         add_action(m, tr("Play"), lambda: self._play_from(view.tmodel.tracks, row), key_text="Enter")
         add_action(m, tr("Play next"), lambda: self._enqueue(tracks, True))
         add_action(m, tr("Add to queue"), lambda: self._enqueue(tracks, False))
         m.addSeparator()
+        self._stars_menu(m, tracks)
+        m.addSeparator()
         add_action(m, tr("Go to album"), lambda: self.open_album(album_key(t)), enabled=bool(album_key(t)))
         add_action(m, tr("Go to artist"), lambda: self.open_artist(self.cache.artist_name_of(t)))
         m.addSeparator()
-        self._stars_menu(m, tracks)
         one = len(tracks) == 1
         add_action(m, tr("Edit properties…"), lambda: self.edit_track(t) if one else self.edit_multi(tracks),
                    key_text="Ctrl I")
@@ -109,10 +111,12 @@ class PlaybackMixin:
         from ...library.tag_suggest import weak_fields
         if any(weak_fields(x) for x in tracks[:200]):   # only when some tag is missing
             add_action(m, tr("Complete missing tags…"), lambda: self.open_complete_tags(tracks))
-        add_action(m, tr("Look up album info online…"), lambda: self.open_album_lookup(self.selected_album_keys(tracks)),
-                   enabled=bool(self.selected_album_keys(tracks)))
+        # album info is looked up from the album's menu and Library › (review U-26)
         add_action(m, tr("Convert…"), lambda: self.open_convert(tracks))
+        m.addSeparator()
         add_action(m, tr("Show in folder"), lambda: self._reveal(t.path))
+        m.addSeparator()
+        add_action(m, tr("Remove from library"), lambda: self.remove_from_library(tracks), key_text="Del")
         m.popup_at(gpos)
         self._open_popup = view._open_menu = m
 

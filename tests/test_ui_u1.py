@@ -261,18 +261,23 @@ def test_menu_bar_items_and_states(qtbot, lib):
     names = {n: [a.text().split("\t")[0] for a in m.actions() if not a.isSeparator()]
              for n, m in win.menubar.menus.items()}
     assert names["File"] == ["Add folder…", "Add files…", "Import iTunes library…", "Import CD…",
-                             "Export library…", "Export again…",
-                             "Show in folder", "Settings…", "Exit"]
-    assert names["Edit"][:5] == ["Edit properties…", "Find", "Select all", "Copy", "Remove from library"]
-    assert {"Merge artist names…", "Organise files…", "Find duplicates…", "Find missing files…"} <= set(names["Edit"])
+                             "Export library…", "Export again…", "Settings…", "Exit"]
+    # UX review U-1 / U-3: Edit is the plain editing, Song the selected songs, Library the tools
+    assert names["Edit"] == ["Find", "Select all", "Copy"]
+    assert names["Song"] == ["Edit properties…", "Rating", "Show in folder", "Remove from library"]
+    assert {"Merge artist names…", "Organise files…", "Find duplicates…", "Find missing files…", "Fix garbled tags…",
+            "Reload the list", "Check the files again"} <= set(names["Library"])
     assert names["View"][:4] == ["Songs", "Albums", "Artists", "Playlists"] and names["View"][-1] == "Mini player"
+    assert "Show the song playing" in names["View"]
     assert names["Controls"][:3] == ["Play", "Next", "Previous"] and "Repeat one" in names["Controls"]
     assert names["Help"] == ["Keyboard shortcuts", "Third-party notices", "Copy last startup timings",
                              "Open startup log folder", "About moum player"]
+    rating = win._rating_menu
+    assert [a.text().split("\t")[0] for a in rating.actions()] == ["★★★★★", "★★★★", "★★★", "★★", "★", "No stars"]
     A = win.actions_by_name
     assert A["export"].isEnabled() and A["export_again"].isEnabled()      # both open the Export panel
-    assert A["play"].shortcut().toString() == "Space" and A["show_queue"].shortcut().toString() == "Ctrl+Q"
-    assert A["dark"].shortcut().toString() == "Ctrl+D"
+    assert A["play"].shortcut().toString() == "Space" and A["show_queue"].shortcut().toString() == "Ctrl+Alt+U"
+    assert not A["dark"].shortcuts() and A["show_playing"].shortcut().toString() == "Ctrl+L"
     win.menubar.open_menu("View")
     view = win.menubar.menus["View"]
     assert view.isVisible() and A["view_songs"].isChecked() and A["zoom_reset"].isChecked()

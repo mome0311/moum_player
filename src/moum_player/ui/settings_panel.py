@@ -42,10 +42,11 @@ KEY_ROWS = (
     ("Search", ("find",), ""), ("Select all", ("select_all",), ""), ("Copy", ("copy",), ""),
     ("Remove from library", ("remove",), ""), ("Edit properties", ("edit",), ""),
     ("Rate the selected songs", tuple(f"rate_{n}" for n in range(6)), "Alt 1–5 / 0"),
-    ("Refresh library", ("refresh",), ""), ("Export library", ("export",), ""), ("Settings", ("settings",), ""),
+    ("Reload the list", ("refresh",), ""), ("Export library", ("export",), ""), ("Settings", ("settings",), ""),
     ("Mini player", ("mini",), ""),
     ("Views", ("view_songs", "view_albums", "view_artists", "view_playlists"), "Ctrl 1–4"),
-    ("Queue", ("show_queue",), ""), ("Sidebar", ("toggle_sidebar",), "Ctrl B"), ("Dark mode", ("dark",), ""),
+    ("Show the song playing", ("show_playing",), ""),
+    ("Queue", ("show_queue",), ""), ("Sidebar", ("toggle_sidebar",), ""),
     ("Display size", ("zoom_in", "zoom_out", "zoom_reset"), "Ctrl + / − / 0"),
     ("Next / previous", ("next", "prev"), "Ctrl → / ←"), ("Shuffle", ("shuffle",), ""),
     ("Volume", ("vol_up", "vol_down"), "Ctrl ↑ ↓"), ("Keyboard shortcuts", ("keys",), ""),
@@ -879,22 +880,11 @@ class SettingsPanel(QWidget):
                                                    "Changes cannot be saved.")
 
     def _tags(self):
-        """Tab Tags: keeping the files and their tags tidy."""
+        """Tab Tags: on / off and defaults only (review U-2); the tools are in the Library menu."""
         w = self.win
-        ro = self._ro()
         rows = [
-            Row(tr("Garbled tags"), tr("Look through the library for tags read with the wrong encoding."),
-                [self._btn("Find garbled", tr("Find…"), lambda: w.open_fix_garbled())]),
-            Row(tr("Artist names"), tr("Merge artist names written in different ways (case, full-width letters, spaces)."),
-                [self._btn("Merge artist names", tr("Find…"), lambda: w.open_merge_artists())]),
-            Row(tr("Organise files"), tr("Move the songs moum player imported to match their tags, in the folder layout "
-                                     "set on the Library tab. Songs moum deck has are moved too (while moum deck "
-                                     "is closed), and moum deck follows."),
-                [self._btn("Organise files", tr("Preview…"), lambda: w.open_organise())]),
-            Row(tr("Duplicates"), tr("Find songs that are in the library more than once, and hide the extra copies."),
-                [self._btn("Find duplicates", tr("Find…"), lambda: w.open_duplicates())]),
-            Row(tr("Missing files"), tr("Find the new place of songs whose file was moved or renamed, and relink them."),
-                [self._btn("Find missing files", tr("Find…"), lambda: w.open_relink(), reason=ro)]),
+            Row(tr("Library tools"), tr("Tidying, finding and tag tools are in the Library menu (and on the right-click "
+                                        "menus)."), []),
             Row(tr("Check the library regularly"), tr("Looks for missing files, duplicates, garbled tags, artist name "
                                                   "variants and albums without a cover after start-up and once a day. "
                                                   "Nothing is changed.") + " " + health_check_ui.summary(
@@ -903,18 +893,12 @@ class SettingsPanel(QWidget):
                            lambda: (health_check_ui.run_check(w, manual=True), health_check_ui.open_panel(w))),
                  self._tog("Check the library regularly", bool(w.settings.get("health_check")),
                            lambda on: health_check_ui.set_enabled(w, on))]),
-            Row(tr("Missing tags"), tr("Suggest titles, artists, albums, years and track numbers for songs whose tags "
-                                   "are empty, from the file names (and online when you ask)."),
-                [self._btn("Complete missing tags", tr("Find…"), lambda: w.open_complete_tags())]),
             Row(tr("Write changes into the music files"), tr("When you edit a song, the tags (title, artist, album, genre, "
                                                          "year, track number, cover ...) are written into the music "
                                                          "file too, so iTunes and other players show them. The moum "
                                                          "deck database is not changed."),
                 [self._tog("Write changes into the music files", bool(w.settings.get("write_tags")),
                            lambda on: w.set_setting("write_tags", bool(on)))]),
-            Row(tr("Write tags to files"), tr("Write what moum player shows into the tags of all music files that "
-                                          "differ. You see the list first."),
-                [self._btn("Write tags to files", tr("Preview…"), lambda: w.open_write_tags())]),
         ]
         return rows
 
@@ -927,10 +911,8 @@ class SettingsPanel(QWidget):
                                                      "names (and the barcode, if there is one), nothing else."),
                 [self._tog("Look up covers and tags online", bool(w.settings.get("online_lookup")),
                            lambda on: w.set_setting("online_lookup", bool(on)))]),
-            Row(tr("Album info"), tr("Look up the albums of your library on MusicBrainz and compare their titles, "
-                                  "artists, year, genre, label and track numbers with what you have. You choose what "
-                                  "to take over. moum deck is not changed."),
-                [self._btn("Look up album info", tr("Find…"), lambda: w.open_album_lookup())]),
+            Row(tr("Library tools"), tr("Looking up album info and covers is in the Library menu and on an album's "
+                                        "right-click menu."), []),
             Row(tr("Tick song titles by default"),
                 tr("When on, changed song titles are ticked in the album info comparison, so they are replaced when you "
                    "apply. Titles you edited by hand stay unticked, unless they are empty."),
@@ -941,8 +923,6 @@ class SettingsPanel(QWidget):
                    "apply. An album name you edited by hand stays unticked, unless it is empty."),
                 [self._tog("Tick the album name by default", bool(w.settings.get("lookup_tick_album")),
                            lambda on: w.set_setting("lookup_tick_album", bool(on)))]),
-            Row(tr("Covers"), tr("List the albums that have no cover (or, if you ask, those that have one) and look one up online. moum deck is not changed."),
-                [self._btn("Find missing covers", tr("Find…"), lambda: w.open_find_covers())]),
             *self._update_rows(),
         ]
         return rows
@@ -1095,8 +1075,8 @@ class SettingsPanel(QWidget):
             else:
                 hint += " " + tr("Could not be added: {detail}", detail=detail)
         if "play" in ctl.cannot:
-            hint += " " + tr("Plays are not kept for moum deck meanwhile; they are again once moum deck is updated and "
-                             "opened.")
+            hint += " " + tr("Plays are not kept for moum deck meanwhile. After moum deck has been opened, moum player "
+                             "checks again; with an updated moum deck they are kept again.")
         return Row(tr("Add plays to moum deck's play history"), hint,
                    [self._tog("Add plays to moum deck's play history", bool(s.get("deck_send_plays")),
                               lambda on: (w.set_setting("deck_send_plays", bool(on)), w.deck_outbox.poll()))], dot=dot)

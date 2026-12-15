@@ -190,7 +190,7 @@ def test_menus_open_in_japanese(qtbot, tmp_path, deck_db_path):
 def test_english_mode_is_unchanged(qtbot, tmp_path, deck_db_path):
     _lib(tmp_path, deck_db_path)
     win = build(qtbot)
-    assert [t.text() for t in win.menubar.titles] == ["File", "Edit", "View", "Controls", "Help"]
+    assert [t.text() for t in win.menubar.titles] == ["File", "Edit", "Song", "View", "Library", "Controls", "Help"]
     assert [r.text() for r in win.sidebar.nav.values()] == ["Songs", "Albums", "Artists", "Playlists"]
     assert [b.text() for b in (win.open_settings("general") or win.settings_panel()).nav.values()][:3] == [
         "General", "Playback", "Library"]

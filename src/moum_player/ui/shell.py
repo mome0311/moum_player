@@ -688,6 +688,7 @@ class Transport(Tile):
 
     SIDE_MIN = 340
     CENTER_PREF = 520         # the middle column keeps at least this much before the sides grow past SIDE_MIN
+    now_clicked = Signal()    # the cover / title of the song playing: show it in the list (review U-3)
 
     def __init__(self, parent=None):
         super().__init__("TILE", 24, parent)
@@ -715,6 +716,8 @@ class Transport(Tile):
         txt.addStretch(1)
         ll.addLayout(txt, 1)
         lay.addWidget(left)
+        left.installEventFilter(self)
+        self._has_now = False
 
         center = QWidget()
         cl = QVBoxLayout(center)
@@ -805,8 +808,18 @@ class Transport(Tile):
         self.device_btn.updateGeometry()
         self.fit_sides()
 
+    def eventFilter(self, obj, e):
+        if (obj is self.left and e.type() == QEvent.Type.MouseButtonRelease and self._has_now
+                and e.button() == Qt.MouseButton.LeftButton and self.left.rect().contains(e.position().toPoint())):
+            self.now_clicked.emit()
+            return True
+        return super().eventFilter(obj, e)
+
     def set_now(self, info: dict | None) -> None:
         """info: title, artist, meta, art_name, art_path - or None for "Nothing playing"."""
+        self._has_now = info is not None
+        self.left.setCursor(Qt.CursorShape.PointingHandCursor if info is not None else Qt.CursorShape.ArrowCursor)
+        self.left.setToolTip(tr("Show the song playing (Ctrl L)") if info is not None else "")
         if info is None:
             self.heading.set_lines(tr("Nothing playing"), "—")
             self.meta.setText("")
@@ -978,7 +991,7 @@ class QueueList(QListView):
         self._press: tuple[int, QPoint] | None = None
         self.doubleClicked.connect(lambda i: self.play_row.emit(i.row()))
         artwork_cache().ready.connect(lambda _p: self.viewport().update())
-        self.setAccessibleName(tr("Up next"))
+        self.setAccessibleName(tr("Queue"))
         self.setAccessibleDescription(tr("Drag to reorder. Alt Up / Alt Down moves, Delete removes, Enter plays."))
 
     def _x_hit(self, pos) -> int:
@@ -1111,7 +1124,7 @@ class QueuePanel(Tile):
         lay.setSpacing(px(12))
         head = QHBoxLayout()
         head.setContentsMargins(px(8), 0, px(8), 0)
-        self.heading = Heading(tr("Up next"), f"{trn('{n} song', '{n} songs', 0)} · 0:00", 22, 1.02, -0.02)
+        self.heading = Heading(tr("Queue"), f"{trn('{n} song', '{n} songs', 0)} · 0:00", 22, 1.02, -0.02)
         head.addWidget(self.heading, 1, Qt.AlignmentFlag.AlignBottom)
         self.clear_btn = PillButton(tr("Clear"), 30, (12, 12), "RAISED", "INK", hover="WELL", size=12, weight=700)
         head.addWidget(self.clear_btn, 0, Qt.AlignmentFlag.AlignBottom)
@@ -1173,7 +1186,7 @@ class QueuePanel(Tile):
         if 0 <= cur < len(rows):
             self.list.setCurrentIndex(self.list.qmodel.index(cur))
         n = len(rows)
-        self.heading.set_lines(tr("Up next"), f"{trn('{n} song', '{n} songs', n)} · {fmt_time(total_sec)}")
+        self.heading.set_lines(tr("Queue"), f"{trn('{n} song', '{n} songs', n)} · {fmt_time(total_sec)}")
         self.clear_btn.setVisible(n > 0)
         self.list.setVisible(n > 0)
         self.empty.setVisible(n == 0)

@@ -35,6 +35,29 @@ class NavigationMixin:
         self.refresh()
         self.songs_pane.clearSelection()
 
+    def _playing_track(self):
+        cur = self.engine.queue.current
+        return self.cache.by_id.get(cur.track_id) if cur is not None else None
+
+    def show_playing(self) -> None:
+        """View › Show the song playing (Ctrl L, a click on the play bar's title): the Songs list,
+        search and filter cleared, the song selected and scrolled to (review U-3, iTunes' Ctrl L)."""
+        t = self._playing_track()
+        if t is None or self.overlay is not None:
+            return
+        if self.view != "songs" or self.filter is not None or self.search.text():
+            self.set_view("songs")
+        v = self.songs_pane
+        row = v.tmodel.row_of(t.id)
+        if row < 0:
+            return
+        idx = v.tmodel.index(row)
+        v.clearSelection()
+        v.setCurrentIndex(idx)
+        v.selectionModel().select(idx, v.selectionModel().SelectionFlag.ClearAndSelect)
+        v.scrollTo(idx, v.ScrollHint.PositionAtCenter)
+        v.setFocus()
+
     def open_artist(self, name: str) -> None:
         self._return = None
         self.view, self.filter = "songs", ("artist", name)

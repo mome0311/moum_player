@@ -1017,7 +1017,7 @@ JA.update({
     "Export library…": "ライブラリを書き出す…", "Export again…": "もう一度書き出す…",
     "Show in folder": "フォルダーで表示", "Settings…": "設定…", "Exit": "終了",
     "Edit properties…": "プロパティを編集…", "Find": "検索", "Select all": "すべて選択", "Copy": "コピー",
-    "Remove from library": "ライブラリから削除", "Merge artist names…": "アーティスト名を統一…",
+    "Remove from library": "ライブラリから外す", "Merge artist names…": "アーティスト名を統一…",
     "Organise files…": "ファイルを整理…", "Convert…": "変換…", "Write tags to files…": "タグをファイルに書き込む…", "{n} song whose tags are not in its file yet is listed first.": "まだファイルに書き込まれていない{n}曲を先頭に並べています。", "{n} songs whose tags are not in their files yet are listed first.": "まだファイルに書き込まれていない{n}曲を先頭に並べています。",
     "Find duplicates…": "重複を探す…", "Find missing files…": "見つからないファイルを探す…",
     "Find missing covers…": "ジャケットのないアルバムを探す…", "Complete missing tags…": "足りないタグを補う…",
@@ -1032,7 +1032,7 @@ JA.update({
     "Songs": "曲", "Albums": "アルバム", "Artists": "アーティスト", "Playlists": "プレイリスト",
     # ---- sidebar, page headings, lists ----
     "LIBRARY": "ライブラリ", "PLAYLISTS · FROM DECK": "プレイリスト · DECK から", "SOURCES": "購入元",
-    "Other": "その他", "NOW PLAYING": "再生中", "Up next": "次に再生", "Clear": "消去",
+    "Other": "その他", "NOW PLAYING": "再生中", "Up next": "キュー", "Clear": "消去",
     "{n} song": "{n}曲", "{n} songs": "{n}曲", "{n:,} song": "{n:,}曲", "{n:,} songs": "{n:,}曲",
     "{n:,} album": "{n:,}枚のアルバム", "{n:,} albums": "{n:,}枚のアルバム",
     "{n:,} artist": "{n:,}組のアーティスト", "{n:,} artists": "{n:,}組のアーティスト",
@@ -1228,8 +1228,6 @@ JA.update({
 
 # ---- Y (6): wording (review) ----
 JA.update({
-    "Up next": "次はこちら", "Resize Up next": "「次はこちら」の幅",
-    "Drag to resize Up next. Double-click to reset.": "ドラッグで「次はこちら」の幅を変更します。ダブルクリックで元の幅に戻します。",
     "Third-party notices": "サードパーティのライセンス表記",
     "Not exported yet": "まだ書き出していません", "Not in deck": "moum deck にない",
     "Change artwork": "ジャケットを変更",
@@ -1707,8 +1705,6 @@ JA.update({
     "Could not be added just now ({detail}). moum player tries again in a while.":
         "今は追加できませんでした（{detail}）。少し時間をおいて、もう一度試します。",
     "Could not be added: {detail}": "追加できませんでした: {detail}",
-    "Plays are not kept for moum deck meanwhile; they are again once moum deck is updated and opened.":
-        "その間の再生は moum deck 用には取っておきません。moum deck を新しくして開くと、また取っておくようになります。",
     "moum deck's library has no play history with a source column (an older moum deck)":
         "moum deck のライブラリの再生履歴に再生元の列がありません（古い moum deck です）",
     # ---- stars (theme 3: ui/mainwin/play_stats.py, library/deck_outbox.py) ------------------------------------------
@@ -1728,4 +1724,23 @@ JA.update({
     "{n} song's stars wait until moum deck is closed.": "moum deck が閉じたら、{n}曲の評価を反映します。",
     "{n} songs' stars wait until moum deck is closed.": "moum deck が閉じたら、{n}曲の評価を反映します。",
     "moum deck's library has no stars column": "moum deck のライブラリに評価の列がありません",
+})
+
+
+# ---- UX review 1 (U-1 to U-4, U-10 to U-12, U-26): menus, the song menu, the keys, names ----
+JA.update({
+    "Song": "曲", "Show the song playing": "再生中の曲を表示", "Show the song playing (Ctrl L)": "再生中の曲を表示（Ctrl L）",
+    "Reload the list": "一覧を読み直す", "Check the files again": "ファイルを確かめ直す",
+    "Resize the queue": "キューの幅", "Drag to resize the queue. Double-click to reset.":
+        "ドラッグでキューの幅を変更します。ダブルクリックで元の幅に戻します。",
+    "Library tools": "ライブラリの道具",
+    "Tidying, finding and tag tools are in the Library menu (and on the right-click menus).":
+        "整える・探す・タグの道具は、メニューの「ライブラリ」（と右クリックのメニュー）にあります。",
+    "Looking up album info and covers is in the Library menu and on an album's right-click menu.":
+        "アルバム情報とジャケットを調べるのは、メニューの「ライブラリ」とアルバムの右クリックからできます。",
+    "Open the Library menu": "ライブラリのメニューを開く",
+    "Reload the list of songs from the library (Ctrl R). Nothing on disk is read again.":
+        "曲の一覧をライブラリから読み直します（Ctrl R）。ディスクのファイルは読みません。",
+    "Plays are not kept for moum deck meanwhile. After moum deck has been opened, moum player checks again; with an updated moum deck they are kept again.":
+        "その間の再生は moum deck 用には取っておきません。moum deck を開いたあとに、もう一度確かめます。moum deck が新しくなっていれば、また取っておくようになります。",
 })

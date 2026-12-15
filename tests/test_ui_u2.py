@@ -160,11 +160,15 @@ def test_ctrl_shortcuts_views_queue_dark_zoom_edit(qtbot, lib):
     assert win.view == "albums"
     qtbot.keyClick(win, Qt.Key.Key_1, Qt.KeyboardModifier.ControlModifier)
     assert win.view == "songs"
+    CA = Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier
+    was = win.queue_open
+    qtbot.keyClick(win, Qt.Key.Key_U, CA)
+    assert win.queue_open != was and win.isVisible()             # Ctrl Alt U = the queue (iTunes, review U-10)
     qtbot.keyClick(win, Qt.Key.Key_Q, Qt.KeyboardModifier.ControlModifier)
-    assert not win.queue_open and win.isVisible()                 # Ctrl Q = queue, not quit
+    assert win.queue_open != was and win.isVisible()             # Ctrl Q does nothing now
+    dark = theme.is_dark()
     qtbot.keyClick(win, Qt.Key.Key_D, Qt.KeyboardModifier.ControlModifier)
-    assert theme.is_dark()
-    qtbot.keyClick(win, Qt.Key.Key_D, Qt.KeyboardModifier.ControlModifier)
+    assert theme.is_dark() == dark                               # Dark mode has no key any more
     qtbot.keyClick(win, Qt.Key.Key_Equal, Qt.KeyboardModifier.ControlModifier)
     assert theme.zoom_pct() == 110
     qtbot.keyClick(win, Qt.Key.Key_0, Qt.KeyboardModifier.ControlModifier)
@@ -187,15 +191,19 @@ def test_menu_bar_from_the_keyboard(qtbot, lib):
     view = win.menubar.menus["View"]
     assert view.isVisible() and view.activeAction() is not None
     qtbot.keyClick(view, Qt.Key.Key_Right)
-    qtbot.waitUntil(lambda: win.menubar.menus["Controls"].isVisible(), timeout=2000)
+    qtbot.waitUntil(lambda: win.menubar.menus["Library"].isVisible(), timeout=2000)
     assert not view.isVisible()
-    ctl = win.menubar.menus["Controls"]
+    ctl = win.menubar.menus["Library"]
     qtbot.keyClick(ctl, Qt.Key.Key_Left)
     qtbot.waitUntil(lambda: win.menubar.menus["View"].isVisible(), timeout=2000)
     win.menubar.menus["View"].close()
     qtbot.keyClick(win, Qt.Key.Key_F10)
     assert win.menubar.menus["File"].isVisible()
     win.menubar.menus["File"].close()
+    for key, name in ((Qt.Key.Key_S, "Song"), (Qt.Key.Key_L, "Library")):    # the two new menus (review U-1)
+        qtbot.keyClick(win, key, Qt.KeyboardModifier.AltModifier)
+        assert win.menubar.menus[name].isVisible()
+        win.menubar.menus[name].close()
 
 
 def test_previous_restarts_after_three_seconds(qtbot, lib):
@@ -284,8 +292,10 @@ def labels(menu):
 def test_context_menu_items_and_actions(qtbot, lib, monkeypatch):
     win = build(qtbot)
     m = open_song_menu(win, "Song 4")
-    assert labels(m) == ["Play", "Play next", "Add to queue", "Go to album", "Go to artist", "",   # "" = the Rating row
-                         "Edit properties…", "Look up album info online…", "Convert…", "Show in folder"]
+    # UX review U-3 / U-26: play / the stars / go to / change / the file / out of the library
+    assert labels(m) == ["Play", "Play next", "Add to queue", "",                                 # "" = the Rating row
+                         "Go to album", "Go to artist", "Edit properties…", "Convert…", "Show in folder",
+                         "Remove from library"]
     assert m.actions()[0].text() == "Play\tEnter" and "Ctrl I" in [a.text().split("\t")[-1] for a in m.actions()]
     win.grab()
     m.close()

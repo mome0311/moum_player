@@ -401,11 +401,12 @@ def test_a9_export_again_for_a_file_format_and_a_missing_drive(qtbot, lib, tmp_p
 
 # ---- A10: Ctrl R is in a menu; the in-app shortcut list and README section 15 match the real shortcuts -------------
 def test_a10_refresh_is_in_the_view_menu_with_ctrl_r(qtbot, lib, monkeypatch):
+    """Since the UX review (U-1, U-11) it is Library › Reload the list."""
     win = build(qtbot)
     names = dict(win.MENUS)
-    assert "refresh" in names["View"]
+    assert "refresh" in names["Library"]
     a = win.actions_by_name["refresh"]
-    assert a.text().endswith("\tCtrl R") and a in win.menubar.menus["View"].actions()
+    assert a.text().endswith("\tCtrl R") and a in win.menubar.menus["Library"].actions()
     hits = []
     monkeypatch.setattr(win, "load_library", lambda force=False: hits.append(force))
     a.trigger()
@@ -423,7 +424,7 @@ def test_a10_shortcut_list_covers_every_registered_shortcut(qtbot, lib):
         if a.shortcuts():
             assert name in covered, f"{name} has a shortcut but is not in the keyboard list"
     rows = dict(shortcut_rows(A))
-    assert rows["Import CD"] == "Ctrl Shift I" and rows["Refresh library"] == "Ctrl R"
+    assert rows["Import CD"] == "Ctrl Shift I" and rows["Reload the list"] == "Ctrl R"
     assert rows["Export library"] == "Ctrl E" and rows["Remove from library"] == "Del"
     # a single-action row follows its action's own key
     A["export"].setText("Export library…\tCtrl X")
@@ -452,8 +453,8 @@ def test_a10_readme_section_15_matches_the_in_app_list(qtbot, lib):
     sec = text[text.index("## 15. キーボードショートカット"):text.index("## 16.")]
     readme_keys = {m.group(1).strip() for m in re.finditer(r"^\| ([^|]+?) \| [^|]+\|$", sec, re.M)} - {"キー"}
     assert readme_keys == app_keys
-    view_row = next(l for l in text.splitlines() if l.startswith("| 表示 | 曲 /"))
-    assert "ライブラリを更新" in view_row                                  # the menu table lists it too
+    lib_row = next(l for l in text.splitlines() if l.startswith("| ライブラリ | "))
+    assert "一覧を読み直す" in lib_row                                    # the menu table lists it too
     win.close()
 
 

@@ -58,14 +58,17 @@ class ActionsMixin:
         A["write_files"] = act(tr("Write tags to files…"), lambda: self.open_write_tags())
         A["undo_tag_writes"] = act(tr("Undo tag writes…"), lambda: self.open_undo_tags())
         for n in range(6):                                 # the stars of the selected songs (0 = none)
-            A[f"rate_{n}"] = act(tr("Rate {stars}", stars=n), lambda _c=False, n=n: self.rate_selected(n), f"Alt+{n}",
-                                 f"Alt {n}")
+            A[f"rate_{n}"] = act(tr("No stars") if n == 0 else "★" * n,
+                                 lambda _c=False, n=n: self.rate_selected(n), f"Alt+{n}", f"Alt {n}", checkable=True)
         for i, v in enumerate(VIEWS, 1):
             A["view_" + v] = act(VIEW_NAMES[v](), lambda _c=False, v=v: self.set_view(v), f"Ctrl+{i}", f"Ctrl {i}",
                                  checkable=True)
-        A["show_queue"] = act(tr("Show queue"), self.toggle_queue, "Ctrl+Q", "Ctrl Q", checkable=True)
-        A["toggle_sidebar"] = act(tr("Collapse sidebar"), self.toggle_sidebar, "Ctrl+B", "Ctrl B")
-        A["dark"] = act(tr("Dark mode"), self.toggle_dark, "Ctrl+D", "Ctrl D", checkable=True)
+        # the iTunes keys (review U-10): Ctrl Alt U the queue, Ctrl Alt S the sidebar (Ctrl B kept), Ctrl L the
+        # song playing; Dark mode has no key (Settings › General, View menu)
+        A["show_queue"] = act(tr("Show queue"), self.toggle_queue, "Ctrl+Alt+U", "Ctrl Alt U", checkable=True)
+        A["toggle_sidebar"] = act(tr("Collapse sidebar"), self.toggle_sidebar, "Ctrl+Alt+S|Ctrl+B", "Ctrl Alt S")
+        A["dark"] = act(tr("Dark mode"), self.toggle_dark, checkable=True)
+        A["show_playing"] = act(tr("Show the song playing"), self.show_playing, "Ctrl+L", "Ctrl L")
         A["zoom_in"] = act(tr("Zoom in"), lambda: self.step_zoom(1), "Ctrl++|Ctrl+=|Ctrl+;", "Ctrl +")
         A["zoom_out"] = act(tr("Zoom out"), lambda: self.step_zoom(-1), "Ctrl+-", "Ctrl −")
         A["zoom_reset"] = act(tr("Actual size"), lambda: self.step_zoom(0), "Ctrl+0", "Ctrl 0", checkable=True)
@@ -84,7 +87,10 @@ class ActionsMixin:
         A["about"] = act(tr("About moum player"), lambda: self.open_settings("about"))
         A["startup_log_folder"] = act(tr("Open startup log folder"), self.open_startup_log_folder)
         A["startup_copy"] = act(tr("Copy last startup timings"), self.copy_startup_timings)
-        A["refresh"] = act(tr("Refresh library"), lambda: self.load_library(force=True), "Ctrl+R", "Ctrl R")
+        # review U-11: what each does - read the list again / look at the files again
+        A["refresh"] = act(tr("Reload the list"), lambda: self.load_library(force=True), "Ctrl+R", "Ctrl R")
+        A["rescan"] = act(tr("Check the files again"), lambda: self.rescan_library())
+        A["fix_garbled"] = act(tr("Fix garbled tags…"), lambda: self.open_fix_garbled())
         A["find_duplicates"] = act(tr("Find duplicates…"), self.open_duplicates)
         A["find_missing"] = act(tr("Find missing files…"), self.open_relink)
         A["find_covers"] = act(tr("Find missing covers…"), lambda: self.open_find_covers())
@@ -97,7 +103,7 @@ class ActionsMixin:
         A["seek_fwd"] = act(tr("Seek forward"), lambda: self.seek_by(SEEK_STEP), "Right")
         # menu bar from the keyboard: Alt + the first letter, F10 (or a lone Alt) opens File
         self._menu_keys = []
-        for name in ("File", "Edit", "View", "Controls", "Help"):
+        for name in ("File", "Edit", "Song", "View", "Library", "Controls", "Help"):
             sc = QShortcut(QKeySequence("Alt+" + name[0]), self)
             sc.activated.connect(lambda n=name: self.open_menu_from_keyboard(n))
             self._menu_keys.append(sc)
@@ -115,13 +121,19 @@ class ActionsMixin:
             sc.deleteLater()
         self._build_actions()
 
+    # review U-1 / U-3: Edit keeps the plain editing, Song acts on the selected songs, Library holds the tools
+    # that look after the whole library (tidy / find / tags); "rating" is the Rating submenu
     MENUS = (
-        ("File", ("add_folder", "add_files", "import_itunes", "import_cd", "-", "export", "export_again", "-", "show_in_folder", "-", "settings", "-",
-                  "exit")),
-        ("Edit", ("edit", "find", "-", "select_all", "copy", "-", "remove", "-", "merge_artists", "organise", "tidy_remixes", "convert", "write_files", "undo_tag_writes",
-                  "find_duplicates", "find_missing", "-", "find_covers", "complete_tags", "album_info_selected", "album_info_all")),
-        ("View", ("view_songs", "view_albums", "view_artists", "view_playlists", "-", "refresh", "-", "show_queue", "toggle_sidebar", "dark", "-",
-                  "zoom_in", "zoom_out", "zoom_reset", "-", "mini")),
+        ("File", ("add_folder", "add_files", "import_itunes", "import_cd", "-", "export", "export_again", "-",
+                  "settings", "-", "exit")),
+        ("Edit", ("find", "-", "select_all", "copy")),
+        ("Song", ("edit", "rating", "-", "show_in_folder", "-", "remove")),
+        ("View", ("view_songs", "view_albums", "view_artists", "view_playlists", "-", "show_playing", "-",
+                  "show_queue", "toggle_sidebar", "dark", "-", "zoom_in", "zoom_out", "zoom_reset", "-", "mini")),
+        ("Library", ("merge_artists", "organise", "tidy_remixes", "convert", "-",
+                     "find_duplicates", "find_missing", "find_covers", "complete_tags", "fix_garbled", "-",
+                     "write_files", "undo_tag_writes", "album_info_selected", "album_info_all", "-",
+                     "refresh", "rescan")),
         ("Controls", ("play", "next", "prev", "-", "shuffle", "repeat_off", "repeat_all", "repeat_one", "-",
                       "vol_up", "vol_down")),
         ("Help", ("keys", "notices", "-", "startup_copy", "startup_log_folder", "-", "about")),
@@ -134,6 +146,13 @@ class ActionsMixin:
             for it in items:
                 if it == "-":
                     m.addSeparator()
+                elif it == "rating":
+                    sub = PopupMenu("bar", self, min_width=180)
+                    sub.setTitle(tr("Rating"))
+                    for n in (5, 4, 3, 2, 1, 0):
+                        sub.addAction(self.actions_by_name[f"rate_{n}"])
+                    m.addMenu(sub)
+                    self._rating_menu = sub
                 else:
                     m.addAction(self.actions_by_name[it])
             m.aboutToShow.connect(self._sync_actions)
@@ -145,7 +164,7 @@ class ActionsMixin:
         """Items greyed while a menu was open stay usable from the keyboard (their slots check
         for themselves whether there is something to act on)."""
         A = self.actions_by_name
-        for k in ("show_in_folder", "edit", "remove", "copy"):
+        for k in ("show_in_folder", "edit", "remove", "copy", "show_playing", *(f"rate_{n}" for n in range(6))):
             A[k].setEnabled(True)
 
     def _sync_actions(self) -> None:
@@ -155,7 +174,7 @@ class ActionsMixin:
             A["view_" + v].setChecked(self.view == v and self.filter is None)
         A["show_queue"].setChecked(self.queue_open)
         A["toggle_sidebar"].setText((tr("Expand sidebar") if self.sidebar_collapsed() else tr("Collapse sidebar"))
-                                    + "\tCtrl B")
+                                    + "\tCtrl Alt S")
         A["dark"].setChecked(theme.is_dark())
         A["zoom_reset"].setChecked(theme.zoom_pct() == 100)
         A["play"].setText((tr("Pause") if self.engine.state == PLAYING else tr("Play")) + "\tSpace")
@@ -172,4 +191,11 @@ class ActionsMixin:
         A["remove"].setEnabled(bool(self._selected_tracks()))
         A["album_info_selected"].setEnabled(bool(self.selected_album_keys()))
         A["copy"].setEnabled(bool(self._selected_tracks()))
+        sel = self._selected_tracks()
+        same = {int(t.rating or 0) for t in sel}
+        for n in range(6):
+            A[f"rate_{n}"].setChecked(bool(sel) and len(same) == 1 and n in same)
+            A[f"rate_{n}"].setEnabled(bool(sel) or self._playing_track() is not None)
+        A["show_playing"].setEnabled(self._playing_track() is not None)
+        A["rescan"].setEnabled(self.pdb.writable and self._rescan_job is None)
         A["mini"].setChecked(self.mini is not None and self.mini.isVisible())

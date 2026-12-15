@@ -356,15 +356,15 @@ def test_toggle_collapses_to_the_rail_and_back(qtbot, lib):
 def test_view_menu_and_shortcut_toggle(qtbot, lib):
     win = build(qtbot)
     a = win.actions_by_name["toggle_sidebar"]
-    assert a.shortcut().toString() == "Ctrl+B"
+    assert [s.toString() for s in a.shortcuts()] == ["Ctrl+Alt+S", "Ctrl+B"]      # iTunes' key, the old one kept
     assert "toggle_sidebar" in dict(win.MENUS)["View"]
     assert a.text().startswith("Collapse sidebar")
     a.trigger()
     assert win.sidebar_collapsed()
     win._sync_actions()
     assert a.text().startswith("Expand sidebar")
-    keys = [a2.shortcut().toString() for k, a2 in win.actions_by_name.items() if k != "toggle_sidebar" and a2.shortcut()]
-    assert "Ctrl+B" not in keys                                               # no clash with another shortcut
+    keys = [s.toString() for k, a2 in win.actions_by_name.items() if k != "toggle_sidebar" for s in a2.shortcuts()]
+    assert "Ctrl+B" not in keys and "Ctrl+Alt+S" not in keys                                               # no clash with another shortcut
     a.trigger()
     assert not win.sidebar_collapsed()
 
