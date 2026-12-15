@@ -10,14 +10,18 @@ What it holds (none of it is in moum deck's database, and nothing here ever touc
   * (version 2, P2 import) the player's OWN songs - imported with Add folder / files / iTunes, kept
     where they are or copied into the music folder - with the tags read from the files (`library`),
     the music folders added to moum player (`folders`), and the folders still to be registered as
-    moum deck library sources because deck's database was busy (`deck_pending`).
+    moum deck library sources because deck's database was busy (`deck_pending`);
+  * (version 10, docs/SCHEMA_V10.md) per song the rating, skips and the imported part of the counts (`play_state`),
+    the player's own playlists / folders / smart playlists (`playlists`, `playlist_items`), and the changes waiting
+    for moum deck (`deck_outbox`: rating, plays, playlists - deck is never written while it runs).
 
 Display rule: the player's value wins where it is set (not NULL); otherwise deck's value shows.
 A text override of '' means "empty on purpose"; for the numbers that is 0.
 
 Robustness:
   * WAL, synchronous=NORMAL, foreign keys, busy timeout 2 s;
-  * schema version in PRAGMA user_version, migrated step by step (each step one transaction);
+  * schema version in PRAGMA user_version, migrated step by step (each step one transaction); an older file is
+    copied to player.db.before-v<new>-<time> first (no copy, no update);
   * a file from a NEWER moum player is opened read-only (query_only): shown, never written;
     unknown tables / columns are ignored;
   * a damaged file is renamed to player.db.broken-<time> (with its -wal / -shm) and a new one
@@ -44,7 +48,7 @@ from .purchase_sources import BUILTIN_SOURCES
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 # the built-in purchase sources (the table `sources` holds these plus the user's own, see purchase_sources.py)
 SOURCES = tuple(k for k, _n in BUILTIN_SOURCES)
 SOURCE_NAMES = dict(BUILTIN_SOURCES)
@@ -223,7 +227,62 @@ ALTER TABLE sources ADD COLUMN icon TEXT
 ALTER TABLE tracks ADD COLUMN disc_number INTEGER;
 ALTER TABLE tracks ADD COLUMN disc_total INTEGER
 """,
+    # the iTunes-like library, all in ONE step (docs/SCHEMA_V10.md): per song (play_state) the rating, skips and the
+    # part of the counts that came from an iTunes import (a re-import replaces only that part); the player's own
+    # playlists - folders, plain lists, smart lists (rules as JSON) - and their songs, in order, by path key.
+    # The file is copied to player.db.before-v10-<time> before this step runs (PlayerDB._backup_before_update).
+    10: """
+ALTER TABLE play_state ADD COLUMN rating INTEGER;
+ALTER TABLE play_state ADD COLUMN rated_at TEXT;
+ALTER TABLE play_state ADD COLUMN skip_count INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE play_state ADD COLUMN last_skipped_at TEXT;
+ALTER TABLE play_state ADD COLUMN imported_play_count INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE play_state ADD COLUMN imported_skip_count INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS playlists (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT NOT NULL,
+    parent_id   INTEGER REFERENCES playlists(id) ON DELETE CASCADE,
+    kind        TEXT NOT NULL DEFAULT 'list',
+    rules       TEXT,
+    position    INTEGER NOT NULL DEFAULT 0,
+    origin_id   TEXT,
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_playlists_origin ON playlists(origin_id) WHERE origin_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_playlists_parent ON playlists(parent_id, position);
+CREATE TABLE IF NOT EXISTS playlist_items (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    playlist_id  INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
+    position     INTEGER NOT NULL,
+    path_key     TEXT NOT NULL,
+    path         TEXT NOT NULL,
+    added_at     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_playlist_items_order ON playlist_items(playlist_id, position);
+CREATE INDEX IF NOT EXISTS idx_playlist_items_key ON playlist_items(path_key);
+ALTER TABLE playlists ADD COLUMN deck_playlist_id INTEGER;
+ALTER TABLE playlists ADD COLUMN deck_sent_at TEXT;
+CREATE TABLE IF NOT EXISTS deck_outbox (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind         TEXT NOT NULL,
+    path_key     TEXT,
+    path         TEXT,
+    playlist_id  INTEGER,
+    value        TEXT,
+    created_at   TEXT NOT NULL,
+    attempts     INTEGER NOT NULL DEFAULT 0,
+    last_try     TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_deck_outbox_kind ON deck_outbox(kind, id)
+""",
 }
+PLAYLIST_KINDS = ("list", "folder", "smart")
+# what waits in deck_outbox for moum deck (written while deck is closed, or through a request table deck reads - D-4):
+# rating (the song's stars, the latest only), play (one play by moum player -> deck's play_history, source 'player'),
+# playlist (a playlist of the player's to create / update in deck, the latest only)
+DECK_OUTBOX_KINDS = ("rating", "play", "playlist")
+BACKUPS_KEPT = 3            # player.db.before-v<n>-<time> copies made before an update step (the oldest go)
 CURRENCIES = ("JPY", "USD", "EUR", "GBP")
 PURCHASE_FIELDS = ("purchase_date", "price", "currency", "label", "catalog_no")
 
@@ -326,6 +385,50 @@ class LibRow:
         return path_key(self.path)
 
 
+@dataclass
+class SongStats:
+    """One song's play state (table play_state). rating: None = not set (moum deck's rating shows), 0 = no stars on
+    purpose, 1-5 stars. The imported_* counts are the part of play_count / skip_count an iTunes import put there."""
+    play_count: int = 0
+    last_played_at: str | None = None
+    skip_count: int = 0
+    last_skipped_at: str | None = None
+    rating: int | None = None
+    imported_play_count: int = 0
+    imported_skip_count: int = 0
+
+
+@dataclass
+class Playlist:
+    """One of the player's own playlists (table playlists). kind: list (songs in order), folder (holds playlists),
+    smart (rules: JSON text, songs found by the rules - nothing stored per song). parent_id: the folder it is in."""
+    id: int
+    name: str
+    parent_id: int | None = None
+    kind: str = "list"
+    rules: str | None = None
+    position: int = 0
+    origin_id: str | None = None        # where it came from (e.g. "itunes:<Playlist Persistent ID>"), for a re-import
+    deck_playlist_id: int | None = None  # the moum deck playlist made from it (D-3), once sent
+    deck_sent_at: str | None = None
+
+
+@dataclass
+class DeckChange:
+    """One change waiting for moum deck (table deck_outbox)."""
+    id: int
+    kind: str
+    path: str | None = None
+    playlist_id: int | None = None
+    value: str | None = None
+    created_at: str = ""
+    attempts: int = 0
+
+
+PLAYLIST_NAME_MAX = 200
+_STAT_COLS = ("play_count", "last_played_at", "skip_count", "last_skipped_at", "rating", "imported_play_count",
+              "imported_skip_count")
+
 _LIB_COLS = ("path", "title", "artist", "album", "album_artist", "genre", "year", "track_number", "disc_number",
              "duration", "file_format", "size", "mtime", "origin", "mode", "missing", "added_at", "scanned_at",
              "bpm", "musical_key", "bpm_origin", "label", "catalog_no")
@@ -393,6 +496,8 @@ class PlayerDB:
             logger.info("player.db journal mode stays %s", mode)
         c.execute("PRAGMA synchronous=NORMAL")
         c.execute("PRAGMA foreign_keys=ON")
+        if 0 < ver < SCHEMA_VERSION:
+            self._backup_before_update(ver)
         for v in range(ver + 1, SCHEMA_VERSION + 1):
             c.execute("PRAGMA foreign_keys=OFF")          # a table rebuild (7) must not trip over old dangling ids
             c.execute("BEGIN IMMEDIATE")
@@ -412,6 +517,40 @@ class PlayerDB:
         if checked:
             c.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('quick_check_at', ?)", (str(int(time.time())),))
         self._load_sources()
+
+    def _backup_before_update(self, ver: int) -> None:
+        """Copy the whole file (a consistent snapshot, WAL included) to player.db.before-v<new>-<time> before the
+        update steps run, so a library from an older moum player can always be put back as it was (docs/SCHEMA_V10.md).
+        No copy, no update: a copy that cannot be made raises _MigrationFailed and the session works in memory, the
+        file left as it is. Only the newest BACKUPS_KEPT copies stay."""
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        target = self.path.with_name(f"{self.path.name}.before-v{SCHEMA_VERSION}-{stamp}")
+        n = 1
+        while target.exists():
+            n += 1
+            target = self.path.with_name(f"{self.path.name}.before-v{SCHEMA_VERSION}-{stamp}-{n}")
+        part = target.with_name(target.name + ".part")
+        try:
+            dest = sqlite3.connect(str(part))
+            try:
+                self.conn.backup(dest)
+            finally:
+                dest.close()
+            os.replace(part, target)
+        except (sqlite3.Error, OSError) as exc:
+            try:
+                part.unlink()
+            except OSError:
+                pass
+            raise _MigrationFailed(f"no copy before the update from version {ver}: {exc}") from exc
+        logger.info("player.db version %s copied to %s before the update", ver, target.name)
+        try:
+            old = sorted((p for p in self.path.parent.glob(f"{self.path.name}.before-v*") if not p.name.endswith(".part")),
+                         key=lambda p: p.stat().st_mtime, reverse=True)
+            for p in old[BACKUPS_KEPT:]:
+                p.unlink()
+        except OSError:
+            logger.debug("old player.db copies not tidied", exc_info=True)
 
     QUICK_CHECK_ALWAYS_BYTES = 32 * 1024 * 1024      # a small library is checked at every start (a few ms)
     QUICK_CHECK_EVERY = 7 * 24 * 3600                # a big one once a week: the check reads the whole file
@@ -951,7 +1090,8 @@ class PlayerDB:
         self._check_writable()
         c = self.conn
         n = 0
-        has = {t: self._has(t) for t in ("library", "tracks", "play_state", "moves")}   # once, not per song (B19)
+        has = {t: self._has(t) for t in ("library", "tracks", "play_state", "moves", "playlist_items",
+                                                 "deck_outbox")}  # once, not per song (B19)
         with self._txn():
             for old, new in moves:
                 ok, nk = path_key(old), path_key(new)
@@ -960,6 +1100,8 @@ class PlayerDB:
                         for table in ("library", "tracks"):
                             if has[table]:
                                 c.execute(f"UPDATE {table} SET path=? WHERE path_key=?", (str(new), ok))
+                    if has["playlist_items"]:
+                        c.execute("UPDATE playlist_items SET path=? WHERE path_key=?", (str(new), ok))
                     continue
                 for table, has_path in (("library", True), ("tracks", True), ("play_state", False)):
                     if not has[table]:
@@ -974,6 +1116,10 @@ class PlayerDB:
                         cur = c.execute(f"UPDATE {table} SET path_key=? WHERE path_key=?", (nk, ok))
                     if table == "library":
                         n += cur.rowcount
+                if has["deck_outbox"]:             # a rating / play still to send goes with the song
+                    c.execute("UPDATE deck_outbox SET path_key=?, path=? WHERE path_key=?", (nk, str(new), ok))
+                if has["playlist_items"]:          # the song stays in its playlists, at the same place
+                    c.execute("UPDATE playlist_items SET path_key=?, path=? WHERE path_key=?", (nk, str(new), ok))
                 if has["library"]:
                     c.execute("UPDATE library SET missing=0 WHERE path_key=?", (nk,))
                 if has["moves"]:
@@ -1025,6 +1171,282 @@ class PlayerDB:
             return
         with self._txn(wrap=(sqlite3.Error,)):
             self.conn.executemany("DELETE FROM moves WHERE old_key=?", [(k,) for k in keys])
+
+    # ---- song stats: rating, skips (version 10) ------------------------------------------------------------
+    def record_skip(self, path: str) -> None:
+        """The song was skipped early (theme 2 decides when): one more skip, and when."""
+        if not self.writable or not self._has_column(self.conn, "play_state", "skip_count"):
+            return
+        try:
+            self.conn.execute(
+                "INSERT INTO play_state (path_key, skip_count, last_skipped_at) VALUES (?, 1, ?) "
+                "ON CONFLICT(path_key) DO UPDATE SET skip_count=skip_count+1, last_skipped_at=excluded.last_skipped_at",
+                (path_key(path), _now()))
+        except sqlite3.Error:
+            logger.debug("record_skip failed", exc_info=True)
+
+    def song_stats(self, keys=None) -> dict[str, SongStats]:
+        """path key -> SongStats for every song that has any (or only those whose key is in `keys`). Columns this
+        file does not have (an older shape opened read-only cannot happen: it is updated first) read as the default."""
+        if not self._has("play_state"):
+            return {}
+        cols = [c for c in _STAT_COLS if c in self._columns("play_state")]
+        sql = f"SELECT path_key, {', '.join(cols)} FROM play_state"
+        if keys is None:
+            rows = self.conn.execute(sql).fetchall()
+        else:
+            keys = list(dict.fromkeys(keys))
+            rows = []
+            for i in range(0, len(keys), 500):
+                part = keys[i:i + 500]
+                rows += self.conn.execute(f"{sql} WHERE path_key IN ({', '.join('?' * len(part))})", part).fetchall()
+        out = {}
+        for r in rows:
+            d = dict(zip(cols, r[1:]))
+            st = SongStats()
+            for k in ("play_count", "skip_count", "imported_play_count", "imported_skip_count"):
+                setattr(st, k, _int(d.get(k), 0) or 0)
+            for k in ("last_played_at", "last_skipped_at"):
+                v = d.get(k)
+                setattr(st, k, v if isinstance(v, str) and v else None)
+            st.rating = _rating(d.get("rating"))
+            if st != SongStats():
+                out[str(r[0])] = st
+        return out
+
+    def set_ratings(self, values: dict[str, int | None]) -> int:
+        """{path: stars} in ONE transaction: 1-5 stars, 0 = no stars on purpose, None = not set (moum deck's rating
+        shows again). Returns the songs written. Out of range is refused (PlayerDBError "rating")."""
+        self._check_writable()
+        rows = []
+        for p, v in values.items():
+            if v is not None and (isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= 5):
+                raise PlayerDBError(f"rating {v!r} is not 0-5", "rating")
+            rows.append((path_key(p), v, _now() if v is not None else None))
+        with self._txn(wrap=(sqlite3.Error,)):
+            for key, v, at in rows:
+                self.conn.execute(
+                    "INSERT INTO play_state (path_key, rating, rated_at) VALUES (?, ?, ?) "
+                    "ON CONFLICT(path_key) DO UPDATE SET rating=excluded.rating, rated_at=excluded.rated_at",
+                    (key, v, at))
+        return len(rows)
+
+    # ---- the player's own playlists (version 10) -------------------------------------------------------------
+    def playlists(self) -> list[Playlist]:
+        """Every playlist and folder, folder by folder in their order (parent_id None = the top)."""
+        if not self._has("playlists"):
+            return []
+        out = []
+        for pid, name, parent, kind, rules, pos, origin, dpid, sent in self.conn.execute(
+                "SELECT id, name, parent_id, kind, rules, position, origin_id, deck_playlist_id, deck_sent_at "
+                "FROM playlists ORDER BY parent_id IS NOT NULL, parent_id, position, id"):
+            out.append(Playlist(id=int(pid), name=str(name or ""), parent_id=_int(parent, None),
+                                kind=kind if kind in PLAYLIST_KINDS else "list",    # unknown kind (newer app): a plain list
+                                rules=rules if isinstance(rules, str) else None, position=_int(pos, 0) or 0,
+                                origin_id=origin if isinstance(origin, str) else None,
+                                deck_playlist_id=_int(dpid, None), deck_sent_at=sent if isinstance(sent, str) else None))
+        return out
+
+    def set_deck_playlist(self, pid: int, deck_playlist_id: int | None) -> None:
+        """The moum deck playlist this one was sent to (None: not in deck, e.g. deck deleted it)."""
+        self._check_writable()
+        with self._txn(wrap=(sqlite3.Error,)) as c:
+            self._playlist_row(c, pid)
+            c.execute("UPDATE playlists SET deck_playlist_id=?, deck_sent_at=? WHERE id=?",
+                      (deck_playlist_id, _now() if deck_playlist_id is not None else None, pid))
+
+    # ---- changes waiting for moum deck (version 10; D-1 rating, D-2 plays, D-3 playlists) ---------------------
+    # moum player never writes deck's database while deck runs (docs/DECK_ANSWER_02.md): the change waits here and
+    # whatever hands it over (now: a write while deck is closed; later perhaps a request table deck reads, D-4) reads
+    # deck_changes() and settles the ones done. A rating / playlist keeps only its latest value.
+    def queue_deck_change(self, kind: str, *, path: str | None = None, playlist_id: int | None = None,
+                          value: str | None = None) -> None:
+        if kind not in DECK_OUTBOX_KINDS:
+            raise PlayerDBError(f"unknown deck change {kind!r}", "deck_change")
+        if (kind == "playlist") != (playlist_id is not None) or (kind != "playlist") != (path is not None):
+            raise PlayerDBError(f"a {kind} change needs a {'playlist' if kind == 'playlist' else 'song'}", "deck_change")
+        if not self.writable:
+            return
+        key = path_key(path) if path is not None else None
+        with self._txn(wrap=(sqlite3.Error,)) as c:
+            if kind == "rating":
+                c.execute("DELETE FROM deck_outbox WHERE kind='rating' AND path_key=?", (key,))
+            elif kind == "playlist":
+                c.execute("DELETE FROM deck_outbox WHERE kind='playlist' AND playlist_id=?", (playlist_id,))
+            c.execute("INSERT INTO deck_outbox (kind, path_key, path, playlist_id, value, created_at) "
+                      "VALUES (?,?,?,?,?,?)", (kind, key, str(path) if path is not None else None, playlist_id,
+                                               value, _now()))
+
+    def deck_changes(self, kinds=None) -> list[DeckChange]:
+        """The changes still waiting, oldest first (kinds: only these)."""
+        if not self._has("deck_outbox"):
+            return []
+        out = []
+        for i, kind, p, pl, v, at, n in self.conn.execute(
+                "SELECT id, kind, path, playlist_id, value, created_at, attempts FROM deck_outbox ORDER BY id"):
+            if kind not in DECK_OUTBOX_KINDS or (kinds is not None and kind not in kinds):
+                continue                                    # a kind of a newer app: left for it
+            out.append(DeckChange(id=int(i), kind=kind, path=p if isinstance(p, str) else None,
+                                  playlist_id=_int(pl, None), value=v if v is None else str(v),
+                                  created_at=str(at or ""), attempts=_int(n, 0) or 0))
+        return out
+
+    def settle_deck_changes(self, done_ids, failed_ids=()) -> None:
+        """Handed over: the rows go. Tried and not done: counted, kept for the next time. ONE transaction."""
+        self._check_writable()
+        done, failed = list(done_ids), list(failed_ids)
+        if not done and not failed:
+            return
+        with self._txn(wrap=(sqlite3.Error,)) as c:
+            c.executemany("DELETE FROM deck_outbox WHERE id=?", [(i,) for i in done])
+            now = _now()
+            c.executemany("UPDATE deck_outbox SET attempts=attempts+1, last_try=? WHERE id=?", [(now, i) for i in failed])
+
+    @staticmethod
+    def _clean_playlist_name(name: str) -> str:
+        name = " ".join(str(name or "").split())
+        if not name:
+            raise PlayerDBError("a playlist needs a name", "playlist_name")
+        return name[:PLAYLIST_NAME_MAX]
+
+    def _playlist_row(self, c, pid: int):
+        row = c.execute("SELECT id, kind, parent_id FROM playlists WHERE id=?", (pid,)).fetchone()
+        if row is None:
+            raise PlayerDBError(f"no playlist {pid}", "playlist_missing")
+        return row
+
+    def _check_parent(self, c, parent_id: int | None, moving: int | None = None) -> None:
+        """parent_id must be a folder, and not the moved playlist or one inside it."""
+        if parent_id is None:
+            return
+        seen = set()
+        cur = parent_id
+        while cur is not None:
+            if cur == moving or cur in seen:
+                raise PlayerDBError("a folder cannot go inside itself", "playlist_parent")
+            seen.add(cur)
+            row = self._playlist_row(c, cur)
+            if cur == parent_id and row[1] != "folder":
+                raise PlayerDBError("only a folder holds playlists", "playlist_parent")
+            cur = _int(row[2], None)
+
+    def _renumber(self, c, parent_id: int | None, ids: list[int]) -> None:
+        for i, pid in enumerate(ids):
+            c.execute("UPDATE playlists SET position=?, parent_id=? WHERE id=?", (i, parent_id, pid))
+
+    def _siblings(self, c, parent_id: int | None, without: int | None = None) -> list[int]:
+        rows = c.execute("SELECT id FROM playlists WHERE parent_id IS ? ORDER BY position, id", (parent_id,))
+        return [int(r[0]) for r in rows if int(r[0]) != without]
+
+    def create_playlist(self, name: str, *, parent_id: int | None = None, kind: str = "list", rules: str | None = None,
+                        origin_id: str | None = None, index: int | None = None) -> int:
+        """A new playlist / folder / smart playlist, at `index` among the folder's playlists (None: the end)."""
+        self._check_writable()
+        if kind not in PLAYLIST_KINDS:
+            raise PlayerDBError(f"unknown playlist kind {kind!r}", "playlist_kind")
+        name = self._clean_playlist_name(name)
+        now = _now()
+        with self._txn(wrap=(sqlite3.Error,)) as c:
+            self._check_parent(c, parent_id)
+            sib = self._siblings(c, parent_id)
+            pid = int(c.execute(
+                "INSERT INTO playlists (name, parent_id, kind, rules, position, origin_id, created_at, updated_at) "
+                "VALUES (?,?,?,?,?,?,?,?)", (name, parent_id, kind, rules if kind == "smart" else None, len(sib),
+                                            origin_id or None, now, now)).lastrowid)
+            at = len(sib) if index is None else max(0, min(int(index), len(sib)))
+            sib.insert(at, pid)
+            self._renumber(c, parent_id, sib)
+        return pid
+
+    def rename_playlist(self, pid: int, name: str) -> None:
+        self._check_writable()
+        name = self._clean_playlist_name(name)
+        with self._txn(wrap=(sqlite3.Error,)) as c:
+            self._playlist_row(c, pid)
+            c.execute("UPDATE playlists SET name=?, updated_at=? WHERE id=?", (name, _now(), pid))
+
+    def set_playlist_rules(self, pid: int, rules: str | None) -> None:
+        """A smart playlist's rules (JSON text, read by the smart playlist code)."""
+        self._check_writable()
+        with self._txn(wrap=(sqlite3.Error,)) as c:
+            if self._playlist_row(c, pid)[1] != "smart":
+                raise PlayerDBError("only a smart playlist has rules", "playlist_kind")
+            c.execute("UPDATE playlists SET rules=?, updated_at=? WHERE id=?", (rules, _now(), pid))
+
+    def move_playlist(self, pid: int, parent_id: int | None, index: int | None = None) -> None:
+        """Into folder `parent_id` (None: the top), at `index` there (None: the end)."""
+        self._check_writable()
+        with self._txn(wrap=(sqlite3.Error,)) as c:
+            old_parent = _int(self._playlist_row(c, pid)[2], None)
+            self._check_parent(c, parent_id, moving=pid)
+            sib = self._siblings(c, parent_id, without=pid)
+            at = len(sib) if index is None else max(0, min(int(index), len(sib)))
+            sib.insert(at, pid)
+            self._renumber(c, parent_id, sib)
+            if old_parent != parent_id:
+                self._renumber(c, old_parent, self._siblings(c, old_parent))
+            c.execute("UPDATE playlists SET updated_at=? WHERE id=?", (_now(), pid))
+
+    def delete_playlist(self, pid: int) -> int:
+        """The playlist (a folder: with everything in it) and its song lists; the songs themselves stay. Returns the
+        playlists deleted. Done by hand, not by ON DELETE CASCADE, so it is the same in the in-memory fallback."""
+        self._check_writable()
+        with self._txn(wrap=(sqlite3.Error,)) as c:
+            parent = _int(self._playlist_row(c, pid)[2], None)
+            todo, gone = [pid], []
+            while todo:
+                cur = todo.pop()
+                gone.append(cur)
+                todo += [int(r[0]) for r in c.execute("SELECT id FROM playlists WHERE parent_id=?", (cur,))]
+            for cur in reversed(gone):
+                c.execute("DELETE FROM playlist_items WHERE playlist_id=?", (cur,))
+                c.execute("DELETE FROM playlists WHERE id=?", (cur,))
+                if self._has("deck_outbox"):                # nothing left to send (what deck already has: theme 4)
+                    c.execute("DELETE FROM deck_outbox WHERE kind='playlist' AND playlist_id=?", (cur,))
+            self._renumber(c, parent, self._siblings(c, parent))
+        return len(gone)
+
+    def playlist_paths(self, pid: int) -> list[str]:
+        """A plain playlist's songs in order (a song may be in it more than once, as in iTunes)."""
+        if not self._has("playlist_items"):
+            return []
+        return [str(p) for (p,) in self.conn.execute(
+            "SELECT path FROM playlist_items WHERE playlist_id=? ORDER BY position, id", (pid,))]
+
+    def set_playlist_paths(self, pid: int, paths) -> int:
+        """Replace a plain playlist's songs with `paths`, in this order, in ONE transaction (add, remove, reorder all
+        come down to this). A song that was in the list keeps the date it was added. Returns the number of songs."""
+        self._check_writable()
+        paths = [str(p) for p in paths]
+        now = _now()
+        with self._txn(wrap=(sqlite3.Error,)) as c:
+            if self._playlist_row(c, pid)[1] != "list":
+                raise PlayerDBError("only a plain playlist holds songs", "playlist_kind")
+            added: dict[str, list[str]] = {}
+            for k, at in c.execute("SELECT path_key, added_at FROM playlist_items WHERE playlist_id=? "
+                                   "ORDER BY position, id", (pid,)):
+                added.setdefault(str(k), []).append(at)
+            c.execute("DELETE FROM playlist_items WHERE playlist_id=?", (pid,))
+            for i, p in enumerate(paths):
+                k = path_key(p)
+                kept = added.get(k)
+                c.execute("INSERT INTO playlist_items (playlist_id, position, path_key, path, added_at) "
+                          "VALUES (?,?,?,?,?)", (pid, i, k, p, kept.pop(0) if kept else now))
+            c.execute("UPDATE playlists SET updated_at=? WHERE id=?", (now, pid))
+        return len(paths)
+
+    def add_to_playlist(self, pid: int, paths, index: int | None = None) -> int:
+        """Add songs at `index` (None: the end); returns the playlist's new length."""
+        cur = self.playlist_paths(pid)
+        at = len(cur) if index is None else max(0, min(int(index), len(cur)))
+        return self.set_playlist_paths(pid, cur[:at] + [str(p) for p in paths] + cur[at:])
+
+    def playlist_counts(self) -> dict[int, int]:
+        """playlist id -> number of songs (plain playlists that have any)."""
+        if not self._has("playlist_items"):
+            return {}
+        return {int(a): int(b) for a, b in
+                self.conn.execute("SELECT playlist_id, count(*) FROM playlist_items GROUP BY playlist_id")}
 
     def play_counts(self) -> dict[str, tuple[int, str | None]]:
         """path key -> (play count, last played) for every song played at least once."""
@@ -1115,6 +1537,25 @@ class PlayerDB:
                     self.conn.execute("DELETE FROM deck_pending WHERE path_key=?", (path_key(p),))
         except PlayerDBError:
             logger.debug("clear_deck_pending failed", exc_info=True)
+
+
+def _int(v, default):
+    if isinstance(v, bool):
+        return int(v)
+    if isinstance(v, int):
+        return v
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return default
+
+
+def _rating(v) -> int | None:
+    """A stored rating as 0-5 stars, None when not set (or not a rating this version reads)."""
+    if v is None or isinstance(v, bool):
+        return None
+    n = _int(v, None)
+    return n if n is not None and 0 <= n <= 5 else None
 
 
 class _Damaged(Exception):

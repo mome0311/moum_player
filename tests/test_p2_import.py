@@ -327,7 +327,7 @@ def test_version_1_file_migrates_to_2_and_keeps_its_rows():
     c.commit()
     c.close()
     db = PlayerDB()
-    assert db.conn.execute("PRAGMA user_version").fetchone()[0] == 9 and db.writable
+    assert db.conn.execute("PRAGMA user_version").fetchone()[0] == 10 and db.writable
     assert db.conn.execute("SELECT title FROM tracks").fetchone()[0] == "Kept" and db.library_rows() == []
     db.close()
 

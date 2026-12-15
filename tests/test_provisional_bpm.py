@@ -51,7 +51,7 @@ def test_player_db_v3_keeps_bpm_over_rescan(tmp_path):
     row = db.library_rows()[0]
     assert (row.title, row.bpm, row.musical_key, row.bpm_origin, row.added_at) == (
         "A2", 124.0, "8A", "analysis", added)
-    assert int(db.conn.execute("PRAGMA user_version").fetchone()[0]) == 9
+    assert int(db.conn.execute("PRAGMA user_version").fetchone()[0]) == 10
 
 
 def test_player_db_migrates_v2(tmp_path):

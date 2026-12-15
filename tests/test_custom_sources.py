@@ -36,7 +36,7 @@ def test_migration_from_v6_keeps_song_sources():
     c.commit()
     c.close()
     db = PlayerDB()
-    assert db.conn.execute("PRAGMA user_version").fetchone()[0] == 9
+    assert db.conn.execute("PRAGMA user_version").fetchone()[0] == 10
     assert [(s.key, s.builtin, s.hidden) for s in db.list_sources()] == [
         ("bandcamp", True, False), ("beatport", True, False), ("itunes", True, False), ("cd", True, False),
         ("other", True, False)]

@@ -22,7 +22,7 @@ def test_created_in_app_data_with_wal_and_version():
     db = PlayerDB()
     assert db.path == db_file() and db.path.is_file()
     assert db.conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
-    assert db.conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 9      # 2: P2 import, 3: provisional BPM / key, 4: added date, 5: purchase, 6: moves, 7: sources, 8: source icons, 9: disc number / total
+    assert db.conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 10     # 2: P2 import, 3: provisional BPM / key, 4: added date, 5: purchase, 6: moves, 7: sources, 8: source icons, 9: disc number / total, 10: rating, skips, playlists
     assert {"tracks", "artwork", "play_state", "session", "meta", "library", "folders", "deck_pending", "sources"} <= {
         r[0] for r in db.conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert db.writable and not db.read_only and not db.unavailable and db.recovered_from is None

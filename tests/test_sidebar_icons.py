@@ -73,7 +73,7 @@ def _v7_file():
 def test_migration_to_v8_keeps_everything_and_adds_the_icon_column():
     _v7_file()
     db = PlayerDB()
-    assert db.conn.execute("PRAGMA user_version").fetchone()[0] == 9 and db.writable
+    assert db.conn.execute("PRAGMA user_version").fetchone()[0] == 10 and db.writable
     cols = [r[1] for r in db.conn.execute("PRAGMA table_info(sources)")]
     assert cols == ["key", "name", "position", "builtin", "hidden", "icon"]
     got = [(s.key, s.name, s.position, s.builtin, s.hidden, s.icon) for s in db.list_sources()]
@@ -92,14 +92,14 @@ def test_migration_to_v8_is_safe_when_the_column_is_already_there():
     c.commit()
     c.close()
     db = PlayerDB()
-    assert db.recovered_from is None and db.conn.execute("PRAGMA user_version").fetchone()[0] == 9
+    assert db.recovered_from is None and db.conn.execute("PRAGMA user_version").fetchone()[0] == 10
     assert len(db.list_sources()) == 6
     db.close()
 
 
 def test_a_fresh_db_has_the_column_and_an_unusable_value_is_ignored():
     db = PlayerDB()
-    assert db.conn.execute("PRAGMA user_version").fetchone()[0] == 9
+    assert db.conn.execute("PRAGMA user_version").fetchone()[0] == 10
     db.conn.execute("UPDATE sources SET icon='../../evil.png' WHERE key='cd'")      # a damaged / hand-edited value
     assert [s.icon for s in db.list_sources() if s.key == "cd"] == [""]
     kind, what = psrc.source_icon("cd")
