@@ -133,3 +133,22 @@ def test_messages_that_point_to_moved_settings_name_the_new_tab():
             assert "Settings › Convert" in k and "設定 › 変換" in v, k
     assert "Online lookups are turned off in Settings › Online." in JA
     assert i18n.tr("Search settings") == "Search settings"
+
+
+def test_an_old_remembered_size_widens_once(qtbot, lib):
+    from PySide6.QtCore import QSize
+
+    from moum_player.ui.theme import px
+
+    win = build(qtbot, size=(1440, 900))
+    win.settings.set("settings_window_geom", [50, 50, px(720), px(540)])
+    win.settings.set("settings_window_size_v2", False)
+    win.open_settings()
+    sw = win._settings_win
+    av = sw.screen().availableGeometry().size()
+    assert sw.size() == QSize(px(900), px(680)).boundedTo(av).expandedTo(sw.minimumSizeHint())
+    win.close_settings_window()                                      # remembers; from now on a smaller size is the user's own
+    win.settings.set("settings_window_geom", [50, 50, px(800), px(600)])
+    win.open_settings()
+    assert win._settings_win.width() == max(px(800), win._settings_win.minimumSizeHint().width())
+    win.close_settings_window()

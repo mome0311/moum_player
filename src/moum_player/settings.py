@@ -63,6 +63,7 @@ DEFAULTS: dict = {
     "mini_pin": True,          # mini player: keep on top
     "settings_section": "general",   # the last tab of the Settings window
     "settings_window_geom": None,    # [x, y, w, h] of the Settings window (None = centred, default size)
+    "settings_window_size_v2": False,   # True once the window was closed at the 900 x 680 era; older remembered sizes widen once
     # P2: import
     "import_mode": "copy",     # always copy: imported songs are saved into the library folder (import_dest)
     "import_dest": "",         # "" = ~/Music/moum player (paths.default_music_dir)
