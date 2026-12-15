@@ -45,7 +45,7 @@ def test_a_queue_left_closed_stays_closed_and_shows_the_number_on_its_button(qtb
     win._enqueue([track(win, "Song 4")], next_up=True)
     pump()
     assert not win.queue_panel.isVisible() and win.transport.queue_btn.badge == "1"
-    assert win.transport.queue_btn.accessibleName() == "Queue · 1 songs"
+    assert win.transport.queue_btn.accessibleName() == "Queue · 1 song"
 
 
 def test_sources_with_no_songs_leave_the_sidebar_unless_asked_for(qtbot, lib):
@@ -147,3 +147,40 @@ def test_the_deck_playlists_heading_goes_with_its_last_playlist(qtbot, lib):
     sb.set_playlists([])
     pump()
     assert not sb.pl_header.isVisible()                             # no heading over nothing
+
+
+def test_small_points_from_the_second_ux_review(qtbot, lib):
+    """Review of UX 2: one word for the library check, the queue's spoken name, a source being looked at stays at
+    0 songs, and Tab reaches the sidebar's foot."""
+    from moum_player.ui import i18n_ja
+    for k in ("Checking the library. Nothing is changed.", "Library check: nothing to look at.",
+              "Library check: {n} things to look at."):
+        assert "点検" in i18n_ja.JA[k] and "確認" not in i18n_ja.JA[k], k
+    win = build(qtbot)
+    win._enqueue([track(win, "Song 2"), track(win, "Song 3")], next_up=True)
+    pump()
+    assert win.transport.queue_btn.accessibleName() in ("Queue · 2 songs", "Queue")
+    sb = win.sidebar
+    key = list(sb.src_rows)[0]
+    sb.set_source_counts({key: 2})
+    win.filter = ("src", key)
+    win._select_sidebar()
+    sb.set_source_counts({key: 0})                                # its last song was taken out
+    pump()
+    assert sb.src_rows[key].isVisible() and sb.src_rows[key].selected
+    win.filter = None
+    win._select_sidebar()
+    pump()
+    assert not sb.src_rows[key].isVisible()                       # gone once something else is looked at
+    db = sb.db
+    assert db.focusPolicy() & Qt.FocusPolicy.TabFocus
+    hits = []
+    db.clicked.connect(lambda: hits.append(1))
+    db.setFocus(Qt.FocusReason.TabFocusReason)
+    qtbot.keyClick(db, Qt.Key.Key_Return)                         # opens Settings › moum deck
+    assert hits == [1] and win._settings_win is not None and win._settings_win.panel.section == "deck"
+    win.close_settings_window()
+    db.setFocus(Qt.FocusReason.TabFocusReason)
+    qtbot.keyClick(db, Qt.Key.Key_Space)
+    assert hits == [1, 1]
+    win.close_settings_window()

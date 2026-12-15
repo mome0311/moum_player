@@ -102,8 +102,9 @@ class MainWindow(ActionsMixin, FrameMixin, ShellMixin, LibraryMixin, NavigationM
         self.sort_desc = bool(settings.get("sort_desc"))
         self.cols = dict(settings.get("columns"))
         self.grid_mode = settings.get("grid_mode")
-        # the queue starts closed: it is always empty at start, and an empty panel took ~320 px from the list
-        # (review U-4). The saved choice (settings queue_open) opens it when songs are added.
+        # the queue starts closed, because an empty panel took ~320 px from the list (review U-4). The saved
+        # choice (settings queue_open) opens it when songs are added, or at once when Resume brings back the
+        # last queue; when it was closed, only the count on the queue button shows.
         self.queue_open = False
         self._q = ""
         self._explicit: list[QueueItem] = []       # Up next: songs added with Play next / Add to queue

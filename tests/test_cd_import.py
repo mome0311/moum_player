@@ -478,9 +478,9 @@ def test_cancel_in_the_window_stops_and_leaves_no_partial_files(qtbot, deck, mon
     w.close()
 
 
-def test_settings_library_tab_has_the_cd_import_rows(qtbot, deck):
+def test_settings_import_tab_has_the_cd_import_rows(qtbot, deck):
     win = build(qtbot, FakeBackend(None))
-    win.open_settings("library")
+    win.open_settings("import")
     p = win.settings_panel()
     assert p.controls["CD import format"].text() == "AIFF"                    # AIFF by default
     for name in ("CD import secure mode", "CD import eject", "Import CD"):
@@ -489,7 +489,7 @@ def test_settings_library_tab_has_the_cd_import_rows(qtbot, deck):
     p.controls["CD import eject"].setChecked(True)
     assert Settings().get("cd_import_eject") is True
     win.set_setting("cd_import_format", "mp3")
-    p.show_section("library")
+    p.show_section("import")
     assert "CD import bitrate" in p.controls and p.controls["CD import format"].text() == "MP3"
     win.close_settings_window()
 

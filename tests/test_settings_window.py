@@ -1,6 +1,6 @@
 """The Settings window: a separate top-level window with icon tabs, one instance, changes apply at once,
 the last tab and the window's place are remembered. Offscreen Qt, synthetic data in tmp."""
-from PySide6.QtCore import QRect, QPoint, Qt
+from PySide6.QtCore import QRect, QPoint, QSize, Qt
 from PySide6.QtWidgets import QApplication
 
 from moum_player.settings import Settings
@@ -27,8 +27,8 @@ def test_every_tab_has_an_icon_and_a_label_and_rows(qtbot, lib):
     win = build(qtbot)
     win.open_settings()
     p = win.settings_panel()
-    assert [k for k, _l in SECTIONS] == list(p.nav) == ["general", "playback", "library", "deck", "tags", "online",
-                                                       "export", "advanced"]
+    assert [k for k, _l in SECTIONS] == list(p.nav) == ["general", "playback", "library", "import", "convert",
+                                                       "deck", "tags", "online", "export", "advanced"]
     for key, label in SECTIONS:
         b = p.nav[key]
         assert b.text() == label and b.icon == TAB_ICONS[key]
@@ -72,7 +72,10 @@ def test_last_tab_and_window_place_are_remembered(qtbot, lib):
     win.open_settings()                                          # no section: the last one
     sw2 = win._settings_win
     assert sw2 is not sw and sw2.panel.section == "export"
-    assert (sw2.width(), sw2.height()) == (g.width(), g.height())
+    # the remembered size, held to the screen and to the window's smallest size (10 tabs need about 860 px)
+    av = (win.screen() or QApplication.primaryScreen()).availableGeometry()
+    want = QSize(g.width(), g.height()).boundedTo(QSize(av.width(), av.height())).expandedTo(sw2.minimumSizeHint())
+    assert (sw2.width(), sw2.height()) == (want.width(), want.height())
     win.close_settings_window()
 
 

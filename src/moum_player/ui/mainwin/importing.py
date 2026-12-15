@@ -473,9 +473,9 @@ class ImportMixin:
     def music_folders(self) -> list[tuple[str, str]]:
         return self.pdb.folders()
 
-    # ---- purchase sources (player.db `sources`; Settings > Library, Edit properties "+ Add…", sidebar menu) ----------
+    # ---- purchase sources (player.db `sources`; Settings > Import, Edit properties "+ Add…", sidebar menu) ----------
     def manage_sources(self) -> None:
-        """Sidebar SOURCES right-click > Manage sources…: Settings > Library, at the Purchase sources row."""
+        """Sidebar SOURCES right-click > Manage sources…: Settings > Import, at the Purchase sources row."""
         self.open_settings("sources")
 
     def _sources_changed(self, rebuild: bool = False, reload_overrides: bool = False) -> None:
@@ -492,8 +492,8 @@ class ImportMixin:
         self.refresh()
         self._refresh_queue()
         sp = self.settings_panel()
-        if sp is not None and sp.section == "library":
-            sp.show_section("library")
+        if sp is not None and sp.section == "import":                # the purchase sources are on Settings › Import
+            sp.show_section("import")
 
     def _source_op(self, fn, *args, rebuild: bool = False, reload_overrides: bool = False):
         try:

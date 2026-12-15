@@ -440,8 +440,9 @@ class Sidebar(Tile):
         self.body.addLayout(self.src_box)
         self.src_rows: dict[str, NavRow] = {}
         self._sources_on = True
-        self._show_empty_sources = False     # Settings › Library › Show sources with no songs
+        self._show_empty_sources = False     # Settings › Import › Show sources with no songs
         self._src_counts: dict[str, int] = {}
+        self._src_selected: str | None = None  # the source being looked at stays even at 0 songs
         self._pl_on = True
         self.set_sources(psrc.visible_sources())
         self.body.addStretch(1)
@@ -517,8 +518,10 @@ class Sidebar(Tile):
 
     def _source_shown(self, key: str) -> bool:
         """A purchase source shows when it has songs (review U-5: five rows of 0 took half the sidebar), or
-        always with Settings › Library › Show sources with no songs."""
-        return self._sources_on and (self._show_empty_sources or self._src_counts.get(key, 0) > 0)
+        always with Settings › Import › Show sources with no songs. The one being looked at stays while it is
+        selected, so taking its last song out doesn't leave nothing selected (review of UX 2, point 5)."""
+        return self._sources_on and (self._show_empty_sources or self._src_counts.get(key, 0) > 0
+                                     or key == self._src_selected)
 
     def add_pill(self, pill: DbPill) -> None:
         """Another status pill under the last one (the library check)."""
@@ -614,6 +617,9 @@ class Sidebar(Tile):
             row.set_selected(pid == playlist)
         for k, row in self.src_rows.items():
             row.set_selected(k == source)
+        if source != self._src_selected:
+            self._src_selected = source
+            self._sync_sections()
 
 
 # ---- play bar ------------------------------------------------------------------------------------------------

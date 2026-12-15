@@ -169,8 +169,8 @@ def test_sidebar_search_page_and_manager(qtbot, tmp_path, deck_db_path):
     win.rename_source(key, "Juno")
     assert win.sidebar.src_rows[key].text() == "Juno" and len(win.cache.search("juno")) == 1
     assert win.cache.search("download") == []
-    # Settings > Library manager
-    win.open_settings("library")
+    # Settings > Import manager
+    win.open_settings("import")
     mgr = win.settings_panel().sources_mgr
     assert list(mgr.rows)[-1] == key and mgr.rows[key].rename_btn.isEnabled()
     assert not mgr.rows["cd"].delete_btn.isEnabled() and not mgr.rows["cd"].rename_btn.isEnabled()
@@ -187,7 +187,7 @@ def test_sidebar_search_page_and_manager(qtbot, tmp_path, deck_db_path):
     assert next(x for x in win.cache.tracks if x.id == first.id).source == k2 and key not in win.sidebar.src_rows
     assert win.sidebar.src_rows[k2].count == "1"
     win.manage_sources()
-    assert win.settings_panel().section == "library"
+    assert win.settings_panel().section == "import"
     # the Delete button of a source songs use asks first: nothing changes until an item is picked
     win.settings_panel().sources_mgr.delete_clicked(k2, None)
     assert psrc.is_known(k2)
@@ -202,7 +202,7 @@ def test_japanese_labels_for_the_new_ui(qtbot, tmp_path, deck_db_path):
     i18n.clear_missing()
     QApplication.processEvents()
     leaks = set()
-    win.open_settings("library")
+    win.open_settings("import")
     win.settings_panel().grab()
     for t in shown_texts(win.settings_panel()):
         if latin_words(t):

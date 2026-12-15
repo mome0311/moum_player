@@ -11,7 +11,7 @@ from ...audio.queue import QueueItem
 from ...library import models as lm
 from ...library.cache import album_key
 from ..grid import Card
-from ..i18n import tr
+from ..i18n import tr, trn
 from ..song_list import fmt_time
 from ..theme import px
 from ..widgets import PopupMenu, add_action
@@ -215,7 +215,7 @@ class PlaybackMixin:
         if qb.badge != badge:
             qb.badge = badge
             qb.update()
-        qb.setAccessibleName(tr("Queue · {n} songs", n=len(rows)) if rows else tr("Queue"))
+        qb.setAccessibleName(trn("Queue · {n} song", "Queue · {n} songs", len(rows)) if rows else tr("Queue"))
         # what plays after the added songs on its own (the rest of the list), shown apart from them
         mine = {id(e) for e in self._explicit}
         q = self.engine.queue

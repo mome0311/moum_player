@@ -70,6 +70,10 @@ SHAPES: dict[str, tuple[str, str]] = {
     "tab_export": (_STROKE + ' stroke-width="1.9"',
                    '<path d="M12 15V3.5M7.5 8L12 3.5 16.5 8"/><path d="M4 14v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>'),
 }
+SHAPES["tab_import"] = (_STROKE + ' stroke-width="1.9"',
+                         '<path d="M12 3.5V15M7.5 10.5L12 15l4.5-4.5"/><path d="M4 14v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>')
+SHAPES["tab_convert"] = (_STROKE + ' stroke-width="1.9"',
+                          '<path d="M4 9h13.5M14 5.5L17.5 9 14 12.5"/><path d="M20 15H6.5M10 11.5L6.5 15l3.5 3.5"/>')
 SHAPES["tab_advanced"] = SHAPES["gear"]
 
 # Sidebar (drawn here, original shapes; same 24 grid and round caps as the Settings tabs)

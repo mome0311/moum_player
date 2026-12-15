@@ -969,13 +969,16 @@ class Chip(_Button):
 class DbPill(QWidget):
     """Sidebar foot: 7 px dot + "moum deck · connected" (11/700) on --raised, tooltip = explanation.
     Compact (the sidebar's icon-only rail): just a round 28 px badge with the dot; the tooltip then says the
-    label too. Clicking it emits clicked (the moum deck pill opens Settings › moum deck, review U-15)."""
+    label too. Clicking it emits clicked (the moum deck pill opens Settings › moum deck, review U-15). Tab
+    reaches it too, and Enter or Space presses it (review of UX 2, point 6)."""
 
     clicked = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self._kbd_focus = False
         self.label, self.dot = tr("moum deck · connected"), "ACC"
         self.tip = ""
         self.compact = False
@@ -1025,12 +1028,42 @@ class DbPill(QWidget):
         else:
             super().mousePressEvent(e)
 
+    _PRESS_KEYS = (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space)
+
+    def event(self, e):
+        # Space is also play / pause in the window: while this has the focus, the key presses it instead
+        if e.type() == QEvent.Type.ShortcutOverride and e.key() in self._PRESS_KEYS and not e.modifiers():
+            e.accept()
+            return True
+        return super().event(e)
+
+    def keyPressEvent(self, e):
+        if e.key() in self._PRESS_KEYS and not e.modifiers():
+            self.clicked.emit()
+            e.accept()
+        else:
+            super().keyPressEvent(e)
+
+    def focusInEvent(self, e):
+        self._kbd_focus = e.reason() in (Qt.FocusReason.TabFocusReason, Qt.FocusReason.BacktabFocusReason)
+        self.update()
+        super().focusInEvent(e)
+
+    def focusOutEvent(self, e):
+        self.update()
+        super().focusOutEvent(e)
+
     def paintEvent(self, e):
         p = painter(self)
         r = QRectF(self.rect())
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(qc("RAISED"))
         p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
+        if self.hasFocus() and self._kbd_focus:
+            w = pxf(2)
+            p.setPen(QPen(qc("ACC"), w))
+            p.drawRoundedRect(r.adjusted(w / 2, w / 2, -w / 2, -w / 2), (r.height() - w) / 2, (r.height() - w) / 2)
+            p.setPen(Qt.PenStyle.NoPen)
         if self.compact:
             d = pxf(9)
             p.setBrush(qc(self.dot))

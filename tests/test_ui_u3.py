@@ -63,8 +63,8 @@ def test_settings_opens_from_menu_shortcut_and_gear_and_lists_the_tabs(qtbot, li
     win = build(qtbot)
     win.actions_by_name["settings"].trigger()
     p = panel(win)
-    assert [k for k, _l in SECTIONS] == ["general", "playback", "library", "deck", "tags", "online", "export",
-                                         "advanced"]
+    assert [k for k, _l in SECTIONS] == ["general", "playback", "library", "import", "convert", "deck", "tags",
+                                         "online", "export", "advanced"]
     sw = win._settings_win
     assert sw.isWindow() and sw.isVisible() and win.overlay is None        # a separate window, not an overlay
     for k, _l in SECTIONS:
@@ -357,7 +357,7 @@ def test_settings_ffmpeg_row_follows_the_lookup(qtbot, lib, monkeypatch):
     monkeypatch.setenv("PATH", "")
     ffmpeg_setup.invalidate()
     win = build(qtbot)
-    win.open_settings("library")
+    win.open_settings("convert")
     p = panel(win)
     assert "Install ffmpeg" in p.controls and p.row("ffmpeg").hint.text().startswith("Not found")
     deck = ffmpeg_setup.deck_dir()
@@ -365,7 +365,7 @@ def test_settings_ffmpeg_row_follows_the_lookup(qtbot, lib, monkeypatch):
     (deck / "ffmpeg.exe").write_bytes(b"x")
     (deck / "ffmpeg").write_bytes(b"x")
     ffmpeg_setup.invalidate()
-    p.show_section("library")
+    p.show_section("convert")
     assert "Install ffmpeg" not in p.controls and "moum deck installed" in p.row("ffmpeg").hint.text()
     ffmpeg_setup.invalidate()
 

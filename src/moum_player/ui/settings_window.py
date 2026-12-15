@@ -1,5 +1,6 @@
 """The Settings window: a separate, non-modal top-level window (like iTunes' Preferences) with a row of icon
-tabs (ui/settings_panel.py: General / Playback / Library / moum deck / Tags / Online / Export / Advanced).
+tabs (ui/settings_panel.py: General / Playback / Library / Import / Convert / moum deck / Tags / Online /
+Export / Advanced) and a search field under them (review U-28).
 
 One instance, reused (opening Settings again raises it). Changes apply at once, so there is no OK / Cancel:
 Close or Esc. It remembers the last tab (`settings_section`) and its place and size (`settings_window_geom`)."""
@@ -39,6 +40,8 @@ class SettingsWindow(QWidget):
 
     def keyPressEvent(self, e) -> None:
         if e.key() == Qt.Key.Key_Escape:                         # Esc = Close (changes are already applied)
+            if self.panel.clear_search():                        # ... after it empties the settings search
+                return
             self.close()
             return
         super().keyPressEvent(e)
@@ -46,7 +49,7 @@ class SettingsWindow(QWidget):
     # ---- place and size --------------------------------------------------------------------------------
     def _place(self) -> None:
         minimum = self.minimumSizeHint()
-        size = QSize(px(720), px(540))
+        size = QSize(px(900), px(680))          # review U-7: 720 x 540 showed about four rows
         geom = self.win.settings.get("settings_window_geom")
         pos = None
         if isinstance(geom, list) and len(geom) == 4 and all(isinstance(v, int) for v in geom):

@@ -93,12 +93,12 @@ def test_format_and_quality_are_remembered(qtbot, lib):
     win.close_convert_window()
 
 
-def test_settings_library_rows_for_convert(qtbot, lib):
+def test_settings_convert_rows(qtbot, lib):
     win = build(qtbot)
-    win.open_settings("library")
+    win.open_settings("convert")
     p = win.settings_panel()
     assert {"Convert: default format", "Convert: back up originals", "Backup folder"} <= {
-        r.label.text() for r in p._rows["library"] if r.label is not None}
+        r.label.text() for r in p._rows["convert"] if r.label is not None}
     assert win.settings.get("convert_backup") is True and win.settings.get("convert_format") == "aiff"
     p.controls["Convert: back up originals"].setChecked(False)
     assert win.settings.get("convert_backup") is False

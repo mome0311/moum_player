@@ -249,8 +249,8 @@ JA = {
     "Automatic installation is only available on Windows. Install ffmpeg from ffmpeg.org, then choose Locate….":
         "自動インストールは Windows でのみ使えます。ffmpeg.org から ffmpeg を入れ、「場所を指定…」で選んでください。",
     "Automatic installation is only available on Windows. Install ffmpeg from ffmpeg.org, then choose Locate… in "
-    "Settings › Library.":
-        "自動インストールは Windows でのみ使えます。ffmpeg.org から ffmpeg を入れ、設定 › ライブラリの「場所を指定…」で選んでください。",
+    "Settings › Convert.":
+        "自動インストールは Windows でのみ使えます。ffmpeg.org から ffmpeg を入れ、設定 › 変換の「場所を指定…」で選んでください。",
     "moum player needs ffmpeg to play M4A and ALAC files. It is downloaded once and kept for moum player.":
         "M4A と ALAC の再生には ffmpeg が必要です。一度だけダウンロードし、moum player 用に保存します。",
     "About {mb} MB to download. Only ffmpeg.exe is kept.": "ダウンロードは約 {mb} MB です。残すのは ffmpeg.exe だけです。",
@@ -263,8 +263,8 @@ JA = {
     "Saved to {path}.": "{path} に保存しました。",
     "The download was cancelled. Nothing was installed.": "ダウンロードを取り消しました。何もインストールしていません。",
     "ffmpeg could not be installed: {why}": "ffmpeg をインストールできませんでした: {why}",
-    "Nothing was installed. You can try again, or install ffmpeg yourself and choose Locate… in Settings › Library.":
-        "何もインストールしていません。もう一度試すか、ffmpeg を自分で入れて 設定 › ライブラリの「場所を指定…」で選んでください。",
+    "Nothing was installed. You can try again, or install ffmpeg yourself and choose Locate… in Settings › Convert.":
+        "何もインストールしていません。もう一度試すか、ffmpeg を自分で入れて 設定 › 変換の「場所を指定…」で選んでください。",
     "refusing a non-HTTPS download": "HTTPS 以外のダウンロードは行いません",
     "the download is larger than expected": "ダウンロードが想定より大きいため中止しました",
     "the published checksum could not be read": "公開されているチェックサムを読み取れませんでした",
@@ -386,11 +386,11 @@ JA = {
     "Not checked yet.": "まだ点検していません。",
     "Checked {when}. Nothing to look at.": "{when} に点検しました。気になるところはありません。",
     "Checked {when}: {what}.": "{when} に点検しました：{what}。",
-    "Checking the library. Nothing is changed.": "ライブラリを確認しています。何も変更しません。",
-    "Library check: nothing to look at.": "ライブラリの確認：気になるところはありません。",
+    "Checking the library. Nothing is changed.": "ライブラリを点検しています。何も変更しません。",
+    "Library check: nothing to look at.": "ライブラリの点検：気になるところはありません。",
     "The startup log folder could not be opened.": "起動ログのフォルダーを開けませんでした。",
     "Copied the last startup timings.": "直近の起動タイミングをコピーしました。",
-    "Library check: {n} things to look at.": "ライブラリの確認：見ておきたいところが {n}件あります。",
+    "Library check: {n} things to look at.": "ライブラリの点検：見ておきたいところが {n}件あります。",
     "Looks for missing files, duplicates, garbled tags, artist name variants and albums without a cover "
     "after start-up and once a day. Nothing is changed.":
         "起動後と 1日 1回、見つからないファイル・重複・文字化け・アーティスト名の表記揺れ・ジャケットのない"
@@ -663,7 +663,7 @@ JA = {
 
 # ---- online lookups: Find missing covers / Complete missing tags (ui/online_panels.py, ui/online_tools.py) ----
 JA.update({
-    "Online lookups are turned off in Settings › Library.": "オンライン検索は 設定 › ライブラリ でオフになっています。",
+    "Online lookups are turned off in Settings › Online.": "オンライン検索は 設定 › オンライン でオフになっています。",
     "Leave this album without a cover.": "このアルバムはジャケットなしのままにします。",
     "Not looked up yet.": "まだ検索していません。",
     "Looking up…": "検索中…",
@@ -809,11 +809,11 @@ JA.update({
     "The original files were moved to {path}": "元のファイルを {path} へ移動しました。",
     "The original files were sent to the Recycle Bin.": "元のファイルをごみ箱へ送りました。",
     "The library could not be updated: {detail}": "ライブラリを更新できませんでした: {detail}",
-    "ALAC and AAC need ffmpeg. Install it in Settings › Library.":
-        "ALAC と AAC には ffmpeg が必要です。設定 › ライブラリ でインストールしてください。",
+    "ALAC and AAC need ffmpeg. Install it in Settings › Convert.":
+        "ALAC と AAC には ffmpeg が必要です。設定 › 変換 でインストールしてください。",
     "Select the songs to convert first.": "先に変換する曲を選んでください。",
-    "The format Edit › Convert… starts with: AIFF (the default), WAV, FLAC, Apple Lossless, MP3 or AAC.":
-        "編集 › 変換… の初期の形式です: AIFF（既定）、WAV、FLAC、Apple Lossless、MP3、AAC。",
+    "The format Library › Convert… starts with: AIFF (the default), WAV, FLAC, Apple Lossless, MP3 or AAC.":
+        "ライブラリ › 変換… の初期の形式です: AIFF（既定）、WAV、FLAC、Apple Lossless、MP3、AAC。",
     "Move the old files to the backup folder (outside the library) when songs are converted. Off: they go to the Recycle Bin.":
         "曲を変換するとき、古いファイルをバックアップフォルダー（ライブラリの外）へ移します。オフにするとごみ箱へ送ります。",
     "Must be outside the library folder. Each file keeps its folder structure inside it.":
@@ -973,9 +973,9 @@ _CD_JA = {
     "kbps": "kbps",
     "Drive": "ドライブ",
     "Rip an audio CD into the library folder, with the tags from MusicBrainz when the disc is found. Opens a "
-    "window; the files are named by the folder layout above.":
+    "window; the files are named by the folder layout in Settings › Library.":
         "音楽 CD をライブラリフォルダーに取り込みます。ディスクが見つかれば MusicBrainz のタグを使います。"
-        "ウィンドウが開きます。ファイル名は上のフォルダー構成に従います。",
+        "ウィンドウが開きます。ファイル名は 設定 › ライブラリ のフォルダー構成に従います。",
     "CD import format": "CD 取り込みの形式",
     "The file type of ripped tracks: AIFF (the default), WAV, FLAC, Apple Lossless, MP3 or AAC. You can also pick "
     "it in the Import CD window.":
@@ -1750,10 +1750,17 @@ JA.update({
     "Show sources with no songs": "曲のない購入元も表示",
     "Purchase sources with no songs are left out of the sidebar. Turn this on to always show every source.":
         "曲が1曲もない購入元は、サイドバーに出しません。オンにすると、すべての購入元をいつも出します。",
-    "Queue · {n} songs": "キュー · {n}曲",
+    "Queue · {n} song": "キュー · {n}曲", "Queue · {n} songs": "キュー · {n}曲",
     "Add a folder, or import your iTunes library, to get started.":
         "フォルダーを追加するか、iTunes のライブラリを取り込みましょう。",
     "Import iTunes / Music library…": "iTunes / ミュージックのライブラリを取り込む…",
     "Choose the Library.xml that iTunes or Music exports. It is only read; iTunes is not changed.":
         "iTunes（ミュージック）が書き出した Library.xml を選びます。読むだけで、iTunes は変わりません。",
+})
+
+# ---- UX review 3 (U-7, U-28): Settings split into more tabs, and a search ---------------------------------------
+JA.update({
+    "Search settings": "設定を検索",
+    "No matching settings": "一致する設定はありません",
+    "No settings match “{q}”.": "「{q}」に一致する設定はありません。",
 })
