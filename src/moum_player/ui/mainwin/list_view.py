@@ -33,7 +33,7 @@ class ListViewMixin:
             own = ar.tracks if ar else []
             if q:
                 own = c.search(q, within=own)
-            return c.sort(own, self.sort_key, self.sort_desc)
+            return self._by_album(c.sort(own, "album_order"))
         if f is None:
             base = None
         elif f[0] == "album":
@@ -53,6 +53,20 @@ class ListViewMixin:
         else:
             tracks = c.search(q, within=base) if q else base
         return tracks if fixed else c.sort(tracks, self.sort_key, self.sort_desc)
+
+    @staticmethod
+    def _by_album(tracks: list[lm.Track]) -> list[lm.Track]:
+        """An artist's songs album by album (U-17): the albums by year (no year last) then name, each in its own
+        disc / track order; songs with no album come last."""
+        groups: dict[str, list[lm.Track]] = {}
+        for t in tracks:
+            groups.setdefault(album_key(t) if t.album else "", []).append(t)
+
+        def order(item):
+            k, ts = item
+            yrs = [t.year for t in ts if t.year]
+            return (k == "", min(yrs) if yrs else 9999, ts[0].album.casefold())
+        return [t for _k, ts in sorted(groups.items(), key=order) for t in ts]
 
     def _source_tracks(self) -> list[lm.Track] | None:
         """The songs of the SOURCES page shown (None: not on a source page)."""
@@ -206,9 +220,10 @@ class ListViewMixin:
             else:
                 view = self.songs_pane
                 view.tmodel.numbered = True
+                view.tmodel.album_sections = bool(f and f[0] == "artist")      # U-17
                 view.set_tracks(tracks)
                 hdr = pg.songs.header
-                hdr.sortable = not (f and f[0] in ("pl", "pp"))
+                hdr.sortable = not (f and f[0] in ("pl", "pp", "artist"))
                 hdr.set_sort(self.sort_key, self.sort_desc)
                 pg.show_page("songs")
         self._select_sidebar()

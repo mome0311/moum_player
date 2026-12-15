@@ -77,3 +77,19 @@ def test_albums_sort_by_artist_and_year_and_a_short_total_reads_0_24(qtbot, lib)
     assert years == sorted(years)
     assert win.settings.get("album_sort") == "year_old"
     win.close()
+
+
+def test_an_artist_page_lists_the_songs_album_by_album_with_a_band_above_each(qtbot, lib):
+    win = build(qtbot)
+    win.open_artist("Alpha")
+    tracks = win.songs_pane.tmodel.tracks
+    assert win.page.page() == "songs" and len(tracks) == 5
+    keys = [t.album for t in tracks]
+    assert keys == ["First Album"] * 3 + ["Second"] * 2                     # album by album, not mixed
+    heads = win.songs_pane.tmodel.album_heads
+    assert sorted(heads) == [0, 3] and heads[0][0] == "First Album" and heads[3][0] == "Second"
+    assert heads[0][1] == 2020 and not win.page.songs.header.sortable
+    assert win.songs_pane.sizeHintForRow(0) > win.songs_pane.sizeHintForRow(1)       # the band makes row 0 taller
+    win.set_view("songs")
+    assert not win.songs_pane.tmodel.album_heads
+    win.close()
