@@ -1685,4 +1685,12 @@ JA.update({
     "moum deck has are moved too (while moum deck is closed), and moum deck follows.":
         "moum player で取り込んだ曲を、タグに合わせて 設定 › ライブラリの「フォルダー構成」の構成に移動します。"
         "moum deck にある曲も（moum deck が閉じているときに）移動し、moum deck も自動で追従します。",
+    # ---- player.db update held back: no copy could be made (library/player_db.py, review SV-1) -------------------
+    "There was not enough free space (or the folder could not be written) to update the moum player library to the "
+    "new format. This time it is shown only, and changes are not saved. Free some space and start moum player again.":
+        "空き容量が足りない（またはフォルダーに書き込めない）ため、moum player のライブラリを新しい形にできませんでした。"
+        "今回は表示だけで、変更は保存されません。空き容量を増やしてから moum player を起動し直してください。",
+    "The moum player library could not be updated to the new format (not enough free space). "
+    "Changes cannot be saved this time.":
+        "moum player のライブラリを新しい形にできませんでした（空き容量不足）。今回は変更を保存できません。",
 })

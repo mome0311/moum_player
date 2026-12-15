@@ -36,6 +36,7 @@ import logging
 import os
 import re
 import sqlite3
+import threading
 import time
 import uuid
 from contextlib import contextmanager
@@ -283,6 +284,10 @@ PLAYLIST_KINDS = ("list", "folder", "smart")
 # playlist (a playlist of the player's to create / update in deck, the latest only)
 DECK_OUTBOX_KINDS = ("rating", "play", "playlist")
 BACKUPS_KEPT = 3            # player.db.before-v<n>-<time> copies made before an update step (the oldest go)
+UPDATE_WAIT_MS = 15000            # while updating: another moum player starting at the same time finishes first
+PART_STALE_SEC = 3600              # a temporary copy this old was left by a crash
+UPDATE_HELD_NO_COPY = "no_copy"    # PlayerDB.update_held: the copy before the update could not be made
+_COPY_NAME = re.compile(r"\.before-v(\d+)-\d{8}-\d{6}(?:-\d+)?")
 CURRENCIES = ("JPY", "USD", "EUR", "GBP")
 PURCHASE_FIELDS = ("purchase_date", "price", "currency", "label", "catalog_no")
 
@@ -449,7 +454,9 @@ class PlayerDB:
         self.path = Path(path)
         self.art_dir = self.path.parent / "artwork"
         self.icon_dir = self.path.parent / "source_icons"
-        self.read_only = False              # written by a newer moum player
+        self.read_only = False              # written by a newer moum player, or an update held back (update_held)
+        self.update_held = ""               # UPDATE_HELD_NO_COPY: the file stays at its old version, read-only
+        self.update_held_detail = ""
         self.unavailable = ""               # could not be opened (in use / no disk): in-memory session
         self.recovered_from: Path | None = None
         self.conn: sqlite3.Connection | None = None
@@ -497,10 +504,26 @@ class PlayerDB:
         c.execute("PRAGMA synchronous=NORMAL")
         c.execute("PRAGMA foreign_keys=ON")
         if 0 < ver < SCHEMA_VERSION:
-            self._backup_before_update(ver)
+            c.execute(f"PRAGMA busy_timeout={UPDATE_WAIT_MS}")   # another moum player may be updating the same file
+            try:
+                self._backup_before_update(ver)
+            except _NoCopy as exc:
+                # no copy, no update (a full disk ...): the library as it is, shown read-only, rather than an empty one
+                c.execute("PRAGMA busy_timeout=2000")
+                self.read_only = True
+                self.update_held = UPDATE_HELD_NO_COPY
+                self.update_held_detail = str(exc)
+                c.execute("PRAGMA query_only=ON")
+                logger.warning("player.db stays version %s, read-only: %s", ver, exc)
+                self._load_sources()
+                return
         for v in range(ver + 1, SCHEMA_VERSION + 1):
             c.execute("PRAGMA foreign_keys=OFF")          # a table rebuild (7) must not trip over old dangling ids
             c.execute("BEGIN IMMEDIATE")
+            if int(c.execute("PRAGMA user_version").fetchone()[0]) >= v:
+                c.execute("COMMIT")                       # another moum player did this step meanwhile
+                c.execute("PRAGMA foreign_keys=ON")
+                continue
             try:
                 for stmt in _MIGRATIONS[v].split(";"):
                     if stmt.strip() and not self._already(c, v, stmt):                       # re-run safe
@@ -513,6 +536,7 @@ class PlayerDB:
                 raise _MigrationFailed(f"update to version {v}: {exc}") from exc
             finally:
                 c.execute("PRAGMA foreign_keys=ON")
+        c.execute("PRAGMA busy_timeout=2000")
         self._set_meta()
         if checked:
             c.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('quick_check_at', ?)", (str(int(time.time())),))
@@ -521,36 +545,65 @@ class PlayerDB:
     def _backup_before_update(self, ver: int) -> None:
         """Copy the whole file (a consistent snapshot, WAL included) to player.db.before-v<new>-<time> before the
         update steps run, so a library from an older moum player can always be put back as it was (docs/SCHEMA_V10.md).
-        No copy, no update: a copy that cannot be made raises _MigrationFailed and the session works in memory, the
-        file left as it is. Only the newest BACKUPS_KEPT copies stay."""
+        No copy, no update: a copy that cannot be made raises _NoCopy and the library opens read-only at its old
+        version. The copy is one file (no -wal / -shm); only the newest BACKUPS_KEPT copies of each version stay.
+        Two moum players starting together write different temporary files; a copy made after the other one already
+        updated the file is not kept (it would not be a copy from before the update)."""
+        self._tidy_parts()
         stamp = time.strftime("%Y%m%d-%H%M%S")
         target = self.path.with_name(f"{self.path.name}.before-v{SCHEMA_VERSION}-{stamp}")
         n = 1
         while target.exists():
             n += 1
             target = self.path.with_name(f"{self.path.name}.before-v{SCHEMA_VERSION}-{stamp}-{n}")
-        part = target.with_name(target.name + ".part")
+        part = target.with_name(f"{target.name}.part-{os.getpid()}-{threading.get_ident()}")
         try:
-            dest = sqlite3.connect(str(part))
+            dest = sqlite3.connect(str(part), isolation_level=None)
             try:
                 self.conn.backup(dest)
+                copied = int(dest.execute("PRAGMA user_version").fetchone()[0])
+                dest.execute("PRAGMA journal_mode=DELETE")          # the copy is one file, also once it is opened
             finally:
                 dest.close()
+            if copied != ver:                                        # another moum player updated it meanwhile
+                self._unlink_part(part)
+                logger.info("player.db was updated by another moum player meanwhile: no copy kept")
+                return
             os.replace(part, target)
         except (sqlite3.Error, OSError) as exc:
-            try:
-                part.unlink()
-            except OSError:
-                pass
-            raise _MigrationFailed(f"no copy before the update from version {ver}: {exc}") from exc
+            self._unlink_part(part)
+            raise _NoCopy(f"no copy before the update from version {ver}: {exc}") from exc
         logger.info("player.db version %s copied to %s before the update", ver, target.name)
         try:
-            old = sorted((p for p in self.path.parent.glob(f"{self.path.name}.before-v*") if not p.name.endswith(".part")),
-                         key=lambda p: p.stat().st_mtime, reverse=True)
-            for p in old[BACKUPS_KEPT:]:
-                p.unlink()
+            by_version: dict[str, list[Path]] = {}
+            for p in self.path.parent.iterdir():
+                m = _COPY_NAME.fullmatch(p.name[len(self.path.name):]) if p.name.startswith(self.path.name) else None
+                if m:
+                    by_version.setdefault(m[1], []).append(p)
+            for copies in by_version.values():
+                copies.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+                for p in copies[BACKUPS_KEPT:]:
+                    p.unlink()
         except OSError:
             logger.debug("old player.db copies not tidied", exc_info=True)
+
+    @staticmethod
+    def _unlink_part(part: Path) -> None:
+        for suffix in ("", "-journal", "-wal", "-shm"):
+            try:
+                part.with_name(part.name + suffix).unlink()
+            except OSError:
+                pass
+
+    def _tidy_parts(self) -> None:
+        """Temporary copies a crash left behind (older than PART_STALE_SEC, so never another start's own)."""
+        try:
+            now = time.time()
+            for p in self.path.parent.glob(f"{self.path.name}.before-v*.part*"):
+                if now - p.stat().st_mtime > PART_STALE_SEC:
+                    p.unlink()
+        except OSError:
+            logger.debug("old temporary copies not tidied", exc_info=True)
 
     QUICK_CHECK_ALWAYS_BYTES = 32 * 1024 * 1024      # a small library is checked at every start (a few ms)
     QUICK_CHECK_EVERY = 7 * 24 * 3600                # a big one once a week: the check reads the whole file
@@ -1102,6 +1155,8 @@ class PlayerDB:
                                 c.execute(f"UPDATE {table} SET path=? WHERE path_key=?", (str(new), ok))
                     if has["playlist_items"]:
                         c.execute("UPDATE playlist_items SET path=? WHERE path_key=?", (str(new), ok))
+                    if has["deck_outbox"]:
+                        c.execute("UPDATE deck_outbox SET path=? WHERE path_key=?", (str(new), ok))
                     continue
                 for table, has_path in (("library", True), ("tracks", True), ("play_state", False)):
                     if not has[table]:
@@ -1117,6 +1172,8 @@ class PlayerDB:
                     if table == "library":
                         n += cur.rowcount
                 if has["deck_outbox"]:             # a rating / play still to send goes with the song
+                    # a stale rating of the target (like its stale play_state row): only the moved song's stars count
+                    c.execute("DELETE FROM deck_outbox WHERE path_key=? AND kind='rating'", (nk,))
                     c.execute("UPDATE deck_outbox SET path_key=?, path=? WHERE path_key=?", (nk, str(new), ok))
                 if has["playlist_items"]:          # the song stays in its playlists, at the same place
                     c.execute("UPDATE playlist_items SET path_key=?, path=? WHERE path_key=?", (nk, str(new), ok))
@@ -1560,6 +1617,10 @@ def _rating(v) -> int | None:
 
 class _Damaged(Exception):
     pass
+
+
+class _NoCopy(Exception):
+    """The copy before an update could not be made (a full disk ...): the update is held back."""
 
 
 class _MigrationFailed(Exception):

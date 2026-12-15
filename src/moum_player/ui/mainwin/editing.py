@@ -118,6 +118,9 @@ class EditingMixin:
         return text + (" " + tr("(provisional)") if (bpm and t.bpm_prov) or (key and t.key_prov) else "")
 
     def _read_only_reason(self) -> str:
+        if self.pdb.update_held:
+            return tr("The moum player library could not be updated to the new format (not enough free space). "
+                      "Changes cannot be saved this time.")
         if self.pdb.read_only:
             return tr("The moum player library was saved by a newer moum player. Changes cannot be saved.")
         return ""

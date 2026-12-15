@@ -223,6 +223,10 @@ class MainWindow(ActionsMixin, FrameMixin, ShellMixin, LibraryMixin, NavigationM
         if db.recovered_from is not None:
             self.show_toast(tr("The moum player library file was damaged, so a new one was started. "
                                "The old file was kept as {name}.", name=db.recovered_from.name), 12000)
+        elif db.update_held:
+            self.show_toast(tr("There was not enough free space (or the folder could not be written) to update the moum "
+                               "player library to the new format. This time it is shown only, and changes are not "
+                               "saved. Free some space and start moum player again."), 15000, dot="WARN")
         elif db.read_only:
             self.show_toast(tr("The moum player library was saved by a newer moum player. "
                                "It is shown, but changes cannot be saved."), 12000)
