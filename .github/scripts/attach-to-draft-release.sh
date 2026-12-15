@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Attach files to the release of a tag, creating it as a DRAFT when there is none yet.
 #   attach-to-draft-release.sh <tag> <file>...
-# Needs GH_TOKEN (contents: write) and GH_REPO (owner/name). Used by build-mac.yml and
-# build-windows.yml; run their release jobs in one concurrency group so two of them never
-# create a draft at the same time.
+# Needs GH_TOKEN (contents: write) and GH_REPO (owner/name). Used by build-windows.yml. A second
+# build workflow that uses it too must run its release job in the same concurrency group, so two
+# of them never create a draft at the same time.
 #
 # Never publishes, and never changes a published release (stops when the tag's release is
 # not a draft): the app's update check reads this repository's latest published release.

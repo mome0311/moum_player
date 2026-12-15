@@ -75,3 +75,40 @@ def test_ll2_a_failed_save_is_tried_again(qtbot, lib, monkeypatch):
     win.tags_pending = {"k1"}                                             # the same list again: written now
     assert win.pdb.session(win.TAGS_PENDING_KEY) == '["k1"]'
     win.close()
+
+
+def test_ll_a_a_song_marked_again_during_the_check_keeps_its_mark(qtbot, lib, monkeypatch):
+    """Review LL-a: an old mark (the file already matches) that is made again after the check looked at the song -
+    an edit while another task runs - stays."""
+    win = build(qtbot)
+    a, b = track(win, "Song 2"), track(win, "Song 4")
+    key = path_key(a.path)
+    win.tags_pending = {key}
+
+    def diff(t):
+        if t.path == b.path:                                              # after Song 2 was looked at
+            win.mark_tags_pending({key})
+        return {}
+
+    monkeypatch.setattr(tw, "diff_for_track", diff)
+    order = [t for t in win.cache.tracks]
+    assert order.index(a) < order.index(b)
+    panel = win.open_write_tags()
+    win.wait_jobs()
+    qtbot.waitUntil(lambda: panel.state == "preview", timeout=5000)
+    assert win.tags_pending == {key}
+    assert win._tags_marked_since is None                                 # the check is over
+    win.close()
+
+
+def test_ll_b_closing_saves_a_list_whose_save_failed(qtbot, lib, monkeypatch):
+    """Review LL-b: the list is saved again when moum player saves where playback was (closing)."""
+    win = build(qtbot)
+    real = win.pdb.set_session
+    monkeypatch.setattr(win.pdb, "set_session", lambda values: False)
+    win.tags_pending = {"k1"}
+    monkeypatch.setattr(win.pdb, "set_session", real)
+    win._save_session()
+    assert win.pdb.session(win.TAGS_PENDING_KEY) == '["k1"]'
+    win.close()
+    assert build(qtbot).tags_pending == {"k1"}
