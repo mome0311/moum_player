@@ -54,6 +54,16 @@ def test_dark_is_the_default_and_older_light_files_move_once(tmp_path):
     assert Settings().get("theme") == "light"
 
 
+def test_a_new_install_starts_dark(tmp_path):
+    from moum_player.ui import theme
+
+    try:
+        assert theme.apply(Settings().get("theme")) == "dark" and theme.is_dark()      # no settings file yet
+        assert theme.normalize(None) == "dark" and theme.normalize("sepia") == "dark"  # anything unknown: dark too
+    finally:
+        theme.apply("light")                                                         # the tests' own default
+
+
 def test_settings_set_unknown_key_rejected():
     with pytest.raises(KeyError):
         Settings().set("nope", 1)
@@ -129,8 +139,11 @@ def test_theme_apply_switches_module_tokens():
     theme.apply("dark")
     assert theme.current_name() == "dark" and theme.INK == "#f1ede8" and theme.ACCENT == theme.ACC == "#3cc4b8"
     assert "#57514b" in theme.STYLESHEET                     # scroll bar thumb = --groove
-    theme.apply("nonsense")
+    theme.apply("light")
     assert theme.current_name() == "light" and theme.GROUND == "#d4ccc3"
+    theme.apply("nonsense")
+    assert theme.current_name() == "dark"                    # unknown: the default (dark)
+    theme.apply("light")
 
 
 def test_bundled_font_files_and_license_present():

@@ -57,7 +57,7 @@ DARK = {
 }
 PALETTES = {"light": LIGHT, "dark": DARK}
 THEME_NAMES = ("light", "dark")
-DEFAULT_THEME = "light"
+DEFAULT_THEME = "dark"            # a new install starts dark; settings.py keeps a light the person picked
 # placeholder artwork colours (README "仮アート色"): one colour + the initials
 ART_COLORS = ("#e9b949", "#9aa7b0", "#d9764a", "#6f7f73", "#b9a38c", "#3d4a5c", "#a8645a", "#7c8fa6")
 # shadows (README "Radius / Shadow"): (y offset, blur, rgba)
