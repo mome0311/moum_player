@@ -1332,9 +1332,9 @@ class PlayerDB:
                       (deck_playlist_id, _now() if deck_playlist_id is not None else None, pid))
 
     # ---- changes waiting for moum deck (version 10; D-1 rating, D-2 plays, D-3 playlists) ---------------------
-    # moum player never writes deck's database while deck runs (docs/DECK_ANSWER_02.md): the change waits here and
-    # whatever hands it over (now: a write while deck is closed; later perhaps a request table deck reads, D-4) reads
-    # deck_changes() and settles the ones done. A rating / playlist keeps only its latest value.
+    # the change waits here and whatever hands it over (a write while an older deck is closed, docs/DECK_ANSWER_02.md,
+    # or moum deck 5's own player_changes table, D-4: library/deck_outbox.py) reads deck_changes() and settles the
+    # ones done. A rating / playlist keeps only its latest value.
     def queue_deck_change(self, kind: str, *, path: str | None = None, playlist_id: int | None = None,
                           value: str | None = None) -> None:
         if kind not in DECK_OUTBOX_KINDS:
@@ -1367,21 +1367,23 @@ class PlayerDB:
                                   created_at=str(at or ""), attempts=_int(n, 0) or 0))
         return out
 
-    def settle_deck_changes(self, done_ids, failed_ids=(), release=()) -> list[str]:
+    def settle_deck_changes(self, done_ids, failed_ids=(), release=(), sent=()) -> list[str]:
         """Handed over: the rows go. Tried and not done: counted, kept for the next time. `release`: (path, stars[,
         deck's stars now]) of star changes that went (moum deck has its own value now): the player's own stars of that
         song go too, unless they were changed again meanwhile (another value, or a newer change still waiting); a
-        newer change still waiting is then compared with deck's stars now (RT-1). ONE transaction. Returns the path
-        keys whose own stars went."""
+        newer change still waiting is then compared with deck's stars now (RT-1). `sent`: (id, value, marked value) of
+        star changes added to moum deck's own table (D-4): they stay, marked, until moum deck has taken them in (a row
+        changed again meanwhile is left as it is). ONE transaction. Returns the path keys whose own stars went."""
         self._check_writable()
-        done, failed, release = list(done_ids), list(failed_ids), list(release)
-        if not done and not failed and not release:
+        done, failed, release, sent = list(done_ids), list(failed_ids), list(release), list(sent)
+        if not done and not failed and not release and not sent:
             return []
         gone = []
         with self._txn(wrap=(sqlite3.Error,)) as c:
             c.executemany("DELETE FROM deck_outbox WHERE id=?", [(i,) for i in done])
             now = _now()
             c.executemany("UPDATE deck_outbox SET attempts=attempts+1, last_try=? WHERE id=?", [(now, i) for i in failed])
+            c.executemany("UPDATE deck_outbox SET value=? WHERE id=? AND value IS ?", [(m, i, v) for i, v, m in sent])
             for p, stars, *deck_now in release:
                 key = path_key(p)
                 n = c.execute("UPDATE play_state SET rating=NULL, rated_at=NULL WHERE path_key=? AND rating=? AND NOT "

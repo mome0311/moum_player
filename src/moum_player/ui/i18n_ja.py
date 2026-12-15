@@ -1724,6 +1724,23 @@ JA.update({
     "{n} song's stars wait until moum deck is closed.": "moum deck が閉じたら、{n}曲の評価を反映します。",
     "{n} songs' stars wait until moum deck is closed.": "moum deck が閉じたら、{n}曲の評価を反映します。",
     "moum deck's library has no stars column": "moum deck のライブラリに評価の列がありません",
+    # ---- D-4: moum deck 5 takes the changes in its own table, also while it runs ------------------------------------
+    "Songs you listen to in moum player are added to moum deck's play history, marked as played in moum player. "
+    "moum deck takes them in while it is open, or the next time it opens.":
+        "moum player で聴いた曲を、moum deck の再生履歴に「moum player で再生」として追加します。"
+        "moum deck が開いていればすぐに、閉じていれば次に開いたときに取り込まれます。",
+    "{n} play waits to be handed to moum deck.": "{n}回分の再生が、moum deck に渡すのを待っています。",
+    "{n} plays wait to be handed to moum deck.": "{n}回分の再生が、moum deck に渡すのを待っています。",
+    "Stars you give in moum player become moum deck's stars too. moum deck takes them in while it is open, or the "
+    "next time it opens. If the stars were changed in moum deck later, moum deck's stay.":
+        "moum player で付けた評価を、moum deck の評価にも反映します。moum deck が開いていればすぐに、閉じていれば"
+        "次に開いたときに取り込まれます。あとから moum deck で評価を変えていた場合は、moum deck の評価を残します。",
+    "{n} song's stars wait to be handed to moum deck.": "{n}曲の評価が、moum deck に渡すのを待っています。",
+    "{n} songs' stars wait to be handed to moum deck.": "{n}曲の評価が、moum deck に渡すのを待っています。",
+    "{n} song's stars wait for moum deck to take them in.": "{n}曲の評価が、moum deck の取り込みを待っています。",
+    "{n} songs' stars wait for moum deck to take them in.": "{n}曲の評価が、moum deck の取り込みを待っています。",
+    "moum deck's table for moum player's changes is not the shape agreed with moum deck":
+        "moum deck の受け取り用の表が、moum deck と決めた形になっていません",
 })
 
 

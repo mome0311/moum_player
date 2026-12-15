@@ -1187,11 +1187,17 @@ class SettingsPanel(QWidget):
         w, s = self.win, self.win.settings
         ctl = w.deck_outbox
         n = sum(1 for c in ctl.waiting() if c.kind == "play")
-        hint = tr("Songs you listen to in moum player are added to moum deck's play history, marked as played in "
-                  "moum player, while moum deck is closed.")
+        if ctl.inbox:                                   # moum deck 5 takes them in itself, also while it runs (D-4)
+            hint = tr("Songs you listen to in moum player are added to moum deck's play history, marked as played in "
+                      "moum player. moum deck takes them in while it is open, or the next time it opens.")
+        else:
+            hint = tr("Songs you listen to in moum player are added to moum deck's play history, marked as played in "
+                      "moum player, while moum deck is closed.")
         dot = None
         if n and s.get("deck_send_plays"):
-            hint += " " + trn("{n} play waits until moum deck is closed.", "{n} plays wait until moum deck is closed.", n)
+            hint += " " + (trn("{n} play waits to be handed to moum deck.", "{n} plays wait to be handed to moum deck.", n)
+                           if ctl.inbox else
+                           trn("{n} play waits until moum deck is closed.", "{n} plays wait until moum deck is closed.", n))
             dot = "WARN" if ctl.problem else None
         if ctl.problem:
             from ..library.deck_outbox import KNOWN_DETAILS
@@ -1213,12 +1219,25 @@ class SettingsPanel(QWidget):
         """Stars given in moum player go to moum deck while moum deck is closed; the line says how many wait."""
         w, s = self.win, self.win.settings
         ctl = w.deck_outbox
-        n = len(ctl.waiting(("rating",)))
-        hint = tr("Stars you give in moum player become moum deck's stars too, while moum deck is closed. If the stars "
-                  "were changed in moum deck later, moum deck's stay.")
+        waiting = ctl.waiting(("rating",))
+        if ctl.inbox:                                   # moum deck 5 (D-4)
+            from ..library.deck_outbox import sent_id
+
+            n = sum(1 for c in waiting if not sent_id(c))
+            hint = tr("Stars you give in moum player become moum deck's stars too. moum deck takes them in while it is "
+                      "open, or the next time it opens. If the stars were changed in moum deck later, moum deck's stay.")
+        else:
+            n = len(waiting)
+            hint = tr("Stars you give in moum player become moum deck's stars too, while moum deck is closed. If the "
+                      "stars were changed in moum deck later, moum deck's stay.")
         if n and s.get("deck_send_ratings"):
-            hint += " " + trn("{n} song's stars wait until moum deck is closed.",
-                              "{n} songs' stars wait until moum deck is closed.", n)
+            hint += " " + (trn("{n} song's stars wait to be handed to moum deck.",
+                               "{n} songs' stars wait to be handed to moum deck.", n) if ctl.inbox else
+                           trn("{n} song's stars wait until moum deck is closed.",
+                               "{n} songs' stars wait until moum deck is closed.", n))
+        if ctl.inbox and ctl.sent_waiting and s.get("deck_send_ratings"):
+            hint += " " + trn("{n} song's stars wait for moum deck to take them in.",
+                              "{n} songs' stars wait for moum deck to take them in.", ctl.sent_waiting)
         return Row(tr("Give stars to moum deck too"), hint,
                    [self._tog("Give stars to moum deck too", bool(s.get("deck_send_ratings")),
                               lambda on: (w.set_setting("deck_send_ratings", bool(on)),

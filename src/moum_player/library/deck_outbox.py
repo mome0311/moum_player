@@ -19,6 +19,17 @@ value as moum player last read it (`base`). Under the lock: deck still has `base
 already has the new stars -> nothing to write; deck has something else -> moum deck changed them after (deck's value
 stays, `Outcome.kept`). Either way the player then lets go of its own value (`Outcome.released`), so deck's shows.
 
+moum deck 5 (D-4) has its own receiving table, `player_changes`, and says so in `deck_capabilities`
+('player_changes', 1). With it, nothing above is needed: the changes are added to that table in one short
+transaction (busy_timeout, no exclusive lock, no backup, also while moum deck runs) and moum deck takes them in itself,
+within seconds while it runs or at its next start. rel_path is moum deck's own tracks.rel_path, as read, and each song
+goes once. Stars keep the rule above: before a change is added, deck's stars now are compared with `base`; moum deck
+changed them after -> nothing is sent (deck's stay). A sent change stays in player.db, marked with the id of its row
+in moum deck's table, until that row is gone (moum deck took it in): only then does the player let go of its own
+stars, so they do not go back to deck's old ones while moum deck is closed. moum deck's rule is "the row it takes in
+wins", so stars changed in moum deck in the seconds between can still be overwritten (moum deck accepts this as rare).
+An older moum deck without the table gets the hand-over above.
+
 Idempotent: a play already in deck's history (same song, same time, source 'player') is not added twice, so a
 hand-over whose result could not be settled in player.db (a crash in between) does no harm when it runs again.
 This module never touches player.db and never runs in the UI thread; the caller settles `Outcome.done` /
@@ -38,6 +49,7 @@ from typing import Callable
 
 from . import deck_sync
 from .deck_relink import KNOWN_DETAILS as _RELINK_DETAILS
+from .db_ro import connect_ro
 from .deck_relink import (BUSY, D_NODB, D_OTHER, D_SCAN, D_SHAPE, ERROR, NO_DB, NOTHING, REFUSED, _same_file,
                           _user_version, check_database, quick_state)
 from .deck_sync import DeckBusy
@@ -50,7 +62,12 @@ PLAYER_SOURCE = "player"             # deck's play_history.source for moum playe
 
 D_HISTORY = "moum deck's library has no play history with a source column (an older moum deck)"
 D_RATING = "moum deck's library has no stars column"
-KNOWN_DETAILS = (*_RELINK_DETAILS, D_HISTORY, D_RATING)
+D_INBOX = "moum deck's table for moum player's changes is not the shape agreed with moum deck"
+KNOWN_DETAILS = (*_RELINK_DETAILS, D_HISTORY, D_RATING, D_INBOX)
+INBOX = "player_changes"             # moum deck's receiving table (D-4) and its name in deck_capabilities
+INBOX_VERSION = 1
+INBOX_COLS = {"id", "kind", "rel_path", "value", "requested_at"}
+INBOX_TIMEOUT = 3.0                  # busy_timeout of the short write to moum deck's table
 # Refusals that say "this moum deck library cannot take it" (counted towards MAX_ATTEMPTS). Anything else that goes
 # wrong (an error, a disk that is full for a while, a database that cannot be opened right now) is tried again later,
 # with growing pauses, and never counted (review PC-2).
@@ -69,6 +86,9 @@ class Outcome:
     unknown: list[str] = field(default_factory=list)      # paths of dropped star changes (deck has no such song)
     backup: str = ""
     checked: dict[str, str] = field(default_factory=dict)  # kind looked at -> '' (it can take it) or why it cannot
+    inbox: bool = False                                   # handed over through moum deck's table (D-4)
+    sent: list[tuple[int, str, str]] = field(default_factory=list)   # (outbox id, its value, the value marked as sent)
+    waiting: int = 0                                      # sent changes moum deck has not taken in yet
 
     @property
     def settled(self) -> list[int]:
@@ -103,6 +123,24 @@ def _write_play(conn: sqlite3.Connection, track_id: int, change) -> bool:
         return False
     conn.execute(PLAY_SQL, {"id": track_id, "at": at, "src": PLAYER_SOURCE})
     return True
+
+
+def sent_id(change) -> int | None:
+    """The id of the row in moum deck's table a star change was added as (D-4), None when not sent yet."""
+    if change.kind != "rating":
+        return None
+    try:
+        d = json.loads(change.value) if isinstance(change.value, str) else None
+        v = d.get("sent") if isinstance(d, dict) else None
+    except ValueError:
+        return None
+    return v if isinstance(v, int) and not isinstance(v, bool) and v > 0 else None
+
+
+def _mark_sent(value: str, row_id: int) -> str:
+    d = json.loads(value)
+    d["sent"] = int(row_id)
+    return json.dumps(d)
 
 
 def rating_value(stars: int, base: int | None) -> str:
@@ -163,6 +201,127 @@ def handled(change) -> bool:
     return change.kind in WRITERS and change.attempts < MAX_ATTEMPTS
 
 
+# ---- the hand-over through moum deck's own table (D-4) --------------------------------------------------------------
+INBOX_KINDS = ("play", "rating")
+
+
+def inbox_version(conn: sqlite3.Connection) -> int:
+    """moum deck's ('player_changes', n) in deck_capabilities; 0 when it has none (an older moum deck)."""
+    try:
+        row = conn.execute("SELECT version FROM deck_capabilities WHERE name = ?", (INBOX,)).fetchone()
+        v = row[0] if row else 0
+        return v if isinstance(v, int) and not isinstance(v, bool) else 0
+    except sqlite3.Error:
+        return 0
+
+
+def inbox_ready(db: str | Path) -> bool:
+    """True when moum deck's library takes moum player's changes in its own table (also while it runs). Read-only and
+    quick (UI thread)."""
+    try:
+        conn = connect_ro(Path(db), timeout=0.5)
+    except sqlite3.Error:
+        return False
+    try:
+        return inbox_version(conn) >= INBOX_VERSION
+    finally:
+        conn.close()
+
+
+def _now_utc() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _deliver_inbox(path: Path, todo, out: Outcome) -> Outcome:
+    """Add `todo` to moum deck's player_changes in one short transaction. Raises sqlite3 errors (the caller turns
+    them into BUSY / ERROR)."""
+    from .player_db import path_key
+
+    out.inbox = True
+    todo = [c for c in todo if c.kind in INBOX_KINDS]
+    if not todo:
+        return out
+    conn = sqlite3.connect(path.resolve().as_uri() + "?mode=rw", uri=True, timeout=INBOX_TIMEOUT, isolation_level=None)
+    try:
+        cols = {r[1] for r in conn.execute(f"PRAGMA table_info({INBOX})")}
+        tcols = {r[1] for r in conn.execute("PRAGMA table_info(tracks)")}
+        if not INBOX_COLS <= cols or not {"id", "rel_path"} <= tcols:
+            out.status, out.detail = ERROR, D_INBOX           # tried again later (a deck being updated)
+            return out
+        has_rating = "rating" in tcols
+        deck: dict[str, tuple[str, int]] = {}                 # path key -> (deck's rel_path as it is, deck's stars)
+        for rel, stars in conn.execute(f"SELECT rel_path, {'rating' if has_rating else '0'} FROM tracks"):
+            if isinstance(rel, str) and os.path.isabs(rel):
+                deck.setdefault(path_key(rel), (rel, _stars(stars)))
+        sent = [i for i in (sent_id(c) for c in todo) if i]
+        open_rows = set()
+        for i in range(0, len(sent), 500):
+            part = sent[i:i + 500]
+            open_rows.update(r[0] for r in conn.execute(
+                f"SELECT id FROM {INBOX} WHERE id IN ({','.join('?' * len(part))})", part))
+        rows: list[tuple[object, str, str, str, str]] = []    # (change, kind, rel_path, value, requested_at)
+        plays_seen: set[tuple[str, str]] = set()
+        for c in todo:
+            hit = deck.get(path_key(c.path)) if c.path else None
+            if c.kind == "play":
+                at = deck_time(c.value)
+                if hit is None or not at:
+                    out.dropped.append(c.id)
+                elif (hit[0], at) in plays_seen:             # the same play twice: once
+                    out.done.append(c.id)
+                else:
+                    plays_seen.add((hit[0], at))
+                    rows.append((c, "played", hit[0], at, deck_time(c.created_at) or _now_utc()))
+                continue
+            got = read_rating(c.value)                       # "rating"
+            if got is None or hit is None or not has_rating:
+                out.dropped.append(c.id)
+                if c.path and got is not None:
+                    out.unknown.append(c.path)
+                continue
+            stars, base = got
+            now = hit[1]
+            sid = sent_id(c)
+            if sid is not None:
+                if sid in open_rows:                         # moum deck has not taken it in yet
+                    out.waiting += 1
+                else:                                        # taken in: deck's stars are what they are now
+                    out.done.append(c.id)
+                    out.released.append((c.path, stars, now))
+            elif now == stars:
+                out.done.append(c.id)
+                out.released.append((c.path, stars, now))
+            elif base is not None and now != base:           # moum deck changed them after: deck's stay
+                out.kept.append(c.id)
+                out.released.append((c.path, stars, now))
+            else:
+                rows.append((c, "rating", hit[0], str(stars), deck_time(c.created_at) or _now_utc()))
+        if rows:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                for c, kind, rel, value, at in rows:
+                    cur = conn.execute(f"INSERT INTO {INBOX} (kind, rel_path, value, requested_at) VALUES (?,?,?,?)",
+                                       (kind, rel, value, at))
+                    if kind == "rating":
+                        out.sent.append((c.id, c.value, _mark_sent(c.value, cur.lastrowid)))
+                        out.waiting += 1
+                    else:
+                        out.done.append(c.id)
+                conn.execute("COMMIT")
+            except BaseException:
+                try:
+                    conn.execute("ROLLBACK")
+                except sqlite3.Error:
+                    pass
+                out.done = [i for i in out.done if i not in {r[0].id for r in rows}]
+                out.sent, out.waiting = [], 0
+                raise
+    finally:
+        conn.close()
+    out.status = DELIVERED if out.done or out.kept or out.sent else NOTHING
+    return out
+
+
 # ---- the hand-over --------------------------------------------------------------------------------------------------
 def _deck_ids(conn: sqlite3.Connection) -> dict[str, int]:
     from .player_db import path_key
@@ -192,6 +351,13 @@ def deliver(db: str | Path, configured: str | Path, changes, is_running=None, ba
         if not path.is_file():
             out.status, out.detail = NO_DB, D_NODB                 # no library (yet): kept, not counted
             return out
+        if inbox_ready(path):                                       # moum deck 5: its own table (D-4)
+            try:
+                return _deliver_inbox(path, todo, out)
+            except sqlite3.OperationalError as exc:
+                if "locked" in str(exc).lower() or "busy" in str(exc).lower():
+                    raise DeckBusy(str(exc)) from exc
+                raise
         why = check_database(path)
         if why and "locked" in why.lower():                         # someone holds the database: wait, not a failure
             out.status, out.detail = BUSY, why
@@ -270,9 +436,11 @@ def deliver(db: str | Path, configured: str | Path, changes, is_running=None, ba
     except DeckBusy as exc:
         out.status, out.detail = BUSY, str(exc)
         out.done, out.dropped, out.failed, out.kept, out.released = [], [], [], [], []
+        out.sent, out.unknown, out.waiting = [], [], 0
         return out
     except Exception as exc:  # noqa: BLE001 - a worker thread never takes the window down
         logger.warning("moum deck hand-over failed", exc_info=True)
         out.status, out.detail = ERROR, f"{type(exc).__name__}: {exc}"
         out.done, out.dropped, out.failed, out.kept, out.released = [], [], [], [], []   # tried again later (PC-2)
+        out.sent, out.unknown, out.waiting = [], [], 0
         return out
