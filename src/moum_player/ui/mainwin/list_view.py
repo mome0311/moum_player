@@ -246,7 +246,9 @@ class ListViewMixin:
         hidden = not self.settings.get("show_bpm_key")
         for k in OPTIONAL:
             off = hidden and k in ("bpm", "key")
-            a = add_action(m, {"album": tr("Album"), "bpm": tr("BPM"), "key": tr("Key"), "src": tr("Source"), "added": tr("Added"),
+            a = add_action(m, {"album": tr("Album"), "genre": tr("Genre"), "year": tr("Year"),
+                               "albumartist": tr("Album artist"), "composer": tr("Composer"),
+                               "comment": tr("Comment"), "format": tr("File format"), "bpm": tr("BPM"), "key": tr("Key"), "src": tr("Source"), "added": tr("Added"),
                                "label": tr("Label"), "cat": tr("Catalog #"), "bought": tr("Purchased"),
                                "price": tr("Price"), "plays": tr("Plays"), "played": tr("Last played"),
                                "skips": tr("Skips"), "rating": tr("Rating")}[k],

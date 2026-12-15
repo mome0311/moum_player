@@ -1825,3 +1825,9 @@ JA.update({
     "The playlist could not be deleted: {detail}": "プレイリストを削除できませんでした: {detail}",
     "The moum player library cannot be changed right now.": "いまは moum player のライブラリを変更できません。",
 })
+
+# ---- U-8: more columns (genre, year, album artist, composer, comment, file format) ---------------------------------
+JA.update({
+    "File format": "ファイル形式",
+    "GENRE": "ジャンル", "YEAR": "年", "ALBUM ARTIST": "アルバムアーティスト", "COMPOSER": "作曲者", "COMMENT": "コメント",
+})

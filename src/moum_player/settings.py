@@ -24,7 +24,8 @@ DEFAULTS: dict = {
     "sort_desc": False,
     "album_sort": "new",       # Albums grid: new | old (date added) | az
     "display_scale": 100,      # 80 / 90 / 100 / 110 / 125 (%), multiplied with the OS scale
-    "columns": {"album": True, "bpm": True, "key": True, "src": False, "added": True,   # the Columns popover
+    "columns": {"album": True, "genre": False, "year": False, "albumartist": False, "composer": False,
+                "comment": False, "format": False, "bpm": True, "key": True, "src": False, "added": True,   # the Columns popover
                 "label": False, "cat": False, "bought": False, "price": False, "plays": False, "played": False,
                 "skips": False, "rating": False},
     "grid_mode": "grid",       # Albums / Artists / Playlists: grid | list

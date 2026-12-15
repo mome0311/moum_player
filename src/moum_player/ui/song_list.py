@@ -28,6 +28,12 @@ COLUMNS = (
     ("title", "TITLE", 2.2, False, "title"),
     ("artist", "ARTIST", 1.4, False, "artist"),
     ("album", "ALBUM", 1.4, False, "album"),
+    ("genre", "GENRE", 1.0, False, "genre"),
+    ("year", "YEAR", 48, True, "year"),
+    ("albumartist", "ALBUM ARTIST", 1.2, False, "albumartist"),
+    ("composer", "COMPOSER", 1.2, False, "composer"),
+    ("comment", "COMMENT", 1.4, False, "comment"),
+    ("format", "FORMAT", 64, False, "format"),
     ("time", "TIME", 52, True, "duration"),
     ("bpm", "BPM", 48, True, "bpm"),
     ("key", "KEY", 40, False, "key"),
@@ -42,9 +48,10 @@ COLUMNS = (
     ("skips", "SKIPS", 48, True, "skips"),
     ("rating", "RATING", 76, False, "rating"),
 )
-OPTIONAL = ("album", "bpm", "key", "src", "added", "label", "cat", "bought", "price", "plays", "played",
+OPTIONAL = ("album", "genre", "year", "albumartist", "composer", "comment", "format", "bpm", "key", "src", "added", "label", "cat", "bought", "price", "plays", "played",
             "skips", "rating")   # the Columns popover
-DEFAULT_COLS = {"album": True, "bpm": True, "key": True, "src": False, "added": True,
+DEFAULT_COLS = {"album": True, "genre": False, "year": False, "albumartist": False, "composer": False,
+                "comment": False, "format": False, "bpm": True, "key": True, "src": False, "added": True,
                 "label": False, "cat": False, "bought": False, "price": False, "plays": False, "played": False,
                 "skips": False, "rating": False}
 STAR_W = 14                        # one star of the RATING column (px); a click on the n-th star gives n stars
@@ -262,6 +269,14 @@ class SongDelegate(QStyledItemDelegate):
                 v = t.key if show else DASH
                 self._text(p, cell, v, theme.font(14, 500), "SOFT" if not show else ("MUTE" if t.key_prov else "INK"),
                            False)
+            elif key == "year":
+                self._text(p, cell, str(t.year) if t.year else DASH, theme.font(13, 500, tnum=True),
+                           "MUTE" if t.year else "SOFT", True)
+            elif key in ("genre", "albumartist", "composer", "comment", "format"):
+                v = {"genre": t.genre, "albumartist": t.album_artist, "composer": t.composer,
+                     "comment": " ".join((t.comment or "").split()),
+                     "format": (t.file_format or "").upper()}[key]
+                self._text(p, cell, v or DASH, theme.font(13, 500), "MUTE" if v else "SOFT", False)
             elif key == "src":
                 name = source_label(t.source)
                 self._text(p, cell, name or DASH, theme.font(13, 500), "MUTE" if name else "SOFT", False)
