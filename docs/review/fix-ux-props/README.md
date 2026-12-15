@@ -31,7 +31,7 @@
 - 画面: `docs/screenshots/fix-ux-props/`（ダークテーマ・日本語。前 = 3f5edc8、後 = このブランチ）。
   `before-playlists` / `after-playlists`、`after-song-menu`、`before-edit-properties` / `after-edit-properties`。
   オフスクリーン描画のため、右クリックのサブメニューは親メニューに少し重なって写っています（実機では右に開きます）。日本語の文字はこの環境の代替フォントです。
-- テスト: `QT_QPA_PLATFORM=offscreen python -m pytest -q -p no:cacheprovider`。追加: `tests/test_ux_playlists.py`（10件）、`tests/test_ux_props.py`（2件追加）。
+- テスト: `QT_QPA_PLATFORM=offscreen python -m pytest -q -p no:cacheprovider`。追加: `tests/test_ux_playlists.py`（9件）、`tests/test_ux_props.py`（2件追加）。
 - 古い画面・メニューの並びを前提にしていた6件のテストを新しい並びに直した（test_ui_u1 ×2、test_ui_u2、test_ui_u3、test_ux_mainwin、test_brushup_a）。
 
 ## 既知の失敗（クラウド環境のフォントによる。main でも同じ）
