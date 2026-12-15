@@ -43,6 +43,37 @@ def test_closing_during_a_cover_download_saves_the_covers_but_writes_no_file(qtb
     assert started_jobs == []                                         # no new job while closing
     covered = [t for t in win.cache.tracks if win._key(t) in win._ov and win._ov[win._key(t)].artwork_id]
     assert covered                                                    # the downloaded covers are in player.db
+    # review W5: the files that did not get their cover are kept for Edit > Write tags to files..., listed first
+    from moum_player.library.player_db import path_key
+    keys = {path_key(t.path) for t in covered}
+    assert win.tags_pending and win.tags_pending <= keys
+    again = build(qtbot)                                              # the next start
+    assert again.tags_pending == win.tags_pending
+    again.close()
+
+
+def test_covers_put_into_the_files_are_not_left_listed(qtbot, tmp_path, deck_db_path, monkeypatch):
+    """Review W5: a cover download that puts the covers into the files leaves nothing in the list."""
+    _lib_with_covered_album(tmp_path, deck_db_path)
+    f = StoreFake()
+    monkeypatch.setattr(online_tools, "FETCHER", lambda: f)
+    win = build(qtbot)
+    win.open_find_covers()
+    online_tools.wait(win)
+    panel = win.overlay.panel
+    panel.embed.setChecked(True)
+    panel.bar.btn.click()
+    online_tools.wait(win)
+    assert panel.picks()
+    files = sorted((tmp_path / "m").iterdir())
+    before = {p: sha(p) for p in files}
+    panel.save_btn.click()
+    online_tools.wait(win)
+    win.wait_jobs()
+    qtbot.waitUntil(lambda: win.overlay is None, timeout=5000)
+    assert {p: sha(p) for p in files} != before                       # the covers are in the files
+    assert win.tags_pending == set()
+    win.close()
 
 
 def test_no_progress_job_starts_while_closing(qtbot):

@@ -14,7 +14,7 @@ from PySide6.QtGui import QImage
 
 from ..library import cover_fetch, overrides, tag_suggest
 from ..library.online_lookup import OfflineError, default_fetcher
-from ..library.player_db import Override, PlayerDBError
+from ..library.player_db import Override, PlayerDBError, path_key
 from .bg_job import busy, leave, open_panel
 from .i18n import tr, trn
 from .net_errors import friendly
@@ -378,6 +378,11 @@ def apply_covers(win, got: list, embed: bool = False, background: bool = False, 
             text += " " + note
         win.show_toast(text, 9000, actions=[("Undo", lambda: undo(embedded), True)], dot="ACC", kind="covers")
 
+    if background and to_embed:
+        # listed in Edit > Write tags to files... until the files have the cover: closing (below), a stop or
+        # another task in the way leaves the rest there, listed first next time (review W5)
+        keys = {path_key(p) for p, _d in to_embed}
+        win.tags_pending |= keys
     if background and to_embed and getattr(win, "_shutdown_done", False):
         # moum player is closing (the download was waited for): the covers are in player.db; no file is started
         # now - a job started here would be stopped after a few files (review W4)
@@ -398,6 +403,7 @@ def apply_covers(win, got: list, embed: bool = False, background: bool = False, 
                 logger.warning("embedding covers failed: %s", r)
                 toast([])
             else:
+                win.tags_pending -= keys & {path_key(p) for p, _o in r[0]}
                 toast(r[0], r[1])
 
         run_in_overlay(win, tr("Find missing covers"), tr("Putting the cover into the files…"), work, done, back_to)

@@ -29,7 +29,8 @@ class EditingMixin:
 
     @property
     def tags_pending(self) -> set[str]:
-        """Path keys of songs edited while another task was running, so their tags were not written then.
+        """Path keys of songs whose tags are not in their files yet: edited while another task was running, or a
+        downloaded cover that moum player was closing before it could put into the file (review W5).
         Edit › Write tags to files… lists them first. Kept in player.db, so the list outlives a restart."""
         return self._tags_pending
 

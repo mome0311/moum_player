@@ -145,7 +145,8 @@ class WriteTagsPanel(Panel):
 
     def set_preview(self, items: list, unreadable: int = 0, pending: set | None = None) -> None:
         """items: [(track, diff)] - the songs whose file differs from the library. pending: path keys of songs
-        edited while another task was running (their tags were not written then): listed first (review E4)."""
+        whose tags were not written to the file then (edited while another task was running, or a downloaded cover
+        while moum player was closing): listed first (review E4, W5)."""
         self.state = "preview"
         first, rest = [], []
         for it in items:
@@ -166,8 +167,10 @@ class WriteTagsPanel(Panel):
         self._sub(trn("{n} song differs from its file.", "{n} songs differ from their files.", n))
         notes = []
         if first:
-            notes.append(trn("{n} song edited while another task was running is listed first.",
-                             "{n} songs edited while another task was running are listed first.", len(first)))
+            notes.append(trn("{n} song whose tags could not be written to its file earlier (another task was running, "
+                             "or moum player was closing) is listed first.",
+                             "{n} songs whose tags could not be written to their files earlier (another task was "
+                             "running, or moum player was closing) are listed first.", len(first)))
         if unreadable:
             notes.append(tr("{n} file(s) could not be read.", n=unreadable))
         self.status.setText(" ".join(notes))
