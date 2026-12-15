@@ -209,3 +209,61 @@ def test_a_new_playlist_is_queued_for_deck_and_not_when_the_setting_is_off(qtbot
     win._queue_playlist(pid2)
     assert all(c.playlist_id != pid2 for c in win.pdb.deck_changes())
     win.close()
+
+
+# ---- review follow-ups (fix/ux-select-playlists) ---------------------------------------------------------------
+def test_a_song_in_the_list_twice_goes_from_the_selected_place(qtbot, lib):
+    win = build(qtbot)
+    a, b = track(win, "Song 0"), track(win, "Song 1")
+    pid = make(win, "Twice", [a, b, a])
+    win.open_player_playlist(pid)
+    win.songs_pane.selectRow(2) if hasattr(win.songs_pane, "selectRow") else win.songs_pane.setCurrentIndex(
+        win.songs_pane.tmodel.index(2))
+    assert win.songs_pane.selected_rows() == [2]
+    win.remove_from_player_playlist(win.songs_pane.selected_tracks())
+    assert [t.id for t in win.player_playlist_tracks(pid)] == [a.id, b.id]        # not [b, a]
+    win.close()
+
+
+def test_move_up_steps_over_a_song_that_is_not_shown(qtbot, lib):
+    win = build(qtbot)
+    a, b = track(win, "Song 0"), track(win, "Song 1")
+    pid = win.pdb.create_playlist("Gap")
+    win.pdb.set_playlist_paths(pid, [a.path, "C:/not/in/the/library.flac", b.path])
+    win._playlists_changed()
+    win.open_player_playlist(pid)
+    win.move_in_player_playlist(b, -1, 1)
+    assert [t.id for t in win.player_playlist_tracks(pid)] == [b.id, a.id]
+    assert win.pdb.playlist_paths(pid)[1] == "C:/not/in/the/library.flac"        # the hidden one did not move
+    win.close()
+
+
+def test_an_undone_delete_comes_back_in_its_place_and_del_is_named_for_the_playlist(qtbot, lib):
+    win = build(qtbot)
+    a = track(win, "Song 0")
+    p1, p2, p3 = (make(win, n, [a]) for n in ("One", "Two", "Three"))
+    win.delete_player_playlist(p2)
+    win._undo_delete_playlist("Two", [a.path], 1)
+    assert [n for _i, n, _t in win.player_playlists()] == ["One", "Two", "Three"]
+    win.open_player_playlist(p1)
+    win._sync_actions()
+    assert win.actions_by_name["remove"].text() == "Remove from this playlist"   # Del leaves the playlist only
+    win.set_view("songs")
+    win._sync_actions()
+    assert win.actions_by_name["remove"].text() == "Remove from library"
+    win.close()
+
+
+def test_playlists_deleted_while_sending_was_off_are_deleted_in_deck_when_it_is_on_again(qtbot, lib):
+    win = build(qtbot)
+    pid = make(win, "Gone soon", [track(win, "Song 0")])
+    win._queue_playlist(pid)
+    assert win.settings.get("deck_sent_playlist_ids") == [pid]
+    win.pdb.deck_changes()
+    win.settings.set("deck_send_playlists", False)
+    win.delete_player_playlist(pid)                                             # nothing is queued while off
+    win.settings.set("deck_send_playlists", True)
+    win.requeue_player_playlists()
+    kinds = [(c.kind, c.playlist_id) for c in win.pdb.deck_changes()]
+    assert ("playlist_delete", pid) in kinds and win.settings.get("deck_sent_playlist_ids") == []
+    win.close()

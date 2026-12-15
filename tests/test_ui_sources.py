@@ -103,8 +103,9 @@ def test_albums_sorted_by_date_added(qtbot, tmp_path, deck_db_path):
     win.set_album_sort("old")
     assert [c.title for c in win.grid.cmodel.cards] == ["Alb Z", "Alb X", "Alb Y"]
     assert win.settings.get("album_sort") == "old" and pg.album_sort_btn.text() == "Oldest first"
-    pg.album_sort_btn.click()                                     # the menu lists the three orders
-    assert [a.text() for a in win._open_popup.actions()] == ["Newest first", "Oldest first", "Name (A–Z)"]
+    pg.album_sort_btn.click()                                     # the menu lists the orders
+    assert [a.text() for a in win._open_popup.actions()] == ["Newest first", "Oldest first", "Name (A–Z)", "Artist (A–Z)", "Year (newest first)",
+                                                         "Year (oldest first)"]
     win._open_popup.actions()[2].trigger()
     assert [c.title for c in win.grid.cmodel.cards] == ["Alb X", "Alb Y", "Alb Z"]
     win.set_view("songs")

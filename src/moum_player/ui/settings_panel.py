@@ -1135,9 +1135,10 @@ class SettingsPanel(QWidget):
             self._deck_plays_row(),
             self._deck_stars_row(),
             self._deck_playlists_row(),
-            Row(tr("moum player writes nothing to the moum deck database except the folders of imported songs "
-                   "(only while Add imported folders to moum deck is on), and, only while moum deck is closed, the "
-                   "new place of songs it moved, the songs it played and the stars given in moum player."), info=True),
+            Row(tr("What moum player gives to moum deck (while moum deck is closed; each one can be switched off above):\n"
+                   "• The folders of the songs you import\n• The new place of songs it moved\n• Plays\n• Stars\n"
+                   "• The playlists you make in moum player\n"
+                   "Nothing else in moum deck's database is changed."), info=True),
         ]
         return rows
 

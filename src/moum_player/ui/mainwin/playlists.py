@@ -127,7 +127,7 @@ class PlaylistMixin:
         if why or not self.pdb.writable:
             self.show_toast(why or tr("The moum player library cannot be changed right now."), 6000, dot="WARN")
             return
-        name, paths = got[0].name, [x for x, _t in got[1]]
+        name, paths, at = got[0].name, [x for x, _t in got[1]], got[0].position
         try:
             self.pdb.delete_playlist(pid)
         except PlayerDBError as exc:
@@ -138,12 +138,13 @@ class PlaylistMixin:
             self.view, self.filter = "playlists", None
         self._playlists_changed()
         self.show_toast(tr("Deleted “{name}”. The songs stay in the library.", name=name), 9000,
-                        actions=[("Undo", lambda: self._undo_delete_playlist(name, paths), True)], dot="ACC",
+                        actions=[("Undo", lambda: self._undo_delete_playlist(name, paths, at), True)], dot="ACC",
                         kind="removed")
 
-    def _undo_delete_playlist(self, name: str, paths: list[str]) -> None:
+    def _undo_delete_playlist(self, name: str, paths: list[str], index: int | None = None) -> None:
+        """The playlist comes back where it was in the list (not at the end)."""
         try:
-            pid = self.pdb.create_playlist(name)
+            pid = self.pdb.create_playlist(name, index=index)
             self.pdb.set_playlist_paths(pid, paths)
         except PlayerDBError:
             logger.warning("playlist not restored", exc_info=True)
@@ -171,8 +172,13 @@ class PlaylistMixin:
         self.show_toast(trn("Added {n} song to “{name}”.", "Added {n} songs to “{name}”.", n, name=name), 4000,
                         dot="ACC")
 
+    def _shown_places(self, pid: int) -> list[int]:
+        """The place in the playlist of each row on its page (songs missing from the library have no row)."""
+        return [i for i, (_x, t) in enumerate(self._ppl[pid][1]) if t is not None]
+
     def remove_from_player_playlist(self, tracks: list[lm.Track] | None = None) -> None:
-        """On a playlist page: take the selected songs out of the playlist (not out of the library)."""
+        """On a playlist page: take the selected songs out of the playlist (not out of the library). A song that is
+        in the list twice goes from the place that was selected."""
         f = self.filter
         if not f or f[0] != "pp" or f[1] not in self._ppl or self.overlay is not None:
             return
@@ -182,12 +188,18 @@ class PlaylistMixin:
         pid = f[1]
         items = [x for x, _t in self._ppl[pid][1]]
         before = list(items)
-        for t in tracks:                                   # one place per selected song
-            key = path_key(t.path)
-            for i, x in enumerate(items):
-                if path_key(x) == key:
-                    del items[i]
-                    break
+        places = self._shown_places(pid)
+        rows = self._selected_rows_of(tracks)
+        if rows is not None and all(r < len(places) for r in rows):
+            for i in sorted({places[r] for r in rows}, reverse=True):
+                del items[i]
+        else:                                              # no row to go by: the first place of each song
+            for t in tracks:
+                key = path_key(t.path)
+                for i, x in enumerate(items):
+                    if path_key(x) == key:
+                        del items[i]
+                        break
         if items == before:
             return
         name = self.player_playlist_name(pid)
@@ -203,6 +215,17 @@ class PlaylistMixin:
                         actions=[("Undo", lambda: self._set_playlist_paths(pid, before), True)], dot="ACC",
                         kind="removed")
 
+    def _selected_rows_of(self, tracks: list[lm.Track]) -> list[int] | None:
+        """The selected rows of the list on screen, when they are exactly `tracks`."""
+        pane = getattr(self, "songs_pane", None)
+        try:
+            rows = pane.selected_rows() if pane is not None and self.page.page() == "songs" else None
+        except AttributeError:
+            return None
+        if rows and [pane.tmodel.tracks[r] for r in rows] == list(tracks):
+            return rows
+        return None
+
     def _set_playlist_paths(self, pid: int, paths: list[str]) -> None:
         try:
             self.pdb.set_playlist_paths(pid, paths)
@@ -212,21 +235,25 @@ class PlaylistMixin:
         self._queue_playlist(pid)
         self._playlists_changed()
 
-    def move_in_player_playlist(self, track: lm.Track, delta: int) -> None:
-        """Move one song a place up (-1) or down (+1) in the playlist shown."""
+    def move_in_player_playlist(self, track: lm.Track, delta: int, row: int | None = None) -> None:
+        """Move one song a place up (-1) or down (+1) in the playlist shown: it swaps with the song that is shown
+        next to it (songs missing from the library are not shown, so they are stepped over)."""
         f = self.filter
         if not f or f[0] != "pp" or f[1] not in self._ppl or not self.pdb.writable:
             return
         pid = f[1]
         items = [x for x, _t in self._ppl[pid][1]]
-        key = path_key(track.path)
-        shown = [i for i, (x, t) in enumerate(self._ppl[pid][1]) if t is not None and path_key(x) == key]
-        if not shown:
+        places = self._shown_places(pid)
+        if row is None or not 0 <= row < len(places):
+            key = path_key(track.path)
+            rows = [r for r, i in enumerate(places) if path_key(items[i]) == key]
+            if not rows:
+                return
+            row = rows[0]
+        r2 = row + delta
+        if not 0 <= r2 < len(places):
             return
-        i = shown[0]
-        j = i + delta
-        if not 0 <= j < len(items):
-            return
+        i, j = places[row], places[r2]
         items[i], items[j] = items[j], items[i]
         self._set_playlist_paths(pid, items)
 
@@ -245,6 +272,7 @@ class PlaylistMixin:
         except PlayerDBError:
             logger.debug("deck playlist not queued", exc_info=True)
             return
+        self._remember_sent_playlist(pid, True)
         self._kick_deck_outbox()
 
     def _queue_playlist_delete(self, pid: int) -> None:
@@ -258,7 +286,18 @@ class PlaylistMixin:
         except PlayerDBError:
             logger.debug("deck playlist delete not queued", exc_info=True)
             return
+        self._remember_sent_playlist(pid, False)
         self._kick_deck_outbox()
+
+    def _remember_sent_playlist(self, pid: int, sent: bool) -> None:
+        """Which playlists moum deck has been given (their ids), so one deleted while sending was off can be taken
+        out of moum deck when sending is on again."""
+        ids = [i for i in self.settings.get("deck_sent_playlist_ids") if i != pid]
+        if sent:
+            ids.append(pid)
+        if ids != self.settings.get("deck_sent_playlist_ids"):
+            self.settings.set("deck_sent_playlist_ids", ids)
+            self.settings.save()
 
     def _kick_deck_outbox(self) -> None:
         ob = getattr(self, "deck_outbox", None)
@@ -276,6 +315,8 @@ class PlaylistMixin:
     def requeue_player_playlists(self) -> None:
         """moum deck's library was read again with other songs (a rescan): a song it did not have before is skipped by
         moum deck until the playlist is sent again, so every playlist is sent again."""
+        for pid in [i for i in self.settings.get("deck_sent_playlist_ids") if i not in self._ppl]:
+            self._queue_playlist_delete(pid)               # made, sent, then deleted while sending was off
         for pid in list(self._ppl):
             self._queue_playlist(pid)
 

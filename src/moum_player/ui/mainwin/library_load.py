@@ -25,6 +25,9 @@ from .common import OWN_ID_BASE
 logger = logging.getLogger(__name__)
 
 
+ALBUM_SORT_KEYS = ("new", "old", "az", "artist", "year", "year_old")
+
+
 class LibraryMixin:
     # ==== library ===============================================================================================
     def deck_db_path(self) -> Path:
@@ -291,7 +294,7 @@ class LibraryMixin:
 
     def album_sort(self) -> str:
         o = self.settings.get("album_sort")
-        return o if o in ("new", "old", "az") else "new"
+        return o if o in ALBUM_SORT_KEYS else "new"
 
     def albums(self) -> list[lm.AlbumInfo]:
         """Albums in the order picked on the Albums page: by the date the album was added (its first
@@ -301,6 +304,12 @@ class LibraryMixin:
         order = self.album_sort()
         if order == "az":
             return list(albums)
+        if order == "artist":                               # A-Z by the artist shown on the card, then the name
+            return sorted(albums, key=lambda a: (a.artist == "", a.artist.casefold(), a.name.casefold()))
+        if order in ("year", "year_old"):                   # songs with no year last, either way
+            have = sorted((a for a in albums if a.year), key=lambda a: (a.year, a.name.casefold()),
+                          reverse=order == "year")
+            return have + [a for a in albums if not a.year]
 
         def added(a: lm.AlbumInfo):
             dates = [t.added_at for t in a.tracks if t.added_at]
@@ -309,7 +318,7 @@ class LibraryMixin:
 
     def _album_sort_menu(self) -> None:
         from ..library_page import ALBUM_SORTS
-        m = PopupMenu("checks", self, width=200)
+        m = PopupMenu("checks", self, width=220)
         cur = self.album_sort()
         for k, label in ALBUM_SORTS.items():
             a = add_action(m, tr(label), checkable=True, checked=k == cur)
@@ -317,11 +326,11 @@ class LibraryMixin:
         btn = self.page.album_sort_btn
         g = btn.mapToGlobal(QPoint(btn.width(), btn.height() + px(8)))
         m.adjustSize()
-        m.popup_at(QPoint(g.x() - px(200), g.y()))
+        m.popup_at(QPoint(g.x() - px(220), g.y()))
         self._open_popup = m
 
     def set_album_sort(self, order: str) -> None:
-        if order in ("new", "old", "az") and order != self.album_sort():
+        if order in ALBUM_SORT_KEYS and order != self.album_sort():
             self.settings.set("album_sort", order)
             self.refresh()
 

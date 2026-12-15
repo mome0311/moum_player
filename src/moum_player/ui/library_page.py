@@ -17,7 +17,8 @@ from .widgets import Banner, Chip, Heading, IconButton, PillButton, SearchBox, S
 
 
 # Albums grid order: key -> label
-ALBUM_SORTS = {"new": "Newest first", "old": "Oldest first", "az": "Name (A–Z)"}   # English keys: shown via tr()
+ALBUM_SORTS = {"new": "Newest first", "old": "Oldest first", "az": "Name (A–Z)", "artist": "Artist (A–Z)",
+               "year": "Year (newest first)", "year_old": "Year (oldest first)"}   # English keys: shown via tr()
 
 
 class AlbumHero(QWidget):
@@ -221,7 +222,7 @@ class LibraryPage(QWidget):
         # Albums grid order (newest added / oldest added / name): a pill opening a small menu
         self.album_sort_btn = PillButton(tr(ALBUM_SORTS["new"]), 40, (16, 14), "TILE", "INK", hover="RAISED",
                                          size=13)
-        self.album_sort_btn.setToolTip(tr("Order of the albums: by date added (newest or oldest first) or by name"))
+        self.album_sort_btn.setToolTip(tr("Order of the albums: by date added, name, artist or year"))
         self.album_sort_btn.hide()
         hl.addWidget(self.album_sort_btn)
         # the Playlists page: make one of your own (also Ctrl N, and in the sidebar)
@@ -270,8 +271,11 @@ class LibraryPage(QWidget):
     def page(self) -> str:
         return self.PAGES[self.stack.currentIndex()]
 
-    def set_header(self, title: str, sub: str, back: bool, chip: str | None, songs_like: bool, grid_like: bool) -> None:
+    def set_header(self, title: str, sub: str, back: bool, chip: str | None, songs_like: bool, grid_like: bool,
+                   heading: bool = True) -> None:
+        """`heading` False: only the back button on the left (an album's own page has its name in the hero)."""
         self.heading.set_lines(title, sub)
+        self.heading.setVisible(heading)
         self.back_btn.setVisible(back)
         self.chip.setVisible(bool(chip))
         if chip:

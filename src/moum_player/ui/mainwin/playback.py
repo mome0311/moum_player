@@ -106,9 +106,9 @@ class PlaybackMixin:
             add_action(m, tr("Remove from this playlist"), lambda: self.remove_from_player_playlist(tracks),
                        key_text="Del", enabled=self.pdb.writable)
             if len(tracks) == 1:
-                add_action(m, tr("Move up in the playlist"), lambda: self.move_in_player_playlist(t, -1),
+                add_action(m, tr("Move up in the playlist"), lambda: self.move_in_player_playlist(t, -1, row),
                            enabled=self.pdb.writable)
-                add_action(m, tr("Move down in the playlist"), lambda: self.move_in_player_playlist(t, 1),
+                add_action(m, tr("Move down in the playlist"), lambda: self.move_in_player_playlist(t, 1, row),
                            enabled=self.pdb.writable)
         m.addSeparator()
         self._stars_menu(m, tracks)
@@ -129,7 +129,9 @@ class PlaybackMixin:
         m.addSeparator()
         add_action(m, tr("Show in folder"), lambda: self._reveal(t.path))
         m.addSeparator()
-        add_action(m, tr("Remove from library"), lambda: self.remove_from_library(tracks), key_text="Del")
+        on_pl = bool(self.filter and self.filter[0] == "pp")      # Del is "Remove from this playlist" up there
+        add_action(m, tr("Remove from library"), lambda: self.remove_from_library(tracks, from_library=True),
+                   key_text="" if on_pl else "Del")
         m.popup_at(gpos)
         self._open_popup = view._open_menu = m
 

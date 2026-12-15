@@ -59,3 +59,21 @@ def test_the_columns_menu_lists_them_and_japanese_headers_exist(qtbot, lib):
         if c[0] in NEW:
             assert c[1] in i18n_ja.JA, c[1]
     win.close()
+
+
+# ---- U-16 / U-20 / U-21 -------------------------------------------------------------------------------------------
+def test_albums_sort_by_artist_and_year_and_a_short_total_reads_0_24(qtbot, lib):
+    from moum_player.ui.mainwin.common import total_text
+    assert total_text(24) == "0:24" and total_text(0) == "0 min" and total_text(180) == "3 min"
+    win = build(qtbot)
+    win.set_album_sort("artist")
+    names = [(a.artist.casefold(), a.name.casefold()) for a in win.albums()]
+    assert names == sorted(names)
+    win.set_album_sort("year")
+    years = [a.year for a in win.albums()]
+    assert years == sorted((y for y in years if y), reverse=True) + [y for y in years if not y]
+    win.set_album_sort("year_old")
+    years = [a.year for a in win.albums() if a.year]
+    assert years == sorted(years)
+    assert win.settings.get("album_sort") == "year_old"
+    win.close()

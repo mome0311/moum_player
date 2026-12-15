@@ -22,7 +22,7 @@ DEFAULTS: dict = {
     "last_view": "songs",
     "sort_key": "artist",      # the mock-up's default order (artist, album, track number)
     "sort_desc": False,
-    "album_sort": "new",       # Albums grid: new | old (date added) | az
+    "album_sort": "new",       # Albums grid: new | old (date added) | az | artist | year | year_old
     "display_scale": 100,      # 80 / 90 / 100 / 110 / 125 (%), multiplied with the OS scale
     "columns": {"album": True, "genre": False, "year": False, "albumartist": False, "composer": False,
                 "comment": False, "format": False, "bpm": True, "key": True, "src": False, "added": True,   # the Columns popover
@@ -78,6 +78,7 @@ DEFAULTS: dict = {
     "deck_auto_relink": True,  # moum deck › re-point moum deck's rows of songs moum player moved (library/deck_relink.py)
     "deck_send_plays": True,   # moum deck › hand moum player's plays to moum deck's play history (library/deck_outbox.py)
     "deck_playlist_sync_count": 0,   # how many songs moum deck's library had when the playlists were last sent again
+    "deck_sent_playlist_ids": [],   # ids of the playlists moum deck was given (to delete the ones removed while sending was off)
     "deck_send_playlists": True,   # moum deck › hand moum player's own playlists to moum deck (player_changes, moum deck 5)
     "deck_send_ratings": True,   # moum deck › give the stars set in moum player to moum deck too (library/deck_outbox.py)
     "last_rescan": "",         # ISO time of the last Rescan library
@@ -236,6 +237,9 @@ class Settings:
         from .library import skip_folders
         v = self.data["skip_folder_names"]
         self.data["skip_folder_names"] = skip_folders.clean(v) if isinstance(v, list) else list(skip_folders.DEFAULT_NAMES)
+        ids = self.data["deck_sent_playlist_ids"]
+        self.data["deck_sent_playlist_ids"] = sorted({i for i in ids if isinstance(i, int) and not isinstance(i, bool)}) \
+            if isinstance(ids, list) else []
         dev = self.data["output_device"]
         if dev is not None and not (isinstance(dev, dict) and isinstance(dev.get("name"), str)):
             self.data["output_device"] = None

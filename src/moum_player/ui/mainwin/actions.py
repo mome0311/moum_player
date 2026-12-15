@@ -189,6 +189,8 @@ class ActionsMixin:
         A["convert"].setEnabled(self.pdb.writable and bool(self._selected_tracks()))
         A["import_cd"].setEnabled(self.pdb.writable)
         A["remove"].setEnabled(bool(self._selected_tracks()))
+        on_pl = bool(self.filter and self.filter[0] == "pp")      # Del on my playlist's page leaves the playlist only
+        A["remove"].setText(tr("Remove from this playlist") if on_pl else tr("Remove from library"))
         A["album_info_selected"].setEnabled(bool(self.selected_album_keys()))
         A["copy"].setEnabled(bool(self._selected_tracks()))
         sel = self._selected_tracks()

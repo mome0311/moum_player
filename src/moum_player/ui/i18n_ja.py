@@ -362,8 +362,8 @@ JA = {
     "Nothing to add.": "追加するものはありません。",
     "Hot cues and loops set in moum deck, on the seek bar. Editing happens in moum deck.":
         "moum deck で打ったホットキューとループを再生バーに表示します。編集は moum deck で行います。",
-    "Order of the albums: by date added (newest or oldest first) or by name":
-        "アルバムの並び順：追加日（新しい順・古い順）または名前順",
+    "Order of the albums: by date added, name, artist or year":
+        "アルバムの並び順：追加日・名前・アーティスト・年",
     # E: purchase details / health check
     "Kept in the moum player library only (not written to the files).":
         "moum player のライブラリにだけ保存します（ファイルには書き込みません）。",
@@ -1045,6 +1045,7 @@ JA.update({
     "Grid": "グリッド", "List": "リスト", "Clear search": "検索をクリア", "More": "その他",
     "Add folder…": "フォルダーを追加…", "Import from moum deck": "moum deck から取り込む",
     "Newest first": "新しい順", "Oldest first": "古い順", "Name (A–Z)": "名前順",
+    "Artist (A–Z)": "アーティスト順", "Year (newest first)": "年（新しい順）", "Year (oldest first)": "年（古い順）",
     "TITLE": "タイトル", "ARTIST": "アーティスト", "ALBUM": "アルバム", "TIME": "時間", "BPM": "BPM", "KEY": "キー",
     "SOURCE": "購入元", "ADDED": "追加日", "LABEL": "レーベル", "CAT#": "カタログ番号", "PURCHASED": "購入日",
     "PRICE": "価格", "Source": "購入元", "Added": "追加日", "Catalog #": "カタログ番号", "Purchased": "購入日",
@@ -1599,12 +1600,15 @@ JA.update({
     "(if it is open, as soon as it is closed).":
         "moum player で曲のファイルを動かしたとき、moum deck が閉じていれば、moum deck の曲の場所も自動で更新します。"
         "開いているときは、閉じたあとすぐに更新します。",
-    "moum player writes nothing to the moum deck database except the folders of imported songs (only while Add "
-    "imported folders to moum deck is on), and, only while moum deck is closed, the new place of songs it moved, the "
-    "songs it played and the stars given in moum player.":
-        "moum player が moum deck のデータベースに書き込むのは、取り込んだ曲のフォルダー"
-        "（「取り込んだフォルダーを moum deck に追加」がオンのときのみ）と、moum deck が閉じているときの"
-        "動かした曲の新しい場所・再生した曲・moum player で付けた評価だけです。",
+    "What moum player gives to moum deck (while moum deck is closed; each one can be switched off above):\n"
+    "• The folders of the songs you import\n• The new place of songs it moved\n• Plays\n• Stars\n"
+    "• The playlists you make in moum player\n"
+    "Nothing else in moum deck's database is changed.":
+        "moum player が moum deck に渡すもの（moum deck が閉じているとき。上の設定で、それぞれオフにできます）:\n"
+        "・取り込んだ曲のフォルダー（「取り込んだフォルダーを moum deck に追加」がオンのとき）\n"
+        "・動かした曲の新しい場所\n・再生した曲\n・moum player で付けた評価\n"
+        "・moum player で作ったプレイリスト\n"
+        "これ以外は、moum deck のデータベースを変えません。",
     "the new path already has a song in moum deck": "移動先に、moum deck の曲がすでにあります",
     "the file is not there": "ファイルが見つかりません",
     "another move of the same song": "同じ曲の別の移動があります",

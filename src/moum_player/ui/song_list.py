@@ -7,7 +7,7 @@ tracks scroll like 20. (Album page only: the first row of each disc of a multi-d
 from __future__ import annotations
 
 from PySide6.QtCore import QAbstractListModel, QModelIndex, QPoint, QPointF, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QPainter, QPen
+from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QAbstractItemView, QListView, QSizePolicy, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget
 
 from ..audio.sources import can_play
@@ -221,13 +221,20 @@ class SongDelegate(QStyledItemDelegate):
         sel = bool(option.state & QStyle.StateFlag.State_Selected)
         hover = bool(option.state & QStyle.StateFlag.State_MouseOver)
         rad = pxf(12)
-        bg = "ACC_SOFT" if now else ("RAISED" if sel or hover else None)
+        focus = bool(option.state & QStyle.StateFlag.State_HasFocus) and view.hasFocus()
+        bg = "ACC_SOFT" if now else ("RAISED" if hover and not sel else None)
         if bg:
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(qc(bg))
             p.drawRoundedRect(rect, rad, rad)
-        if sel:
-            w = pxf(2)
+        if sel:                                    # selected (review U-20): a light fill and the outline ...
+            tint = QColor(qc("ACC"))
+            tint.setAlpha(46)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(tint)
+            p.drawRoundedRect(rect, rad, rad)
+        if sel or focus:                           # ... the keyboard focus alone is the outline only
+            w = pxf(2) if sel else pxf(1.5)
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.setPen(QPen(qc("ACC"), w))
             p.drawRoundedRect(rect.adjusted(w / 2, w / 2, -w / 2, -w / 2), rad - w / 2, rad - w / 2)
@@ -467,6 +474,9 @@ class SongListView(QListView):
     def selected_tracks(self) -> list[Track]:
         rows = sorted({i.row() for i in self.selectionModel().selectedIndexes()})
         return [self.tmodel.tracks[r] for r in rows if r < len(self.tmodel.tracks)]
+
+    def selected_rows(self) -> list[int]:
+        return sorted(r for r in {i.row() for i in self.selectionModel().selectedIndexes()} if r < len(self.tmodel.tracks))
 
     def select_track(self, track_id: int | None) -> None:
         r = self.tmodel.row_of(track_id)

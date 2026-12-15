@@ -203,7 +203,7 @@ def test_album_detail_hero_order_and_back(qtbot, lib):
     card = next(c for c in win.grid.cmodel.cards if c.title == "First Album")
     win._card_activated(card)
     assert win.page.page() == "album" and win.page.back_btn.isVisible()
-    assert win.page.heading.lines() == ("Albums", f"{len(win.cache.albums())} albums")
+    assert not win.page.heading.isVisible()                 # U-16: only the back button; the hero has the name
     hero = win.page.album.hero
     assert hero.heading.lines() == ("First Album", "Alpha") and hero.kicker.text() == "Album · WAV"
     assert hero.meta.text() == "2020 · House · 3 songs, 10 min"

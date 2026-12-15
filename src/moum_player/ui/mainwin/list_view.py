@@ -127,7 +127,7 @@ class ListViewMixin:
             if a is None:                                   # album gone after a reload
                 self.view, self.filter = "albums", None
                 return self.refresh()
-            pg.set_header(tr("Albums"), plural(len(c.albums()), "album"), True, None, True, False)
+            pg.set_header("", "", True, None, True, False, heading=False)      # U-16: the hero has the name
         elif f and f[0] == "pl":
             p = c.playlist_by_id(f[1])
             if p is None:
@@ -231,7 +231,7 @@ class ListViewMixin:
         meta = " · ".join(x for x in (str(a.year) if a.year else "", genre, lab, cat,
                                       trn("{n} disc", "{n} discs", discs) if discs >= 2 else "") if x)
         n = len(a.tracks)
-        meta = (meta + " · " if meta else "") + f"{plural(n, 'song')}{tr(', ')}{tr('{n} min', n=round(a.duration / 60))}"
+        meta = (meta + " · " if meta else "") + f"{plural(n, 'song')}{tr(', ')}{total_text(a.duration)}"
         self.page.album.hero.set_album(a.name or tr("(No album)"), a.artist, kicker, meta,
                                        self.cache.art_path(a.tracks[0]) if a.tracks else None)
 
