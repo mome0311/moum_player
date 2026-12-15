@@ -385,7 +385,7 @@ def apply_covers(win, got: list, embed: bool = False, background: bool = False, 
 
         # only the files Write tags to files... can write (an .aac or .wma never gets the cover there: review W5-a)
         keys = {path_key(p) for p, _d in to_embed if can_write(p)}
-        win.tags_pending |= keys
+        win.mark_tags_pending(keys)                      # through the LL-a guard (review LLF-1)
     if background and to_embed and getattr(win, "_shutdown_done", False):
         # moum player is closing (the download was waited for): the covers are in player.db; no file is started
         # now - a job started here would be stopped after a few files (review W4)
