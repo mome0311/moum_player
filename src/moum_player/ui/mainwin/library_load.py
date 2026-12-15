@@ -33,15 +33,18 @@ class LibraryMixin:
         custom = self.settings.get("deck_db_path")
         return Path(custom) if custom else paths.default_deck_db_path()
 
+    def _deck_writer_busy(self) -> bool:
+        """The relink or the hand-over of queued changes (review PC-1) is writing moum deck's database."""
+        return any(getattr(getattr(self, name, None), "running", False) for name in ("deck_relink", "deck_outbox"))
+
     def load_library(self, force: bool = False, background: bool = False) -> None:
         """Read moum deck's library and show it. `background` (the periodic refresh after deck changed): the
         read runs on a worker thread and the result is applied here when it is done (review A9: a large
         library froze the window every time moum deck wrote)."""
         if self._shutdown_done or self._closing:
             return                                   # a late timer / job signal must not reopen moum deck's DB
-        rl = getattr(self, "deck_relink", None)
-        if rl is not None and rl.running:
-            return                                   # the relink is writing moum deck's DB: do not hold a connection to it
+        if self._deck_writer_busy():
+            return                                   # moum deck's DB is being written: do not hold a connection to it
         path = self.deck_db_path()
         w = self._deck_watch
         if w is None or w.path != path:
@@ -66,9 +69,7 @@ class LibraryMixin:
                 if self._lib_reading is not token:
                     return                       # a forced read came meanwhile (or the window is closing)
                 self._lib_reading = None
-                rl_now = getattr(self, "deck_relink", None)
-                if (isinstance(data, Exception) or path != self.deck_db_path()
-                        or (rl_now is not None and rl_now.running)):
+                if isinstance(data, Exception) or path != self.deck_db_path() or self._deck_writer_busy():
                     self._lib_stale = True       # tried again on the next tick (a relink reloads by itself)
                     return
                 self._show_library(data, w)

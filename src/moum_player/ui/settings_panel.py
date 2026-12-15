@@ -1086,8 +1086,12 @@ class SettingsPanel(QWidget):
         if ctl.problem:
             from ..library.deck_outbox import KNOWN_DETAILS
 
-            hint += " " + tr("Could not be added: {detail}",
-                             detail=tr(ctl.problem) if ctl.problem in KNOWN_DETAILS else ctl.problem)
+            detail = tr(ctl.problem) if ctl.problem in KNOWN_DETAILS else ctl.problem
+            if ctl.retrying:
+                hint += " " + tr("Could not be added just now ({detail}). moum player tries again in a while.",
+                                 detail=detail)
+            else:
+                hint += " " + tr("Could not be added: {detail}", detail=detail)
         return Row(tr("Add plays to moum deck's play history"), hint,
                    [self._tog("Add plays to moum deck's play history", bool(s.get("deck_send_plays")),
                               lambda on: (w.set_setting("deck_send_plays", bool(on)), w.deck_outbox.poll()))], dot=dot)

@@ -1704,6 +1704,8 @@ JA.update({
         "「moum player で再生」として追加します。",
     "{n} play waits until moum deck is closed.": "moum deck が閉じたら、{n}回分の再生を追加します。",
     "{n} plays wait until moum deck is closed.": "moum deck が閉じたら、{n}回分の再生を追加します。",
+    "Could not be added just now ({detail}). moum player tries again in a while.":
+        "今は追加できませんでした（{detail}）。少し時間をおいて、もう一度試します。",
     "Could not be added: {detail}": "追加できませんでした: {detail}",
     "moum deck's library has no play history with a source column (an older moum deck)":
         "moum deck のライブラリの再生履歴に再生元の列がありません（古い moum deck です）",

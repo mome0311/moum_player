@@ -193,8 +193,24 @@ def test_window_quit_hands_over_what_waits(qtbot, lib, deck_db_path, monkeypatch
     clock = FakeClock(win, monkeypatch)
     play_once(win, clock, track(win, "Song 2"))
     monkeypatch.setattr(R, "quick_state", lambda _db: False)           # a deck 4 library: plainly closed
+    zips = lambda: sorted(Path(deck_db_path).parent.glob("*.zip"))      # noqa: E731
+    Path(f"{deck_db_path}.auto-backup-20261215-000000.zip").write_bytes(b"today's")   # today's backup is there
     win.deck_outbox.on_shutdown()
     assert [h[2] for h in history(deck_db_path)] == ["player"] and win.pdb.deck_changes() == []
+    assert len(zips()) == 1                                             # no new zip at quit (PC-3)
+
+
+def test_window_quit_without_todays_backup_leaves_it_for_next_time(qtbot, lib, deck_db_path, monkeypatch):
+    """PC-3: no zip of moum deck's library is started while moum player quits; the play waits for the next start."""
+    with_source(deck_db_path)
+    win = build(qtbot)
+    clock = FakeClock(win, monkeypatch)
+    play_once(win, clock, track(win, "Song 2"))
+    monkeypatch.setattr(R, "quick_state", lambda _db: False)
+    before = sha(deck_db_path)
+    win.deck_outbox.on_shutdown()
+    assert sha(deck_db_path) == before and len(win.pdb.deck_changes()) == 1
+    assert list(Path(deck_db_path).parent.glob("*.zip")) == []
 
 
 @pytest.mark.parametrize("lang,label,wait", [

@@ -4,6 +4,7 @@ import pytest
 from PySide6.QtWidgets import QApplication
 
 from moum_player.audio.engine import PAUSED, PLAYING
+from moum_player.library import deck_outbox as O
 from moum_player.library.play_count import PlayCounter, play_threshold
 from moum_player.library.player_db import PlayerDB, path_key
 from moum_player.ui.mainwin.common import queue_item
@@ -80,7 +81,8 @@ def test_window_counts_a_deck_song_and_queues_it_for_moum_deck(qtbot, lib, monke
     st = win.pdb.song_stats()[path_key(song.path)]
     assert st.play_count == 1 and st.last_played_at == song.last_played_at
     [d] = win.pdb.deck_changes()
-    assert (d.kind, d.path, d.value) == ("play", song.path, song.last_played_at)
+    assert (d.kind, d.path) == ("play", song.path)
+    assert d.value.endswith("+00:00") and O.deck_time(d.value) == O.deck_time(song.last_played_at)   # UTC (PC-5)
     clock.play(win, 8.0)
     assert song.play_count == 1                               # once per start
     clock.pos = 0.0

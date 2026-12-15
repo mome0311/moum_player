@@ -485,6 +485,19 @@ class PlayerDB:
             self._fallback(str(exc))
 
     def _prepare(self) -> None:
+        # Another moum player starting at the same moment may hold the file while it updates it (SV-2): the first
+        # look waits as long as that update may take, not the usual 2 s (a slow PC could time out there).
+        self.conn.execute(f"PRAGMA busy_timeout={UPDATE_WAIT_MS}")
+        try:
+            self._prepare_now()
+        finally:
+            if self.conn is not None:
+                try:
+                    self.conn.execute("PRAGMA busy_timeout=2000")
+                except sqlite3.Error:
+                    pass
+
+    def _prepare_now(self) -> None:
         c = self.conn
         ver = int(c.execute("PRAGMA user_version").fetchone()[0])
         if ver > SCHEMA_VERSION:
@@ -1358,6 +1371,13 @@ class PlayerDB:
             c.executemany("DELETE FROM deck_outbox WHERE id=?", [(i,) for i in done])
             now = _now()
             c.executemany("UPDATE deck_outbox SET attempts=attempts+1, last_try=? WHERE id=?", [(now, i) for i in failed])
+
+    def retry_deck_changes(self) -> None:
+        """At start-up: the counts of refused tries start again, so a moum deck that was updated meanwhile gets them."""
+        if not self.writable or not self._has("deck_outbox"):
+            return
+        with self._txn(wrap=(sqlite3.Error,)) as c:
+            c.execute("UPDATE deck_outbox SET attempts=0 WHERE attempts<>0")
 
     @staticmethod
     def _clean_playlist_name(name: str) -> str:

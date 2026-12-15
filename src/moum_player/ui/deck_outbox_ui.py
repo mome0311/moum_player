@@ -4,7 +4,14 @@ The plays (and later the ratings and playlists) are queued in player.db as they 
 moum deck's library while moum deck is closed, in batches:
 
   * a few seconds after start-up (what the last session left), then every POLL_SEC;
-  * when moum player quits, quickly (at most QUIT_WAIT seconds; what is not done is done next time).
+  * when moum player quits, quickly (at most QUIT_WAIT seconds; what is not done is done next time), and only when
+    today's backup of moum deck's library is already there (review PC-3: no zip is started at quit).
+
+While a hand-over runs, the window keeps no connection to moum deck's database (its library read waits), and no
+hand-over starts while the window is reading the library or a relink runs (review PC-1). A try that goes wrong is
+tried again with growing pauses (ERROR_PAUSES); only a deck library that cannot take a kind counts towards
+deck_outbox.MAX_ATTEMPTS, the counts start again at each start-up, and while it cannot no new change of that kind
+is queued (review PC-2).
 
 When moum deck is open nothing is written: the changes wait in player.db. A library whose state cannot be told
 cheaply (no lock file, an older deck) gets the strict process look on the worker thread right before the write.
@@ -25,6 +32,7 @@ from ..library import deck_sync
 logger = logging.getLogger(__name__)
 
 QUIT_WAIT = 3.0
+ERROR_PAUSES = (60.0, 120.0, 300.0, 900.0)        # seconds after the 1st, 2nd, 3rd, 4th+ try in a row that went wrong
 
 
 class DeckOutboxController:
@@ -34,8 +42,15 @@ class DeckOutboxController:
         self.busy: bool | None = None
         self.delivered_total = 0
         self.problem = ""                                  # the last reason a hand-over could not be done (English)
+        self.retrying = False                              # that reason passes: it is tried again after a pause
         self._busy_count = 0
+        self._error_count = 0
         self._backoff_until = 0.0
+        self.cannot: dict[str, str] = {}                  # kind -> why the deck library cannot take it (this run)
+        try:
+            win.pdb.retry_deck_changes()                   # what was refused last time is tried again (PC-2)
+        except Exception:  # noqa: BLE001
+            logger.debug("deck change counts not reset", exc_info=True)
         self.timer = QTimer(win)
         self.timer.setInterval(int(poll_sec * 1000))
         self.timer.timeout.connect(self.poll)
@@ -43,6 +58,10 @@ class DeckOutboxController:
 
     def enabled(self) -> bool:
         return bool(self.win.settings.get("deck_send_plays"))
+
+    def accepts(self, kind: str) -> bool:
+        """False while this run found the deck library cannot take `kind` (then nothing of it is queued)."""
+        return kind not in self.cannot
 
     def waiting(self) -> list:
         try:
@@ -65,6 +84,9 @@ class DeckOutboxController:
             return False
         if not force and time.monotonic() < self._backoff_until:
             return False
+        rl = getattr(w, "deck_relink", None)
+        if (rl is not None and rl.running) or getattr(w, "_lib_reading", None) is not None:
+            return False                                   # someone else has moum deck's database open: next poll
         changes = self.waiting()
         if not changes:
             return False
@@ -107,6 +129,16 @@ class DeckOutboxController:
         if isinstance(out, Exception):
             out = O.Outcome(R.ERROR, detail=str(out))
         self._settle(out)
+        if not self._closing() and hasattr(self.win, "load_library"):
+            try:
+                self.win.load_library(background=True)     # the watch let go for the hand-over: look again now
+            except Exception:  # noqa: BLE001
+                logger.debug("library look after the hand-over failed", exc_info=True)
+
+    def _went_wrong(self) -> None:
+        pause = ERROR_PAUSES[min(self._error_count, len(ERROR_PAUSES) - 1)]
+        self._error_count += 1
+        self._backoff_until = max(self._backoff_until, time.monotonic() + pause)
 
     def _settle(self, out) -> None:
         try:
@@ -116,6 +148,16 @@ class DeckOutboxController:
         if out.status == R.BUSY:
             self._busy(True)
             return
+        for kind, why in out.checked.items():
+            if why:
+                self.cannot[kind] = why
+            else:
+                self.cannot.pop(kind, None)
+        if out.status == R.ERROR or (out.status == R.REFUSED and not out.failed):
+            self._went_wrong()                             # tried again later, with a pause; not counted
+        elif out.status in (O.DELIVERED, R.NOTHING):
+            self._error_count = 0
+        self.retrying = out.status == R.ERROR or (out.status == R.REFUSED and not out.failed)
         if out.status in (R.ERROR, R.REFUSED) or out.failed:
             self.problem = out.detail
             logger.info("moum deck hand-over not done: %s", out.detail)
@@ -136,10 +178,12 @@ class DeckOutboxController:
             db = w.deck_db_path()
             if not changes or not db.is_file() or R.quick_state(db) is not False:
                 return
+            if not deck_sync._recent_backup(db, "auto-backup"):
+                return                                     # no zip at quit (PC-3): it is handed over next time
             result: list = []
 
             def work():
-                result.append(O.deliver(db, db, changes))
+                result.append(O.deliver(db, db, changes, backup=False))
             th = threading.Thread(target=work, name="moum-deck-outbox-quit", daemon=True)
             th.start()
             th.join(QUIT_WAIT)

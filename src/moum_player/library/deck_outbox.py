@@ -16,7 +16,8 @@ queued in player.db (ratings and playlists: later themes).
 Idempotent: a play already in deck's history (same song, same time, source 'player') is not added twice, so a
 hand-over whose result could not be settled in player.db (a crash in between) does no harm when it runs again.
 This module never touches player.db and never runs in the UI thread; the caller settles `Outcome.done` /
-`Outcome.dropped` / `Outcome.failed` with PlayerDB.settle_deck_changes on its own thread.
+`Outcome.dropped` / `Outcome.failed` with PlayerDB.settle_deck_changes on its own thread. Only a refusal that says this
+deck library cannot take the change (LASTING) counts as a failed try; errors are simply tried again later.
 """
 from __future__ import annotations
 
@@ -30,18 +31,22 @@ from typing import Callable
 
 from . import deck_sync
 from .deck_relink import KNOWN_DETAILS as _RELINK_DETAILS
-from .deck_relink import (BUSY, D_NODB, D_OTHER, ERROR, NO_DB, NOTHING, REFUSED, _same_file, _user_version,
-                          check_database, quick_state)
+from .deck_relink import (BUSY, D_NODB, D_OTHER, D_SCAN, D_SHAPE, ERROR, NO_DB, NOTHING, REFUSED, _same_file,
+                          _user_version, check_database, quick_state)
 from .deck_sync import DeckBusy
 
 logger = logging.getLogger(__name__)
 
 DELIVERED = "delivered"
-MAX_ATTEMPTS = 3                     # a change that fails (not "moum deck is open") this often is left alone
+MAX_ATTEMPTS = 3                     # refused this often by a deck that cannot take it: left until next start
 PLAYER_SOURCE = "player"             # deck's play_history.source for moum player's plays (deck: HISTORY_SOURCE_PLAYER)
 
 D_HISTORY = "moum deck's library has no play history with a source column (an older moum deck)"
 KNOWN_DETAILS = (*_RELINK_DETAILS, D_HISTORY)
+# Refusals that say "this moum deck library cannot take it" (counted towards MAX_ATTEMPTS). Anything else that goes
+# wrong (an error, a disk that is full for a while, a database that cannot be opened right now) is tried again later,
+# with growing pauses, and never counted (review PC-2).
+LASTING = (D_OTHER, D_SHAPE, D_SCAN, D_HISTORY)
 
 
 @dataclass
@@ -50,8 +55,9 @@ class Outcome:
     detail: str = ""
     done: list[int] = field(default_factory=list)         # handed over: the outbox rows go
     dropped: list[int] = field(default_factory=list)      # moum deck has no such song (any more): they go too
-    failed: list[int] = field(default_factory=list)       # tried and not done: counted, kept for the next time
+    failed: list[int] = field(default_factory=list)       # refused by a deck that cannot take them: counted, kept
     backup: str = ""
+    checked: dict[str, str] = field(default_factory=dict)  # kind looked at -> '' (it can take it) or why it cannot
 
     @property
     def settled(self) -> list[int]:
@@ -59,7 +65,8 @@ class Outcome:
 
 
 def deck_time(stamp: str) -> str:
-    """player.db's local time ("2026-12-15T11:02:03") as moum deck writes its history: UTC ISO 8601 with the offset."""
+    """A queued time as moum deck writes its history: UTC ISO 8601 with the offset. Plays are queued in UTC already
+    (review PC-5); a time without a zone (queued by v1.3.16 or earlier) is this PC's local time."""
     try:
         t = datetime.fromisoformat(str(stamp))
     except ValueError:
@@ -133,7 +140,8 @@ def deliver(db: str | Path, configured: str | Path, changes, is_running=None, ba
             out.status, out.detail = BUSY, why
             return out
         if why:
-            out.status, out.detail, out.failed = REFUSED, why, ids
+            out.status, out.detail = (REFUSED, why) if why in LASTING else (ERROR, why)
+            out.failed = ids if why in LASTING else []
             return out
         if is_running is None:
             def is_running():
@@ -160,6 +168,7 @@ def deliver(db: str | Path, configured: str | Path, changes, is_running=None, ba
                 refused[kind] = WRITERS[kind].check(conn)
             ready = [c for c in todo if not refused[c.kind]]
             not_ready = [c.id for c in todo if refused[c.kind]]
+            out.checked = dict(refused)
             if not ready:
                 out.status, out.failed = REFUSED, not_ready
                 out.detail = next(v for v in refused.values() if v)
@@ -201,5 +210,5 @@ def deliver(db: str | Path, configured: str | Path, changes, is_running=None, ba
     except Exception as exc:  # noqa: BLE001 - a worker thread never takes the window down
         logger.warning("moum deck hand-over failed", exc_info=True)
         out.status, out.detail = ERROR, f"{type(exc).__name__}: {exc}"
-        out.done, out.dropped, out.failed = [], [], ids
+        out.done, out.dropped, out.failed = [], [], []       # tried again later, not counted (PC-2)
         return out

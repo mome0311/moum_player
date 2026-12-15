@@ -429,17 +429,33 @@ def backup_locked(conn: sqlite3.Connection, db: Path, keep: int = BACKUPS_KEPT, 
         n += 1
         zpath = db.with_name(f"{db.name}.{kind}-{stamp}-{n}.zip")
     snap = db.with_name(f".{db.name}.snapshot-{stamp}-{os.getpid()}")
-    dst = sqlite3.connect(snap)
+    # Written under a temporary name and renamed only when whole (review PC-3): a zip cut off half-way (moum player
+    # quitting, a full disk) is never taken for today's backup, and is deleted when the write fails.
+    part = db.with_name(f".{db.name}.{kind}-{stamp}-{os.getpid()}.zip.part")
+    for old in db.parent.glob(f".{db.name}.{kind}-*.zip.part"):     # left by a moum player that was killed mid-way
+        try:
+            if time.time() - old.stat().st_mtime > 3600:
+                old.unlink()
+        except OSError:
+            pass
     try:
-        conn.backup(dst)
-    finally:
-        dst.close()
-    try:
-        with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
+        dst = sqlite3.connect(snap)
+        try:
+            conn.backup(dst)
+        finally:
+            dst.close()
+        with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED) as z:
             z.write(snap, db.name)
-        with zipfile.ZipFile(zpath) as z:
+        with zipfile.ZipFile(part) as z:
             if z.testzip() is not None:
                 raise OSError("the backup zip is damaged")
+        os.replace(part, zpath)
+    except BaseException:
+        try:
+            part.unlink()
+        except OSError:
+            pass
+        raise
     finally:
         try:
             snap.unlink()

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import time
+from datetime import datetime, timezone
 
 from ...audio.engine import PLAYING
 from ...library.play_count import PlayCounter
@@ -17,6 +18,10 @@ logger = logging.getLogger(__name__)
 
 def _now() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 class PlayStatsMixin:
@@ -61,6 +66,8 @@ class PlayStatsMixin:
         return [t for t in self.cache.tracks if t.path == path or path_key(t.path) == k]
 
     def _note_played(self, path: str) -> None:
+        if not self.pdb.writable:
+            return                                    # read-only: nothing is kept, so the counts shown stay (PC-4)
         self.pdb.record_play(path)
         now = _now()
         songs = self._songs_at(path)
@@ -68,14 +75,18 @@ class PlayStatsMixin:
             t.play_count += 1
             t.last_played_at = now
         self.cache.stats_changed(songs)
-        if self.settings.get("deck_send_plays") and any(not t.own for t in songs):   # moum deck has it: its history (D-2)
+        ob = getattr(self, "deck_outbox", None)
+        if (self.settings.get("deck_send_plays") and any(not t.own for t in songs)      # moum deck has it (D-2)
+                and (ob is None or ob.accepts("play"))):
             try:
-                self.pdb.queue_deck_change("play", path=path, value=now)
+                self.pdb.queue_deck_change("play", path=path, value=_utc_now())         # UTC with offset (PC-5)
             except PlayerDBError:
                 logger.debug("deck play not queued", exc_info=True)
         self._repaint_song_lists()
 
     def _note_skipped(self, path: str) -> None:
+        if not self.pdb.writable:
+            return
         self.pdb.record_skip(path)
         songs = self._songs_at(path)
         for t in songs:
