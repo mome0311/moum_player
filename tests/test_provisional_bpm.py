@@ -132,7 +132,7 @@ def test_added_column_and_settings_row(qtbot, tmp_path):
     win = build(qtbot)
     assert win.cols.get("added", True) and "added" in [c[0] for c in win.songs_pane.columns()]
     names = [a.text().split("\t")[0] for a in win.menubar.menus["File"].actions() if not a.isSeparator()]
-    assert [n for n in names if n.startswith("Import")] == ["Import iTunes library…", "Import CD…"]
+    assert [n for n in names if n.startswith("Import")] == ["Import CD…"]
 
 
 def test_provisional_values_show_without_deck(qtbot, tmp_path):
