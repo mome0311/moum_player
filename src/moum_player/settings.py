@@ -76,6 +76,8 @@ DEFAULTS: dict = {
     "deck_register": True,     # moum deck › Add imported folders to moum deck (DECK_CHANGES_PROPOSAL D6)
     "deck_auto_relink": True,  # moum deck › re-point moum deck's rows of songs moum player moved (library/deck_relink.py)
     "deck_send_plays": True,   # moum deck › hand moum player's plays to moum deck's play history (library/deck_outbox.py)
+    "deck_playlist_sync_count": 0,   # how many songs moum deck's library had when the playlists were last sent again
+    "deck_send_playlists": True,   # moum deck › hand moum player's own playlists to moum deck (player_changes, moum deck 5)
     "deck_send_ratings": True,   # moum deck › give the stars set in moum player to moum deck too (library/deck_outbox.py)
     "last_rescan": "",         # ISO time of the last Rescan library
     "last_import_dir": "",     # where Add folder… / Add files… opened last time

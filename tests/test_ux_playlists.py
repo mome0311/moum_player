@@ -130,8 +130,82 @@ def test_read_only_player_db_makes_no_playlist(qtbot, lib):
     win.close()
 
 
-def test_the_panel_stores_nothing_in_the_deck_queue_yet(qtbot, lib):
+# ---- the hand-over to moum deck (player_changes, kind playlist / playlist_delete) -------------------------------------
+def _inbox_deck(tmp_path, rels):
+    import sqlite3
+
+    p = tmp_path / "deck.db"
+    c = sqlite3.connect(p)
+    c.executescript("""
+        CREATE TABLE tracks (id INTEGER PRIMARY KEY, rel_path TEXT, rating INTEGER);
+        CREATE TABLE deck_capabilities (name TEXT PRIMARY KEY, version INTEGER);
+        INSERT INTO deck_capabilities VALUES ('player_changes', 1);
+        CREATE TABLE player_changes (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, rel_path TEXT NOT NULL,
+                                     value TEXT NOT NULL, requested_at TEXT NOT NULL);
+        CREATE TABLE play_history (id INTEGER PRIMARY KEY, track_id INTEGER, played_at TEXT, source TEXT);
+    """)
+    c.executemany("INSERT INTO tracks (rel_path, rating) VALUES (?,0)", [(r,) for r in rels])
+    c.commit()
+    c.close()
+    return p
+
+
+def test_a_playlist_is_added_to_the_deck_table_once_per_song_and_deletes_follow(tmp_path):
+    import json
+    import sqlite3
+
+    from moum_player.library import deck_outbox as O
+    from moum_player.library.player_db import PlayerDB
+
+    a, b, c_ = str(tmp_path / "a.flac"), str(tmp_path / "b.flac"), str(tmp_path / "c.flac")
+    deck = _inbox_deck(tmp_path, [a, b])                         # deck has a and b, not c
+    db = PlayerDB()
+    pid = db.create_playlist("Mix")
+    db.set_playlist_paths(pid, [b, a, b, c_])
+    db.queue_deck_change("playlist", playlist_id=pid, value=O.playlist_value(pid, "Mix", db.playlist_paths(pid)))
+    db.queue_deck_change("playlist", playlist_id=pid, value=O.playlist_value(pid, "Mix 2", db.playlist_paths(pid)))
+    assert [c.kind for c in db.deck_changes()] == ["playlist"]  # only the latest of a playlist waits
+    out = O.deliver(deck, deck, db.deck_changes())
+    assert out.status == O.DELIVERED and out.inbox and len(out.done) == 1
+    rows = sqlite3.connect(deck).execute("SELECT kind, rel_path, value FROM player_changes").fetchall()
+    [(kind, rel, value)] = rows
+    assert (kind, rel) == ("playlist", "")
+    assert json.loads(value) == {"key": f"player-{pid}", "name": "Mix 2", "tracks": [b, a]}   # once each, deck's own
+    db.settle_deck_changes(out.done)
+    db.delete_playlist(pid)
+    db.queue_deck_change("playlist_delete", playlist_id=pid, value=O.playlist_delete_value(pid))
+    out = O.deliver(deck, deck, db.deck_changes())
+    rows = sqlite3.connect(deck).execute("SELECT kind, rel_path, value FROM player_changes ORDER BY id").fetchall()
+    assert rows[-1][0] == "playlist_delete" and json.loads(rows[-1][2]) == {"key": f"player-{pid}"}
+    db.close()
+
+
+def test_playlists_wait_when_moum_deck_has_no_table_of_its_own(tmp_path):
+    import sqlite3
+
+    from moum_player.library import deck_outbox as O
+    from moum_player.library.player_db import PlayerDB
+
+    p = tmp_path / "old.db"
+    sqlite3.connect(p).executescript("CREATE TABLE tracks (id INTEGER PRIMARY KEY, rel_path TEXT);")
+    db = PlayerDB()
+    pid = db.create_playlist("Mix")
+    db.queue_deck_change("playlist", playlist_id=pid, value=O.playlist_value(pid, "Mix", []))
+    out = O.deliver(p, p, db.deck_changes())
+    assert out.status == O.NOTHING and not out.done and not out.failed and len(db.deck_changes()) == 1
+    db.close()
+
+
+def test_a_new_playlist_is_queued_for_deck_and_not_when_the_setting_is_off(qtbot, lib):
     win = build(qtbot)
-    make(win, "Q", [track(win, "Song 0")])
-    assert win.pdb.deck_changes(["playlist"]) == []              # no writer for it yet: nothing waits for deck
+    pid = make(win, "Q", [track(win, "Song 0")])
+    win._queue_playlist(pid)
+    [ch] = win.pdb.deck_changes(["playlist"])
+    assert ch.playlist_id == pid and '"name": "Q"' in ch.value
+    win.delete_player_playlist(pid)
+    assert [c.kind for c in win.pdb.deck_changes()] == ["playlist_delete"]   # the pending one is replaced
+    win.settings.set("deck_send_playlists", False)
+    pid2 = make(win, "Not sent", [track(win, "Song 1")])
+    win._queue_playlist(pid2)
+    assert all(c.playlist_id != pid2 for c in win.pdb.deck_changes())
     win.close()

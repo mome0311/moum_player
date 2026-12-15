@@ -1137,6 +1137,7 @@ class SettingsPanel(QWidget):
             *self._deck_relink_rows(),
             self._deck_plays_row(),
             self._deck_stars_row(),
+            self._deck_playlists_row(),
             Row(tr("moum player writes nothing to the moum deck database except the folders of imported songs "
                    "(only while Add imported folders to moum deck is on), and, only while moum deck is closed, the "
                    "new place of songs it moved, the songs it played and the stars given in moum player."), info=True),
@@ -1242,6 +1243,16 @@ class SettingsPanel(QWidget):
                    [self._tog("Give stars to moum deck too", bool(s.get("deck_send_ratings")),
                               lambda on: (w.set_setting("deck_send_ratings", bool(on)),
                                           on and w._apply_song_stats(w.cache.tracks), w.deck_outbox.poll()))])
+
+    def _deck_playlists_row(self) -> Row:
+        """The playlists made in moum player go to moum deck 5 (read-only there); moum deck's own are not changed."""
+        w, s = self.win, self.win.settings
+        hint = tr("Playlists you make in moum player appear in moum deck 5 too (read-only there). moum deck's own "
+                  "playlists are never changed. Needs moum deck 5; with an older moum deck they stay here.")
+        return Row(tr("Send my playlists to moum deck"), hint,
+                   [self._tog("Send my playlists to moum deck", bool(s.get("deck_send_playlists")),
+                              lambda on: (w.set_setting("deck_send_playlists", bool(on)),
+                                          on and w.requeue_player_playlists(), w.deck_outbox.poll()))])
 
     def _deck_register_row(self) -> Row:
         w, s = self.win, self.win.settings

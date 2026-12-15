@@ -12,7 +12,7 @@ never written. Rows are matched to deck's songs by the absolute rel_path (path_k
 
 What each kind of change writes is in WRITERS (one entry per kind), so the statements can be swapped for what moum
 deck settles on (D-4: moum deck's own receiving table) without touching the rest. Kinds without a writer here stay
-queued in player.db (playlists: a later theme).
+queued in player.db (playlists: only through moum deck 5's own table, see below).
 
 Stars: the side that changed them last wins. moum deck keeps no time for its stars, so the change carries moum deck's
 value as moum player last read it (`base`). Under the lock: deck still has `base` -> the new stars are written; deck
@@ -202,7 +202,53 @@ def handled(change) -> bool:
 
 
 # ---- the hand-over through moum deck's own table (D-4) --------------------------------------------------------------
-INBOX_KINDS = ("play", "rating")
+INBOX_KINDS = ("play", "rating", "playlist", "playlist_delete")
+INBOX_ONLY = ("playlist", "playlist_delete")     # no hand-over without moum deck's own table (older moum deck: they wait)
+PLAYLIST_TRACKS_MAX = 10_000                     # moum deck throws away more than this, and a value over 1 MB
+PLAYLIST_VALUE_MAX = 1_000_000
+
+
+def playlist_key(pid: int) -> str:
+    """The playlist's unchanging id as moum deck knows it (origin_key); renaming never changes it."""
+    return f"player-{int(pid)}"
+
+
+def playlist_value(pid: int, name: str, paths) -> str:
+    """The value queued for a playlist: the player's own paths are turned into moum deck's rel_path when handed over."""
+    return json.dumps({"key": playlist_key(pid), "name": str(name), "paths": [str(p) for p in paths]},
+                      ensure_ascii=False)
+
+
+def playlist_delete_value(pid: int) -> str:
+    return json.dumps({"key": playlist_key(pid)})
+
+
+def _deck_playlist_value(change, deck: dict) -> str | None:
+    """moum deck's value: {"key", "name", "tracks": [rel_path]} - songs in order, each once (the first place), the
+    ones moum deck does not have left out. None: unreadable (dropped)."""
+    from .player_db import path_key
+
+    try:
+        d = json.loads(change.value or "")
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(d, dict) or not isinstance(d.get("key"), str):
+        return None
+    if change.kind == "playlist_delete":
+        return json.dumps({"key": d["key"]})
+    tracks, seen = [], set()
+    for p in d.get("paths") or []:
+        hit = deck.get(path_key(p)) if isinstance(p, str) else None
+        if hit is not None and hit[0] not in seen:
+            seen.add(hit[0])
+            tracks.append(hit[0])
+    tracks = tracks[:PLAYLIST_TRACKS_MAX]
+    out = {"key": d["key"], "name": str(d.get("name") or ""), "tracks": tracks}
+    text = json.dumps(out, ensure_ascii=False)
+    while len(text.encode("utf-8")) > PLAYLIST_VALUE_MAX and tracks:
+        del tracks[len(tracks) // 2:]                       # far too long for moum deck: the first half
+        text = json.dumps(out, ensure_ascii=False)
+    return text
 
 
 def inbox_version(conn: sqlite3.Connection) -> int:
@@ -262,6 +308,13 @@ def _deliver_inbox(path: Path, todo, out: Outcome) -> Outcome:
         rows: list[tuple[object, str, str, str, str]] = []    # (change, kind, rel_path, value, requested_at)
         plays_seen: set[tuple[str, str]] = set()
         for c in todo:
+            if c.kind in INBOX_ONLY:
+                value = _deck_playlist_value(c, deck)
+                if value is None:
+                    out.dropped.append(c.id)
+                else:
+                    rows.append((c, c.kind, "", value, deck_time(c.created_at) or _now_utc()))
+                continue
             hit = deck.get(path_key(c.path)) if c.path else None
             if c.kind == "play":
                 at = deck_time(c.value)
@@ -339,8 +392,9 @@ def deliver(db: str | Path, configured: str | Path, changes, is_running=None, ba
     `released`: the caller lets go of the player's own value (PlayerDB.settle_deck_changes(release=...)).
     `is_running`: the R1 look right before the write (default: the lock file / deck 4 look). `backup`: a zip backup at most once a day. Worker thread; never raises."""
     todo = [c for c in changes if c.kind in WRITERS]
+    inbox_todo = [c for c in changes if c.kind in INBOX_KINDS]
     out = Outcome(NOTHING)
-    if not todo:
+    if not inbox_todo:
         return out
     ids = [c.id for c in todo]
     try:
@@ -353,11 +407,13 @@ def deliver(db: str | Path, configured: str | Path, changes, is_running=None, ba
             return out
         if inbox_ready(path):                                       # moum deck 5: its own table (D-4)
             try:
-                return _deliver_inbox(path, todo, out)
+                return _deliver_inbox(path, inbox_todo, out)
             except sqlite3.OperationalError as exc:
                 if "locked" in str(exc).lower() or "busy" in str(exc).lower():
                     raise DeckBusy(str(exc)) from exc
                 raise
+        if not todo:                                                # only playlists: they wait for a moum deck 5
+            return out
         why = check_database(path)
         if why and "locked" in why.lower():                         # someone holds the database: wait, not a failure
             out.status, out.detail = BUSY, why

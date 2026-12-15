@@ -295,7 +295,7 @@ PLAYLIST_KINDS = ("list", "folder", "smart")
 # what waits in deck_outbox for moum deck (written while deck is closed, or through a request table deck reads - D-4):
 # rating (the song's stars, the latest only), play (one play by moum player -> deck's play_history, source 'player'),
 # playlist (a playlist of the player's to create / update in deck, the latest only)
-DECK_OUTBOX_KINDS = ("rating", "play", "playlist")
+DECK_OUTBOX_KINDS = ("rating", "play", "playlist", "playlist_delete")
 BACKUPS_KEPT = 3            # player.db.before-v<n>-<time> copies made before an update step (the oldest go)
 UPDATE_WAIT_MS = 15000            # while updating: another moum player starting at the same time finishes first
 PART_STALE_SEC = 3600              # a temporary copy this old was left by a crash
@@ -1358,16 +1358,18 @@ class PlayerDB:
                           value: str | None = None) -> None:
         if kind not in DECK_OUTBOX_KINDS:
             raise PlayerDBError(f"unknown deck change {kind!r}", "deck_change")
-        if (kind == "playlist") != (playlist_id is not None) or (kind != "playlist") != (path is not None):
-            raise PlayerDBError(f"a {kind} change needs a {'playlist' if kind == 'playlist' else 'song'}", "deck_change")
+        of_list = kind in ("playlist", "playlist_delete")
+        if of_list != (playlist_id is not None) or (not of_list) != (path is not None):
+            raise PlayerDBError(f"a {kind} change needs a {'playlist' if of_list else 'song'}", "deck_change")
         if not self.writable:
             return
         key = path_key(path) if path is not None else None
         with self._txn(wrap=(sqlite3.Error,)) as c:
             if kind == "rating":
                 c.execute("DELETE FROM deck_outbox WHERE kind='rating' AND path_key=?", (key,))
-            elif kind == "playlist":
-                c.execute("DELETE FROM deck_outbox WHERE kind='playlist' AND playlist_id=?", (playlist_id,))
+            elif kind in ("playlist", "playlist_delete"):     # only the latest of a playlist waits (a delete ends the rest)
+                c.execute("DELETE FROM deck_outbox WHERE kind IN ('playlist','playlist_delete') AND playlist_id=?",
+                          (playlist_id,))
             c.execute("INSERT INTO deck_outbox (kind, path_key, path, playlist_id, value, created_at) "
                       "VALUES (?,?,?,?,?,?)", (kind, key, str(path) if path is not None else None, playlist_id,
                                                value, _now()))

@@ -232,20 +232,52 @@ class PlaylistMixin:
 
     # ==== deck ================================================================================================
     def _queue_playlist(self, pid: int) -> None:
-        """Leave the playlist for moum deck (player_changes, kind playlist) once the hand-over takes that kind."""
-        ob = getattr(self, "deck_outbox", None)
-        if ob is None or not ob.accepts("playlist"):
+        """Leave the playlist (name, songs in order) for moum deck: player_changes, kind playlist. It waits in player.db
+        until moum deck 5's table is there; the latest state of a playlist is all that waits."""
+        got = self._ppl.get(pid)
+        if got is None or not self.settings.get("deck_send_playlists"):
             return
         try:
-            from ...library import deck_outbox
+            from ...library import deck_outbox as O
 
-            if "playlist" in deck_outbox.WRITERS or "playlist" in deck_outbox.INBOX_KINDS:
-                self.pdb.queue_deck_change("playlist", playlist_id=pid)
+            self.pdb.queue_deck_change("playlist", playlist_id=pid,
+                                       value=O.playlist_value(pid, got[0].name, [x for x, _t in got[1]]))
         except PlayerDBError:
             logger.debug("deck playlist not queued", exc_info=True)
+            return
+        self._kick_deck_outbox()
 
     def _queue_playlist_delete(self, pid: int) -> None:
-        """moum deck's own copy of a deleted playlist goes with it (playlist_delete): handled with the writer."""
+        """moum deck's own copy of a deleted playlist goes with it (kind playlist_delete)."""
+        if not self.settings.get("deck_send_playlists"):
+            return
+        try:
+            from ...library import deck_outbox as O
+
+            self.pdb.queue_deck_change("playlist_delete", playlist_id=pid, value=O.playlist_delete_value(pid))
+        except PlayerDBError:
+            logger.debug("deck playlist delete not queued", exc_info=True)
+            return
+        self._kick_deck_outbox()
+
+    def _kick_deck_outbox(self) -> None:
+        ob = getattr(self, "deck_outbox", None)
+        if ob is not None:
+            ob.poll()
+
+    def _resend_playlists_if_deck_changed(self, n: int) -> None:
+        """A different number of songs in moum deck's library than when the playlists were last sent: send them again."""
+        if n and self.settings.get("deck_playlist_sync_count") != n:
+            self.settings.set("deck_playlist_sync_count", n)
+            self.settings.save()
+            if self._ppl:
+                self.requeue_player_playlists()
+
+    def requeue_player_playlists(self) -> None:
+        """moum deck's library was read again with other songs (a rescan): a song it did not have before is skipped by
+        moum deck until the playlist is sent again, so every playlist is sent again."""
+        for pid in list(self._ppl):
+            self._queue_playlist(pid)
 
     def _playlists_changed(self) -> None:
         self._refresh_sidebar()

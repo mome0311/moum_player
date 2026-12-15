@@ -98,6 +98,7 @@ class LibraryMixin:
         self._step(tr("Loading artwork"), 0.8)
         self._show_db_state()
         self._refresh_sidebar()
+        self._resend_playlists_if_deck_changed(len(self._deck_raw))
         self.refresh()
         self._refresh_queue()
         self._update_now_playing()

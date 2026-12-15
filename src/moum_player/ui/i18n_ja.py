@@ -1795,6 +1795,9 @@ JA.update({
 # ---- ④ own playlists (U-18, U-3): New playlist, Add to playlist, Ctrl N ---------------------------------------
 JA.update({
     "PLAYLISTS": "プレイリスト",
+    "Send my playlists to moum deck": "自作のプレイリストを moum deck に送る",
+    "Playlists you make in moum player appear in moum deck 5 too (read-only there). moum deck's own playlists are never changed. Needs moum deck 5; with an older moum deck they stay here.":
+        "moum player で作ったプレイリストは moum deck 5 にも表示されます（moum deck 側では読み取り専用）。moum deck のプレイリストは変更しません。moum deck 5 が必要で、古い moum deck では送らずにここだけに残します。",
     "New playlist": "新しいプレイリスト",
     "New playlist…": "新しいプレイリスト…",
     "Make a playlist of your own. Ctrl N": "自分のプレイリストを作ります。Ctrl N",

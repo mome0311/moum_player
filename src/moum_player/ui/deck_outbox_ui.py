@@ -39,7 +39,8 @@ logger = logging.getLogger(__name__)
 QUIT_WAIT = 3.0
 ERROR_PAUSES = (60.0, 120.0, 300.0, 900.0)        # seconds after the 1st, 2nd, 3rd, 4th+ try in a row that went wrong
 # the setting that lets each kind go to moum deck (a kind whose setting is off waits in player.db)
-KIND_SETTINGS = {"play": "deck_send_plays", "rating": "deck_send_ratings"}
+KIND_SETTINGS = {"play": "deck_send_plays", "rating": "deck_send_ratings", "playlist": "deck_send_playlists",
+                 "playlist_delete": "deck_send_playlists"}
 
 
 class DeckOutboxController:
@@ -72,7 +73,7 @@ class DeckOutboxController:
     def kinds(self) -> tuple[str, ...]:
         """The kinds whose setting is on."""
         s = self.win.settings
-        return tuple(k for k in O.WRITERS if k in KIND_SETTINGS and s.get(KIND_SETTINGS[k]))
+        return tuple(k for k in (*O.WRITERS, *O.INBOX_ONLY) if k in KIND_SETTINGS and s.get(KIND_SETTINGS[k]))
 
     def accepts(self, kind: str) -> bool:
         """False while this run found the deck library cannot take `kind` (then nothing of it is queued). Once the
@@ -105,7 +106,7 @@ class DeckOutboxController:
         """The changes that will be handed over (only the kinds whose setting is on, unless `kinds` says)."""
         try:
             return [c for c in self.win.pdb.deck_changes(tuple(self.kinds() if kinds is None else kinds))
-                    if O.handled(c)]
+                    if O.handled(c) or (c.kind in O.INBOX_ONLY and c.attempts < O.MAX_ATTEMPTS)]
         except Exception:  # noqa: BLE001
             return []
 
@@ -139,6 +140,10 @@ class DeckOutboxController:
         state = R.quick_state(db)
         inbox = O.inbox_ready(db)
         self.inbox = inbox
+        if not inbox:                                      # playlists go only through moum deck 5's own table
+            changes = [c for c in changes if c.kind not in O.INBOX_ONLY]
+            if not changes:
+                return False
         if state is True and not inbox:
             self._busy(True)
             return False
