@@ -6,8 +6,8 @@ from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFontMetricsF, QIcon, QKeySequence, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import (QAbstractButton, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QProxyStyle,
-                               QScrollArea, QSizePolicy, QSlider, QStyle, QToolTip, QWidget)
+from PySide6.QtWidgets import (QAbstractButton, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QPlainTextEdit,
+                               QProxyStyle, QScrollArea, QSizePolicy, QSlider, QStyle, QToolTip, QWidget)
 
 from . import icons, theme
 from .i18n import tr
@@ -969,13 +969,16 @@ class Chip(_Button):
 class DbPill(QWidget):
     """Sidebar foot: 7 px dot + "moum deck · connected" (11/700) on --raised, tooltip = explanation.
     Compact (the sidebar's icon-only rail): just a round 28 px badge with the dot; the tooltip then says the
-    label too. Clicking it emits clicked (the moum deck pill opens Settings › moum deck, review U-15)."""
+    label too. Clicking it emits clicked (the moum deck pill opens Settings › moum deck, review U-15). Tab
+    reaches it too, and Enter or Space presses it (review of UX 2, point 6)."""
 
     clicked = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self._kbd_focus = False
         self.label, self.dot = tr("moum deck · connected"), "ACC"
         self.tip = ""
         self.compact = False
@@ -1025,12 +1028,42 @@ class DbPill(QWidget):
         else:
             super().mousePressEvent(e)
 
+    _PRESS_KEYS = (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space)
+
+    def event(self, e):
+        # Space is also play / pause in the window: while this has the focus, the key presses it instead
+        if e.type() == QEvent.Type.ShortcutOverride and e.key() in self._PRESS_KEYS and not e.modifiers():
+            e.accept()
+            return True
+        return super().event(e)
+
+    def keyPressEvent(self, e):
+        if e.key() in self._PRESS_KEYS and not e.modifiers():
+            self.clicked.emit()
+            e.accept()
+        else:
+            super().keyPressEvent(e)
+
+    def focusInEvent(self, e):
+        self._kbd_focus = e.reason() in (Qt.FocusReason.TabFocusReason, Qt.FocusReason.BacktabFocusReason)
+        self.update()
+        super().focusInEvent(e)
+
+    def focusOutEvent(self, e):
+        self.update()
+        super().focusOutEvent(e)
+
     def paintEvent(self, e):
         p = painter(self)
         r = QRectF(self.rect())
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(qc("RAISED"))
         p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
+        if self.hasFocus() and self._kbd_focus:
+            w = pxf(2)
+            p.setPen(QPen(qc("ACC"), w))
+            p.drawRoundedRect(r.adjusted(w / 2, w / 2, -w / 2, -w / 2), (r.height() - w) / 2, (r.height() - w) / 2)
+            p.setPen(Qt.PenStyle.NoPen)
         if self.compact:
             d = pxf(9)
             p.setBrush(qc(self.dot))
@@ -1556,6 +1589,41 @@ def field(text: str = "") -> QLineEdit:
     return e
 
 
+class NoteField(QPlainTextEdit):
+    """Edit properties' Comment (U-9): a few lines, styled like `field` (QSS `QPlainTextEdit#field`), with the
+    QLineEdit calls the dialog uses (text / setText / setPlaceholderText / returnPressed). Enter makes a new line
+    (a comment may have several); Ctrl+Enter is "Save", like Enter in the other fields. Tab moves on, it does not
+    type a tab."""
+
+    returnPressed = Signal()
+
+    def __init__(self, text: str = "", lines: int = 3, parent=None):
+        super().__init__(parent)
+        self.setObjectName("field")
+        self.setFont(theme.font(14, 600))
+        self.setTabChangesFocus(True)
+        self.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
+        self.setPlainText(text)
+        fm = QFontMetricsF(self.font())
+        # padding 6 + border 2 on each side, and the document's own margin (4 by default) above and below
+        self.setFixedHeight(int(fm.lineSpacing() * lines + 2 * self.document().documentMargin() + px(18)))
+        self.setMinimumWidth(0)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+
+    def text(self) -> str:
+        return self.toPlainText()
+
+    def setText(self, text: str) -> None:
+        self.setPlainText(text or "")
+
+    def keyPressEvent(self, e):
+        if e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and e.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            self.returnPressed.emit()
+            e.accept()
+            return
+        super().keyPressEvent(e)
+
+
 class DropHint(QWidget):
     """Shown while music is dragged over the window (P2 import): the overlay's veil, a 2 px --acc
     frame inset 16 (radius 24, like the tiles) and a --paper pill "Drop to import" in the middle.
@@ -1578,7 +1646,7 @@ class DropHint(QWidget):
         p.drawRoundedRect(r, pxf(24), pxf(24))
         f1, f2 = theme.font(18, 800), theme.font(13, 500)
         t1 = tr("Drop to import")
-        t2 = tr("Folders, music files or an iTunes library XML.")
+        t2 = tr("Folders or music files.")
         wdt = max(text_width(t1, f1), text_width(t2, f2)) + pxf(56)
         h = QFontMetricsF(f1).height() + QFontMetricsF(f2).height() + pxf(36)
         box = QRectF((self.width() - wdt) / 2, (self.height() - h) / 2, wdt, h)

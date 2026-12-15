@@ -130,42 +130,6 @@ def test_drive_library_with_an_unknown_trigger_is_left_alone(tmp_path):
     usb.run(usb.plan(ts, drive, "deck", "add"), [], ex2, usb.Options())
 
 
-# ---- S5: a Library.xml that points at another computer is not followed unasked --------------------------------------
-def test_network_locations_are_recognised():
-    from moum_player.library.itunes_xml import is_network_location as net
-    assert net("file://server/share/a.mp3") and net("file:////server/share/a.mp3")
-    assert net("file:///%5C%5Cserver%5Cshare%5Ca.mp3") and net("file:///%5C/server/a.mp3")
-    assert not net("file:///C:/Users/me/a.mp3") and not net("file://localhost/C:/Music/a.mp3")
-    assert not net("file:///Users/me/Music/a%23b.mp3") and not net("https://example.org/a.mp3") and not net(None)
-
-
-def test_itunes_songs_on_another_computer_are_counted_not_opened(tmp_path, monkeypatch):
-    import plistlib
-    from pathlib import Path
-
-    from moum_player.library import itunes_xml
-
-    local = tmp_path / "a.flac"
-    local.write_bytes(b"x")
-    xml = tmp_path / "Library.xml"
-    tracks = {"1": {"Location": local.resolve().as_uri(), "Name": "Here"},
-              "2": {"Location": "file://evil-host/share/b.flac", "Name": "There"},
-              "3": {"Location": "file:///%5C%5Cevil-host%5Cshare%5Cc.flac", "Name": "There too"}}
-    with open(xml, "wb") as f:
-        plistlib.dump({"Tracks": tracks, "Music Folder": "file://evil-host/share/"}, f)
-    looked: list[str] = []
-    real = Path.is_file
-    monkeypatch.setattr(Path, "is_file", lambda self: looked.append(str(self)) or real(self))
-
-    lib = itunes_xml.parse_itunes_library(xml)
-    assert [t.title for t in lib.tracks] == ["Here"] and lib.network == 2 and lib.music_folder is None
-    assert not any("evil-host" in p for p in looked)
-
-    looked.clear()
-    lib = itunes_xml.parse_itunes_library(xml, include_network=True)         # only after the person said so
-    assert lib.network == 0 and any("evil-host" in p for p in looked) and lib.music_folder is not None
-
-
 # ---- S8: tag text, paths and error messages are never drawn as HTML -------------------------------------------------
 def test_tooltips_show_markup_as_text(qapp):
     from PySide6.QtWidgets import QLabel

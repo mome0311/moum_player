@@ -25,6 +25,9 @@ from .common import OWN_ID_BASE
 logger = logging.getLogger(__name__)
 
 
+ALBUM_SORT_KEYS = ("new", "old", "az", "artist", "year", "year_old")
+
+
 class LibraryMixin:
     # ==== library ===============================================================================================
     def deck_db_path(self) -> Path:
@@ -98,6 +101,7 @@ class LibraryMixin:
         self._step(tr("Loading artwork"), 0.8)
         self._show_db_state()
         self._refresh_sidebar()
+        self._resend_playlists_if_deck_changed(len(self._deck_raw))
         self.refresh()
         self._refresh_queue()
         self._update_now_playing()
@@ -155,7 +159,8 @@ class LibraryMixin:
                 track_number=r.track_number, disc_number=r.disc_number, own=True, tag_album_artist=r.album_artist,
                 album_artist=r.album_artist, missing=r.missing, bpm=r.bpm, key=r.musical_key,
                 bpm_prov=r.bpm is not None, key_prov=bool(r.musical_key), label=r.label, tag_label=r.label,
-                catalog_no=r.catalog_no, tag_catalog_no=r.catalog_no)
+                catalog_no=r.catalog_no, tag_catalog_no=r.catalog_no, composer=r.composer, tag_composer=r.composer,
+                comment=r.comment, tag_comment=r.comment)
                 for r in self._own_rows if r.id is not None]
         return self._own_tracks
 
@@ -197,7 +202,7 @@ class LibraryMixin:
                 deck_keys.add(k)
                 o = own_by_key.get(k)
                 if o is not None and ((not t.bpm and o.bpm) or (not t.key and o.key)
-                                      or o.tag_label or o.tag_catalog_no):
+                                      or o.tag_label or o.tag_catalog_no or o.tag_composer or o.tag_comment):
                     t = dataclasses.replace(t)
                     if not t.bpm and o.bpm:
                         t.bpm, t.bpm_prov = o.bpm, True
@@ -207,6 +212,9 @@ class LibraryMixin:
                     # own value stays where the file tag is empty)
                     t.tag_label = t.label = o.tag_label or t.tag_label
                     t.tag_catalog_no = t.catalog_no = o.tag_catalog_no or t.tag_catalog_no
+                    # the composer / comment the player read from the file (U-9) win over deck's where they are set
+                    t.tag_composer = t.composer = o.tag_composer or t.tag_composer
+                    t.tag_comment = t.comment = o.tag_comment or t.tag_comment
             out.append(t)
         return out + [t for t in own if path_key(t.path) not in deck_keys]
 
@@ -286,7 +294,7 @@ class LibraryMixin:
 
     def album_sort(self) -> str:
         o = self.settings.get("album_sort")
-        return o if o in ("new", "old", "az") else "new"
+        return o if o in ALBUM_SORT_KEYS else "new"
 
     def albums(self) -> list[lm.AlbumInfo]:
         """Albums in the order picked on the Albums page: by the date the album was added (its first
@@ -296,6 +304,12 @@ class LibraryMixin:
         order = self.album_sort()
         if order == "az":
             return list(albums)
+        if order == "artist":                               # A-Z by the artist shown on the card, then the name
+            return sorted(albums, key=lambda a: (a.artist == "", a.artist.casefold(), a.name.casefold()))
+        if order in ("year", "year_old"):                   # songs with no year last, either way
+            have = sorted((a for a in albums if a.year), key=lambda a: (a.year, a.name.casefold()),
+                          reverse=order == "year")
+            return have + [a for a in albums if not a.year]
 
         def added(a: lm.AlbumInfo):
             dates = [t.added_at for t in a.tracks if t.added_at]
@@ -304,7 +318,7 @@ class LibraryMixin:
 
     def _album_sort_menu(self) -> None:
         from ..library_page import ALBUM_SORTS
-        m = PopupMenu("checks", self, width=200)
+        m = PopupMenu("checks", self, width=220)
         cur = self.album_sort()
         for k, label in ALBUM_SORTS.items():
             a = add_action(m, tr(label), checkable=True, checked=k == cur)
@@ -312,11 +326,11 @@ class LibraryMixin:
         btn = self.page.album_sort_btn
         g = btn.mapToGlobal(QPoint(btn.width(), btn.height() + px(8)))
         m.adjustSize()
-        m.popup_at(QPoint(g.x() - px(200), g.y()))
+        m.popup_at(QPoint(g.x() - px(220), g.y()))
         self._open_popup = m
 
     def set_album_sort(self, order: str) -> None:
-        if order in ("new", "old", "az") and order != self.album_sort():
+        if order in ALBUM_SORT_KEYS and order != self.album_sort():
             self.settings.set("album_sort", order)
             self.refresh()
 
@@ -335,9 +349,11 @@ class LibraryMixin:
 
     def _refresh_sidebar(self) -> None:
         c = self.cache
+        self._rebuild_player_playlists()
         self.sidebar.set_counts({"songs": len(c.tracks), "albums": c.album_count(), "artists": c.artist_count(),
-                                 "playlists": len(c.playlists)})
-        self.sidebar.set_playlists([(p.id, p.name, len(c.playlist_tracks(p))) for p in self.playlists()])
+                                 "playlists": len(c.playlists) + len(self._ppl)})
+        self.sidebar.set_playlists([(p.id, p.name, len(c.playlist_tracks(p))) for p in self.playlists()],
+                                   [(pid, name, len(ts)) for pid, name, ts in self.player_playlists()])
         self.sidebar.set_sources_visible(bool(c.tracks))
         self.sidebar.set_playlists_visible(bool(self.settings.get("show_deck_playlists")))
         if self.sidebar.src_sig != self.sidebar.source_signature(psrc.visible_sources()):
@@ -351,4 +367,5 @@ class LibraryMixin:
         f = self.filter
         pl = f[1] if f and f[0] == "pl" else None
         src = f[1] if f and f[0] == "src" else None
-        self.sidebar.select(self.view, pl, src)
+        own = f[1] if f and f[0] == "pp" else None
+        self.sidebar.select(self.view, pl, src, own)

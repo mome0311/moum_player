@@ -78,13 +78,13 @@ class _LookupBar(QHBoxLayout):
         self.btn = PillButton(label, 40, (18, 18), "INK", "PAPER", hover=None, size=13)
         self.btn.setAccessibleName(label)
         self.label = label
-        self.status = _label("" if enabled else tr("Online lookups are turned off in Settings › Library."),
+        self.status = _label("" if enabled else tr("Online lookups are turned off in Settings › Online."),
                              12, 600, "MUTE")
         self.addWidget(self.btn)
         self.addWidget(self.status, 1)
         self.btn.setEnabled(enabled)
         if not enabled:
-            self.btn.setToolTip(tr("Online lookups are turned off in Settings › Library."))
+            self.btn.setToolTip(tr("Online lookups are turned off in Settings › Online."))
 
     def set_busy(self, on: bool, retry: bool = False) -> None:
         """`retry`: the last try failed (a network / rate-limit error): the button then says "Try again"."""

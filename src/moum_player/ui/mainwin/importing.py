@@ -1,4 +1,4 @@
-"""MainWindow: P2: import (Add folder… / Add files… / iTunes library / drag and drop)."""
+"""MainWindow: P2: import (Add folder… / Add files… / drag and drop)."""
 from __future__ import annotations
 
 import datetime
@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 
 
 class ImportMixin:
-    # ==== P2: import (Add folder… / Add files… / iTunes library / drag and drop) =========================================
+    # ==== P2: import (Add folder… / Add files… / drag and drop) =========================================
     def _import_start_dir(self) -> str:
         last = self.settings.get("last_import_dir")
         if last and os.path.isdir(last):
@@ -52,17 +52,6 @@ class ImportMixin:
             self.settings.set("last_import_dir", str(Path(files[0]).parent))
             self.settings.save()
             self.start_import([str(Path(f)) for f in files])
-
-    def import_itunes(self, xml: str | None = None) -> None:
-        """File › Import iTunes library…: an iTunes / Music "Library.xml" export (only read)."""
-        if xml is None:
-            from ..bg_job import refuse_if_busy
-            if refuse_if_busy(self):
-                return
-            xml, _ =QFileDialog.getOpenFileName(self, tr("Import iTunes library"), self._import_start_dir(),
-                                                 tr("iTunes / Music library") + " (*.xml);;" + tr("All files") + " (*)")
-        if xml:
-            self.start_import([], itunes_xml=xml)
 
     def open_cd_import(self, backend=None):
         """File › Import CD… (Ctrl Shift I), Settings › Library: the Import CD window - opened, or (when it is
@@ -139,8 +128,8 @@ class ImportMixin:
         else:
             w.close()
 
-    def start_import(self, inputs: list[str], itunes_xml: str = "", start: bool = True):
-        """Open the import screen and start reading `inputs` (or the iTunes library). Returns the panel."""
+    def start_import(self, inputs: list[str], start: bool = True):
+        """Open the import screen and start reading `inputs`. Returns the panel."""
         from ..bg_job import refuse_if_busy
         from ..import_panel import ImportPanel
 
@@ -152,7 +141,7 @@ class ImportMixin:
         if not self.pdb.writable:
             self.show_toast(tr("The moum player library cannot be changed right now, so nothing can be imported."))
             return None
-        panel = ImportPanel(self, inputs, itunes_xml, start=start)
+        panel = ImportPanel(self, inputs, start=start)
         panel.closed.connect(self.close_overlay)
         self._open_overlay(panel, tr("Import"))
         b = panel.buttons.get("Cancel")
@@ -257,14 +246,8 @@ class ImportMixin:
         self.import_dropped(paths_)
 
     def import_dropped(self, paths_: list[str]) -> None:
-        """Dropped folders / files; a dropped iTunes / Music library XML is imported as such."""
-        from ...library.itunes_xml import is_itunes_xml
-
-        xml = next((p for p in paths_ if p.lower().endswith(".xml") and is_itunes_xml(p)), "")
-        if xml:
-            self.start_import([], itunes_xml=xml)
-        else:
-            self.start_import(paths_)
+        """Dropped folders / files."""
+        self.start_import(paths_)
 
     def _show_drop_hint(self, on: bool) -> None:
         from ..widgets import DropHint
@@ -473,9 +456,9 @@ class ImportMixin:
     def music_folders(self) -> list[tuple[str, str]]:
         return self.pdb.folders()
 
-    # ---- purchase sources (player.db `sources`; Settings > Library, Edit properties "+ Add…", sidebar menu) ----------
+    # ---- purchase sources (player.db `sources`; Settings > Import, Edit properties "+ Add…", sidebar menu) ----------
     def manage_sources(self) -> None:
-        """Sidebar SOURCES right-click > Manage sources…: Settings > Library, at the Purchase sources row."""
+        """Sidebar SOURCES right-click > Manage sources…: Settings > Import, at the Purchase sources row."""
         self.open_settings("sources")
 
     def _sources_changed(self, rebuild: bool = False, reload_overrides: bool = False) -> None:
@@ -492,8 +475,8 @@ class ImportMixin:
         self.refresh()
         self._refresh_queue()
         sp = self.settings_panel()
-        if sp is not None and sp.section == "library":
-            sp.show_section("library")
+        if sp is not None and sp.section == "import":                # the purchase sources are on Settings › Import
+            sp.show_section("import")
 
     def _source_op(self, fn, *args, rebuild: bool = False, reload_overrides: bool = False):
         try:

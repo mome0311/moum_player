@@ -1,7 +1,6 @@
 """Songs inside an "_original" folder (the pre-conversion copy an older converter left next to the converted file)
 are never imported and are hidden if they are already in the library. Synthetic files in tmp only."""
 import os
-from types import SimpleNamespace
 
 import pytest
 from PySide6.QtWidgets import QApplication
@@ -82,16 +81,6 @@ def test_add_files_and_dropped_files_skip_them_too(tmp_path):
     keep, drop = tree(tmp_path / "in")
     res = importer.scan([drop[0], keep[0], drop[1]], types=["wav"])
     assert [it.path for it in res.items] == [os.path.abspath(keep[0])] and res.skipped_folders == 2
-
-
-def test_itunes_import_skips_them(tmp_path):
-    keep, drop = tree(tmp_path / "in")
-    tracks = [SimpleNamespace(path=p, title="", artist="", album="", genre="", album_artist="", year=None,
-                              track_number=None, disc_number=None, duration_sec=0, bpm=None, date_added="")
-              for p in (keep[0], drop[0])]
-    it = SimpleNamespace(tracks=tracks, missing=0, other=0, music_folder=None)
-    res = importer.scan([], types=["wav"], itunes=it)
-    assert [x.path for x in res.items] == [os.path.abspath(keep[0])]
 
 
 def test_setting_change_applies_to_the_next_scan(tmp_path):

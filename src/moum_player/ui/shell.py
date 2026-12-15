@@ -368,6 +368,9 @@ class Sidebar(Tile):
 
     view_clicked = Signal(str)
     playlist_clicked = Signal(int)
+    player_playlist_clicked = Signal(int)            # one of moum player's own playlists
+    new_playlist_requested = Signal()
+    player_playlist_menu = Signal(int, object)       # id, global position (right-click)
     source_clicked = Signal(str)
     manage_sources_requested = Signal()
     toggle_requested = Signal()
@@ -422,14 +425,20 @@ class Sidebar(Tile):
             row.clicked.connect(lambda _c=False, k=key: self.view_clicked.emit(k))
             self.body.addWidget(row)
             self.nav[key] = row
-        self.pl_header = _section(tr("PLAYLISTS · FROM DECK"), 16)
+        self.pl_header = _section(tr("PLAYLISTS"), 16)
         self.body.addWidget(self.pl_header)
         self.pl_rule = _RailRule()
         self.body.addWidget(self.pl_rule)
+        self.new_pl_row = NavRow(tr("New playlist"), "", 7, icon=("glyph", "nav_new_playlist"))
+        self.new_pl_row.setAccessibleName(tr("New playlist"))
+        self.new_pl_row.set_full_tip(tr("Make a playlist of your own. Ctrl N"))
+        self.new_pl_row.clicked.connect(lambda _c=False: self.new_playlist_requested.emit())
+        self.body.addWidget(self.new_pl_row)
         self.pl_box = QVBoxLayout()
         self.pl_box.setSpacing(px(2))
         self.body.addLayout(self.pl_box)
         self.playlist_rows: dict[int, NavRow] = {}
+        self.own_playlist_rows: dict[int, NavRow] = {}
         self.src_header = _section(tr("SOURCES"), 16)
         self.body.addWidget(self.src_header)
         self._ctx_menu(self.src_header)
@@ -440,8 +449,9 @@ class Sidebar(Tile):
         self.body.addLayout(self.src_box)
         self.src_rows: dict[str, NavRow] = {}
         self._sources_on = True
-        self._show_empty_sources = False     # Settings › Library › Show sources with no songs
+        self._show_empty_sources = False     # Settings › Import › Show sources with no songs
         self._src_counts: dict[str, int] = {}
+        self._src_selected: str | None = None  # the source being looked at stays even at 0 songs
         self._pl_on = True
         self.set_sources(psrc.visible_sources())
         self.body.addStretch(1)
@@ -498,6 +508,8 @@ class Sidebar(Tile):
 
     def _all_rows(self):
         yield from self.nav.values()
+        yield self.new_pl_row
+        yield from self.own_playlist_rows.values()
         yield from self.playlist_rows.values()
         yield from self.src_rows.values()
 
@@ -505,8 +517,8 @@ class Sidebar(Tile):
         """Headers (full) or thin lines (rail) and which rows show."""
         full = not self.rail
         self.lib_header.setVisible(full)
-        self.pl_header.setVisible(self._pl_on and full and bool(self.playlist_rows))   # no lone header (U-5)
-        self.pl_rule.setVisible(self._pl_on and self.rail and bool(self.playlist_rows))
+        self.pl_header.setVisible(full)                  # always: "New playlist" sits under it
+        self.pl_rule.setVisible(self.rail)
         shown = [k for k in self.src_rows if self._source_shown(k)]
         self.src_header.setVisible(full and bool(shown))
         self.src_rule.setVisible(self.rail and bool(shown))
@@ -517,8 +529,10 @@ class Sidebar(Tile):
 
     def _source_shown(self, key: str) -> bool:
         """A purchase source shows when it has songs (review U-5: five rows of 0 took half the sidebar), or
-        always with Settings › Library › Show sources with no songs."""
-        return self._sources_on and (self._show_empty_sources or self._src_counts.get(key, 0) > 0)
+        always with Settings › Import › Show sources with no songs. The one being looked at stays while it is
+        selected, so taking its last song out doesn't leave nothing selected (review of UX 2, point 5)."""
+        return self._sources_on and (self._show_empty_sources or self._src_counts.get(key, 0) > 0
+                                     or key == self._src_selected)
 
     def add_pill(self, pill: DbPill) -> None:
         """Another status pill under the last one (the library check)."""
@@ -572,15 +586,27 @@ class Sidebar(Tile):
         for k, row in self.nav.items():
             row.set_count(f"{counts.get(k, 0):,}")
 
-    def set_playlists(self, rows: list[tuple[int, str, int]]) -> None:
+    def set_playlists(self, rows: list[tuple[int, str, int]], own: list[tuple[int, str, int]] = ()) -> None:
+        """`own`: moum player's playlists (id, name, songs), listed first; `rows`: moum deck's, with deck's mark."""
         while self.pl_box.count():
             it = self.pl_box.takeAt(0)
             if it.widget():
                 it.widget().hide()          # deleteLater alone leaves it painted until the event loop runs
                 it.widget().deleteLater()
         self.playlist_rows = {}
+        self.own_playlist_rows = {}
+        for pid, name, n in own:
+            row = NavRow(name, f"{n:,}", 7, icon=("glyph", "nav_playlists"))
+            row.clicked.connect(lambda _c=False, i=pid: self.player_playlist_clicked.emit(i))
+            row.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            row.customContextMenuRequested.connect(
+                lambda pos, i=pid, w=row: self.player_playlist_menu.emit(i, w.mapToGlobal(pos)))
+            row.set_rail(self.rail)
+            self.pl_box.addWidget(row)
+            self.own_playlist_rows[pid] = row
         for pid, name, n in rows:
             row = NavRow(name, f"{n:,}", 7, icon=("glyph", "nav_deck_playlist"))
+            row.set_full_tip(tr("A moum deck playlist. Read-only."))
             row.clicked.connect(lambda _c=False, i=pid: self.playlist_clicked.emit(i))
             row.set_rail(self.rail)
             row.setVisible(self._pl_on)
@@ -607,13 +633,19 @@ class Sidebar(Tile):
         self._show_empty_sources = bool(on)
         self._sync_sections()
 
-    def select(self, view: str | None, playlist: int | None = None, source: str | None = None) -> None:
+    def select(self, view: str | None, playlist: int | None = None, source: str | None = None,
+               own: int | None = None) -> None:
         for k, row in self.nav.items():
-            row.set_selected(k == view and playlist is None and source is None)
+            row.set_selected(k == view and playlist is None and source is None and own is None)
         for pid, row in self.playlist_rows.items():
             row.set_selected(pid == playlist)
+        for pid, row in self.own_playlist_rows.items():
+            row.set_selected(pid == own)
         for k, row in self.src_rows.items():
             row.set_selected(k == source)
+        if source != self._src_selected:
+            self._src_selected = source
+            self._sync_sections()
 
 
 # ---- play bar ------------------------------------------------------------------------------------------------

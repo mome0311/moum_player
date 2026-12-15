@@ -17,7 +17,8 @@ from .widgets import Banner, Chip, Heading, IconButton, PillButton, SearchBox, S
 
 
 # Albums grid order: key -> label
-ALBUM_SORTS = {"new": "Newest first", "old": "Oldest first", "az": "Name (A–Z)"}   # English keys: shown via tr()
+ALBUM_SORTS = {"new": "Newest first", "old": "Oldest first", "az": "Name (A–Z)", "artist": "Artist (A–Z)",
+               "year": "Year (newest first)", "year_old": "Year (oldest first)"}   # English keys: shown via tr()
 
 
 class AlbumHero(QWidget):
@@ -105,8 +106,8 @@ class AlbumPage(QWidget):
 
 
 class EmptyState(QWidget):
-    """"No music yet / Your library is empty" + text + Add folder… / Import iTunes / Music library… (review U-6:
-    the first step for someone coming from iTunes; songs of moum deck show by themselves when it is connected)."""
+    """"No music yet / Your library is empty" + text + Add folder… (the main button) / Add files… / Import CD… /
+    drop music on the window; songs of moum deck show by themselves when it is connected."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -117,19 +118,19 @@ class EmptyState(QWidget):
         disc = _Disc()
         lay.addWidget(disc)
         lay.addWidget(Heading(tr("No music yet"), tr("Your library is empty"), 36, 1.02, -0.025))
-        self.text = _para(tr("Add a folder, or import your iTunes library, to get started."))
+        self.text = _para(tr("Add a folder or some files, import a CD, or just drop your music on this window to get started."))
         lay.addWidget(self.text)
         row = QHBoxLayout()
         row.setSpacing(px(8))
         self.add_btn = PillButton(tr("Add folder…"), 44, (22, 22), "ACC", "ACC_INK", hover="bright", size=14)
         self.add_btn.setAccessibleName(tr("Add folder…"))
         self.add_btn.setToolTip(tr("Choose a folder of music, or drop folders and files on the window."))
-        self.itunes_btn = PillButton(tr("Import iTunes / Music library…"), 44, (22, 22), "TILE", "INK",
-                                     hover="RAISED", size=14)
-        self.itunes_btn.setAccessibleName(tr("Import iTunes / Music library…"))
-        self.itunes_btn.setToolTip(tr("Choose the Library.xml that iTunes or Music exports. It is only read; "
-                                      "iTunes is not changed."))
-        for b in (self.add_btn, self.itunes_btn):
+        self.files_btn = PillButton(tr("Add files…"), 44, (22, 22), "TILE", "INK", hover="RAISED", size=14)
+        self.files_btn.setAccessibleName(tr("Add files…"))
+        self.cd_btn = PillButton(tr("Import CD…"), 44, (22, 22), "TILE", "INK", hover="RAISED", size=14)
+        self.cd_btn.setAccessibleName(tr("Import CD…"))
+        self.cd_btn.setToolTip(tr("Read a CD in this computer's drive into the library."))
+        for b in (self.add_btn, self.files_btn, self.cd_btn):
             row.addWidget(b)
         row.addStretch(1)
         lay.addLayout(row)
@@ -188,6 +189,7 @@ class LibraryPage(QWidget):
     chip_closed = Signal()
     scope_changed = Signal(str)
     album_sort_clicked = Signal()
+    new_playlist_clicked = Signal()
 
     PAGES = ("songs", "grid", "album", "empty", "zero")
 
@@ -220,9 +222,15 @@ class LibraryPage(QWidget):
         # Albums grid order (newest added / oldest added / name): a pill opening a small menu
         self.album_sort_btn = PillButton(tr(ALBUM_SORTS["new"]), 40, (16, 14), "TILE", "INK", hover="RAISED",
                                          size=13)
-        self.album_sort_btn.setToolTip(tr("Order of the albums: by date added (newest or oldest first) or by name"))
+        self.album_sort_btn.setToolTip(tr("Order of the albums: by date added, name, artist or year"))
         self.album_sort_btn.hide()
         hl.addWidget(self.album_sort_btn)
+        # the Playlists page: make one of your own (also Ctrl N, and in the sidebar)
+        self.new_playlist_btn = PillButton(tr("New playlist"), 40, (16, 16), "ACC", "ACC_INK", hover="bright",
+                                           size=13)
+        self.new_playlist_btn.setToolTip(tr("Make a playlist of your own. Ctrl N"))
+        self.new_playlist_btn.hide()
+        hl.addWidget(self.new_playlist_btn)
         self.columns_btn = PillButton(tr("Columns"), 40, (16, 16), "TILE", "INK", hover="RAISED", size=13)
         hl.addWidget(self.columns_btn)
         self.seg = Segmented([("grid", tr("Grid")), ("list", tr("List"))], grid_mode)
@@ -254,6 +262,7 @@ class LibraryPage(QWidget):
         self.seg.changed.connect(self.grid_mode_changed)
         self.scope_seg.changed.connect(self.scope_changed)
         self.album_sort_btn.clicked.connect(self.album_sort_clicked)
+        self.new_playlist_btn.clicked.connect(self.new_playlist_clicked)
         self.chip.clicked.connect(self.chip_closed)
 
     def show_page(self, name: str) -> None:
@@ -262,8 +271,11 @@ class LibraryPage(QWidget):
     def page(self) -> str:
         return self.PAGES[self.stack.currentIndex()]
 
-    def set_header(self, title: str, sub: str, back: bool, chip: str | None, songs_like: bool, grid_like: bool) -> None:
+    def set_header(self, title: str, sub: str, back: bool, chip: str | None, songs_like: bool, grid_like: bool,
+                   heading: bool = True) -> None:
+        """`heading` False: only the back button on the left (an album's own page has its name in the hero)."""
         self.heading.set_lines(title, sub)
+        self.heading.setVisible(heading)
         self.back_btn.setVisible(back)
         self.chip.setVisible(bool(chip))
         if chip:
@@ -271,6 +283,9 @@ class LibraryPage(QWidget):
             self.chip.updateGeometry()
         self.columns_btn.setVisible(songs_like)
         self.seg.setVisible(grid_like)
+
+    def set_new_playlist(self, on: bool) -> None:
+        self.new_playlist_btn.setVisible(bool(on))
 
     def set_album_sort(self, order: str | None) -> None:
         """The album order button: shown (saying `order`) while albums are shown as cards."""

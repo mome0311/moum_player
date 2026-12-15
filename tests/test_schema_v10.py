@@ -12,6 +12,8 @@ import moum_player.library.player_db as P
 from moum_player import paths
 from moum_player.library.player_db import PlayerDB, PlayerDBError, SongStats, path_key
 
+NEW = P.SCHEMA_VERSION          # the copy before an update is named after the version it updates to (11 since U-9)
+
 
 def db_file():
     return paths.app_data_dir() / "player.db"
@@ -40,7 +42,7 @@ def backups():
 def test_v9_library_is_updated_in_one_step_and_keeps_everything():
     make_v9()
     db = PlayerDB()
-    assert db.conn.execute("PRAGMA user_version").fetchone()[0] == 10 and db.writable and not db.unavailable
+    assert db.conn.execute("PRAGMA user_version").fetchone()[0] == P.SCHEMA_VERSION and db.writable and not db.unavailable
     st = db.song_stats()[path_key("C:/a.flac")]
     assert (st.play_count, st.last_played_at, st.skip_count, st.rating) == (3, "2024-05-01T10:00:00", 0, None)
     assert db.play_state("C:/a.flac") == (12.5, 3, "2024-05-01T10:00:00")
@@ -53,13 +55,13 @@ def test_a_copy_of_the_old_file_is_made_first_and_opens_as_version_9():
     make_v9()
     PlayerDB().close()
     [copy] = backups()
-    assert copy.name.startswith("player.db.before-v10-")
+    assert copy.name.startswith(f"player.db.before-v{P.SCHEMA_VERSION}-")
     old = sqlite3.connect(copy)
     assert old.execute("PRAGMA user_version").fetchone()[0] == 9
     assert old.execute("SELECT play_count FROM play_state").fetchone()[0] == 3
     assert "playlists" not in {r[0] for r in old.execute("SELECT name FROM sqlite_master")}
     old.close()
-    PlayerDB().close()                                   # already version 10: no second copy
+    PlayerDB().close()                                   # already the newest version: no second copy
     assert len(backups()) == 1
 
 
@@ -138,7 +140,7 @@ def test_a_copy_made_after_another_start_updated_the_file_is_not_kept(monkeypatc
 
     monkeypatch.setattr(PlayerDB, "_backup_before_update", other_first)
     db = PlayerDB()
-    assert db.writable and not db.unavailable and db.conn.execute("PRAGMA user_version").fetchone()[0] == 10
+    assert db.writable and not db.unavailable and db.conn.execute("PRAGMA user_version").fetchone()[0] == P.SCHEMA_VERSION
     assert db.play_counts()[path_key("C:/a.flac")][0] == 3
     assert len(backups()) == 1                                                  # only the other start's copy
     c = sqlite3.connect(backups()[0])
@@ -176,7 +178,7 @@ def test_two_starts_at_the_same_moment(tmp_path):
         outs = [o.strip() for o, _ in got]
         assert outs == ["'' False 1", "'' False 1"], "\n".join(e for _, e in got)
         c = sqlite3.connect(db_file())
-        assert c.execute("PRAGMA user_version").fetchone()[0] == 10
+        assert c.execute("PRAGMA user_version").fetchone()[0] == P.SCHEMA_VERSION
         c.execute("PRAGMA user_version=9")                                      # back to 9 for the next round
         c.close()
     copies = backups()
@@ -238,19 +240,19 @@ def test_only_the_newest_copies_of_each_version_stay():
     folder = db_file().parent
     folder.mkdir(parents=True, exist_ok=True)
     for i in range(4):
-        p = folder / f"player.db.before-v10-2020010{i}-000000"
+        p = folder / f"player.db.before-v{NEW}-2020010{i}-000000"
         p.write_bytes(b"x")
         os.utime(p, (1_600_000_000 + i, 1_600_000_000 + i))
     old_version = folder / "player.db.before-v9-20190101-000000"
     old_version.write_bytes(b"x")
-    side = folder / "player.db.before-v10-20200103-000000-wal"                 # not a copy: never counted
+    side = folder / f"player.db.before-v{NEW}-20200103-000000-wal"                 # not a copy: never counted
     side.write_bytes(b"x")
     make_v9()
     PlayerDB().close()
-    v10 = [p.name for p in backups() if _COPY.fullmatch(p.name) and "-v10-" in p.name]
+    v10 = [p.name for p in backups() if _COPY.fullmatch(p.name) and f"-v{NEW}-" in p.name]
     assert len(v10) == P.BACKUPS_KEPT
-    assert any(not n.startswith("player.db.before-v10-2020") for n in v10)      # the new one
-    assert "player.db.before-v10-20200100-000000" not in v10 and "player.db.before-v10-20200101-000000" not in v10
+    assert any(not n.startswith(f"player.db.before-v{NEW}-2020") for n in v10)      # the new one
+    assert f"player.db.before-v{NEW}-20200100-000000" not in v10 and f"player.db.before-v{NEW}-20200101-000000" not in v10
     assert old_version.exists() and side.exists()
 
 

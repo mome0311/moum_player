@@ -23,12 +23,13 @@ from . import overrides, tag_writer as tw
 from .player_db import LibRow, Override
 
 OV_FIELDS = ("title", "artist", "album_artist", "album", "genre", "year", "track_no", "label", "catalog_no",
-             "disc_no", "disc_total")
+             "disc_no", "disc_total", "composer", "comment")
 _OV_ATTR = {"disc_no": "disc_number"}              # writer field -> Override attribute (the rest are the same)
 # writer field -> LibRow attribute (the file's own tags kept in player.db `library`)
 LIB_FIELDS = {"title": "title", "artist": "artist", "album_artist": "album_artist", "album": "album",
               "genre": "genre", "year": "year", "track_no": "track_number", "disc_no": "disc_number",
-              "bpm": "bpm", "key": "musical_key", "label": "label", "catalog_no": "catalog_no"}
+              "bpm": "bpm", "key": "musical_key", "label": "label", "catalog_no": "catalog_no",
+              "composer": "composer", "comment": "comment"}
 _INTS = ("year", "track_no", "disc_no")
 
 

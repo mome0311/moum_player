@@ -7,7 +7,7 @@ tracks scroll like 20. (Album page only: the first row of each disc of a multi-d
 from __future__ import annotations
 
 from PySide6.QtCore import QAbstractListModel, QModelIndex, QPoint, QPointF, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QPainter, QPen
+from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QAbstractItemView, QListView, QSizePolicy, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget
 
 from ..audio.sources import can_play
@@ -20,6 +20,7 @@ from .i18n import tr
 from .theme import px, pxf, qc
 from .widgets import elide, painter, text_width
 
+ALBUM_HEAD_H = 56                  # the album band (cover, name, year) on an artist page
 HEAD_H = 34                        # the "Disc n" band (px) above the first song of a disc on an album page
 
 # key, header, width (int = fixed px, float = fr), right-aligned, sort key (None = not sortable)
@@ -28,6 +29,12 @@ COLUMNS = (
     ("title", "TITLE", 2.2, False, "title"),
     ("artist", "ARTIST", 1.4, False, "artist"),
     ("album", "ALBUM", 1.4, False, "album"),
+    ("genre", "GENRE", 1.0, False, "genre"),
+    ("year", "YEAR", 48, True, "year"),
+    ("albumartist", "ALBUM ARTIST", 1.2, False, "albumartist"),
+    ("composer", "COMPOSER", 1.2, False, "composer"),
+    ("comment", "COMMENT", 1.4, False, "comment"),
+    ("format", "FORMAT", 64, False, "format"),
     ("time", "TIME", 52, True, "duration"),
     ("bpm", "BPM", 48, True, "bpm"),
     ("key", "KEY", 40, False, "key"),
@@ -42,9 +49,10 @@ COLUMNS = (
     ("skips", "SKIPS", 48, True, "skips"),
     ("rating", "RATING", 76, False, "rating"),
 )
-OPTIONAL = ("album", "bpm", "key", "src", "added", "label", "cat", "bought", "price", "plays", "played",
+OPTIONAL = ("album", "genre", "year", "albumartist", "composer", "comment", "format", "bpm", "key", "src", "added", "label", "cat", "bought", "price", "plays", "played",
             "skips", "rating")   # the Columns popover
-DEFAULT_COLS = {"album": True, "bpm": True, "key": True, "src": False, "added": True,
+DEFAULT_COLS = {"album": True, "genre": False, "year": False, "albumartist": False, "composer": False,
+                "comment": False, "format": False, "bpm": True, "key": True, "src": False, "added": True,
                 "label": False, "cat": False, "bought": False, "price": False, "plays": False, "played": False,
                 "skips": False, "rating": False}
 STAR_W = 14                        # one star of the RATING column (px); a click on the n-th star gives n stars
@@ -109,6 +117,20 @@ def disc_headers(tracks: list[Track]) -> dict[int, int]:
     return out
 
 
+def album_headers(tracks: list[Track]) -> dict[int, tuple[str, int | None, Track]]:
+    """{row: (album name, year, its first song)} for the first song of each run of one album (U-17: an artist's page
+    lists the songs album by album)."""
+    from ..library.cache import album_key
+    out, prev = {}, None
+    for i, t in enumerate(tracks):
+        k = album_key(t)
+        if k != prev:
+            yrs = [x.year for x in tracks[i:] if album_key(x) == k and x.year]
+            out[i] = (t.album, min(yrs) if yrs else None, t)
+            prev = k
+    return out
+
+
 class TrackModel(QAbstractListModel):
     """Rows = tracks. `numbered`: show the list position in # (Songs, playlists) instead of the
     tag's track number (album detail)."""
@@ -124,12 +146,15 @@ class TrackModel(QAbstractListModel):
         self.art_path = lambda t: t.path
         self.sections = False            # album detail: a "Disc n" band above each disc of a multi-disc album
         self.disc_heads: dict[int, int] = {}
+        self.album_sections = False      # an artist's page: a band (cover, album, year) above each album
+        self.album_heads: dict[int, tuple[str, int | None, Track]] = {}
 
     def set_tracks(self, tracks: list[Track]) -> None:
         self.beginResetModel()
         self.tracks = tracks
         self._rows = None
         self.disc_heads = disc_headers(tracks) if self.sections else {}
+        self.album_heads = album_headers(tracks) if self.album_sections else {}
         self.endResetModel()
 
     def row_of(self, track_id: int | None) -> int:
@@ -179,7 +204,8 @@ class SongDelegate(QStyledItemDelegate):
 
     def sizeHint(self, option, index):
         m = self.view.tmodel
-        extra = px(HEAD_H) if index.row() in m.disc_heads else 0
+        extra = px(HEAD_H) if index.row() in m.disc_heads else (
+            px(ALBUM_HEAD_H) if index.row() in m.album_heads else 0)
         return QSize(100, px(40) + extra)
 
     def _head(self, p: QPainter, rect: QRectF, text: str) -> None:
@@ -193,6 +219,17 @@ class SongDelegate(QStyledItemDelegate):
         tw = text_width(text, font)
         p.setPen(QPen(qc("WELL"), max(1.0, pxf(1))))
         p.drawLine(QPointF(x + tw + pxf(12), cy), QPointF(rect.right() - pxf(12), cy))
+
+    def _album_head(self, p: QPainter, rect: QRectF, name: str, year: int | None, t: Track, dpr: float) -> None:
+        """The band above an album on an artist's page: the cover, the name and the year, a hairline below."""
+        s = pxf(36)
+        art = QRectF(rect.x() + pxf(12), rect.center().y() - s / 2 + pxf(2), s, s)
+        self._art(p, t, art, dpr)
+        tx = QRectF(art.right() + pxf(12), art.y(), rect.right() - art.right() - pxf(24), s)
+        label = (name or tr("(No album)")) + (f"  ·  {year}" if year else "")
+        self._text(p, tx, label, theme.font(15, 700), "INK", False)
+        p.setPen(QPen(qc("WELL"), max(1.0, pxf(1))))
+        p.drawLine(QPointF(rect.x() + pxf(12), rect.bottom() - pxf(2)), QPointF(rect.right() - pxf(12), rect.bottom() - pxf(2)))
 
     def paint(self, p: QPainter, option, index):
         view, model = self.view, self.view.tmodel
@@ -210,17 +247,29 @@ class SongDelegate(QStyledItemDelegate):
         if head is not None:
             self._head(p, QRectF(rect.x(), rect.y(), rect.width(), pxf(HEAD_H)), head)
             rect = rect.adjusted(0, pxf(HEAD_H), 0, 0)
+        ah = model.album_heads.get(row)
+        if ah is not None:
+            self._album_head(p, QRectF(rect.x(), rect.y(), rect.width(), pxf(ALBUM_HEAD_H)), *ah,
+                             p.device().devicePixelRatioF())
+            rect = rect.adjusted(0, pxf(ALBUM_HEAD_H), 0, 0)
         now = t.id == model.current_id
         sel = bool(option.state & QStyle.StateFlag.State_Selected)
         hover = bool(option.state & QStyle.StateFlag.State_MouseOver)
         rad = pxf(12)
-        bg = "ACC_SOFT" if now else ("RAISED" if sel or hover else None)
+        focus = bool(option.state & QStyle.StateFlag.State_HasFocus) and view.hasFocus()
+        bg = "ACC_SOFT" if now else ("RAISED" if hover and not sel else None)
         if bg:
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(qc(bg))
             p.drawRoundedRect(rect, rad, rad)
-        if sel:
-            w = pxf(2)
+        if sel:                                    # selected (review U-20): a light fill and the outline ...
+            tint = QColor(qc("ACC"))
+            tint.setAlpha(46)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(tint)
+            p.drawRoundedRect(rect, rad, rad)
+        if sel or focus:                           # ... the keyboard focus alone is the outline only
+            w = pxf(2) if sel else pxf(1.5)
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.setPen(QPen(qc("ACC"), w))
             p.drawRoundedRect(rect.adjusted(w / 2, w / 2, -w / 2, -w / 2), rad - w / 2, rad - w / 2)
@@ -262,6 +311,14 @@ class SongDelegate(QStyledItemDelegate):
                 v = t.key if show else DASH
                 self._text(p, cell, v, theme.font(14, 500), "SOFT" if not show else ("MUTE" if t.key_prov else "INK"),
                            False)
+            elif key == "year":
+                self._text(p, cell, str(t.year) if t.year else DASH, theme.font(13, 500, tnum=True),
+                           "MUTE" if t.year else "SOFT", True)
+            elif key in ("genre", "albumartist", "composer", "comment", "format"):
+                v = {"genre": t.genre, "albumartist": t.album_artist, "composer": t.composer,
+                     "comment": " ".join((t.comment or "").split()),
+                     "format": (t.file_format or "").upper()}[key]
+                self._text(p, cell, v or DASH, theme.font(13, 500), "MUTE" if v else "SOFT", False)
             elif key == "src":
                 name = source_label(t.source)
                 self._text(p, cell, name or DASH, theme.font(13, 500), "MUTE" if name else "SOFT", False)
@@ -379,7 +436,7 @@ class SongListView(QListView):
         self.setAccessibleName(tr("Songs"))
 
     def set_tracks(self, tracks: list[Track]) -> None:
-        self.setUniformItemSizes(not self.album_mode)
+        self.setUniformItemSizes(not (self.album_mode or self.tmodel.album_sections))
         self.tmodel.set_tracks(tracks)
 
     def _art_ready(self, _path: str) -> None:
@@ -452,6 +509,9 @@ class SongListView(QListView):
     def selected_tracks(self) -> list[Track]:
         rows = sorted({i.row() for i in self.selectionModel().selectedIndexes()})
         return [self.tmodel.tracks[r] for r in rows if r < len(self.tmodel.tracks)]
+
+    def selected_rows(self) -> list[int]:
+        return sorted(r for r in {i.row() for i in self.selectionModel().selectedIndexes()} if r < len(self.tmodel.tracks))
 
     def select_track(self, track_id: int | None) -> None:
         r = self.tmodel.row_of(track_id)

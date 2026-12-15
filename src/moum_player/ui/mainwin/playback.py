@@ -11,7 +11,7 @@ from ...audio.queue import QueueItem
 from ...library import models as lm
 from ...library.cache import album_key
 from ..grid import Card
-from ..i18n import tr
+from ..i18n import tr, trn
 from ..song_list import fmt_time
 from ..theme import px
 from ..widgets import PopupMenu, add_action
@@ -57,6 +57,7 @@ class PlaybackMixin:
         add_action(m, tr("Play"), lambda: (self.set_shuffle(False), self._play_from(list(a.tracks), 0)))
         add_action(m, tr("Play next"), lambda: self._enqueue(list(a.tracks), True))
         add_action(m, tr("Add to queue"), lambda: self._enqueue(list(a.tracks), False))
+        self._add_to_playlist_menu(m, list(a.tracks))
         m.addSeparator()
         add_action(m, tr("Edit album info…"), lambda: self.edit_album(key))
         add_action(m, tr("Change artwork…"), lambda: self.edit_album(key, pick_artwork=True))
@@ -73,7 +74,9 @@ class PlaybackMixin:
         if self.overlay is not None:
             return
         kind, val = card.payload
-        if kind == "album":
+        if kind == "pp":
+            self._player_playlist_menu(val, gpos)
+        elif kind == "album":
             self._album_menu_for(val, gpos)
         elif kind == "artist":
             ar = self.cache.artist_entry(val)
@@ -84,6 +87,7 @@ class PlaybackMixin:
             add_action(m, tr("Play"), lambda: self._play_from(ts, 0))
             add_action(m, tr("Play next"), lambda: self._enqueue(ts, True))
             add_action(m, tr("Add to queue"), lambda: self._enqueue(ts, False))
+            self._add_to_playlist_menu(m, list(ts))
             m.addSeparator()
             add_action(m, tr("Go to artist"), lambda: self.open_artist(val))
             m.popup_at(gpos)
@@ -97,6 +101,15 @@ class PlaybackMixin:
         add_action(m, tr("Play"), lambda: self._play_from(view.tmodel.tracks, row), key_text="Enter")
         add_action(m, tr("Play next"), lambda: self._enqueue(tracks, True))
         add_action(m, tr("Add to queue"), lambda: self._enqueue(tracks, False))
+        self._add_to_playlist_menu(m, tracks)
+        if self.filter and self.filter[0] == "pp":
+            add_action(m, tr("Remove from this playlist"), lambda: self.remove_from_player_playlist(tracks),
+                       key_text="Del", enabled=self.pdb.writable)
+            if len(tracks) == 1 and not self._q.strip():            # not while a search hides some songs
+                add_action(m, tr("Move up in the playlist"), lambda: self.move_in_player_playlist(t, -1, row),
+                           enabled=self.pdb.writable)
+                add_action(m, tr("Move down in the playlist"), lambda: self.move_in_player_playlist(t, 1, row),
+                           enabled=self.pdb.writable)
         m.addSeparator()
         self._stars_menu(m, tracks)
         m.addSeparator()
@@ -116,7 +129,9 @@ class PlaybackMixin:
         m.addSeparator()
         add_action(m, tr("Show in folder"), lambda: self._reveal(t.path))
         m.addSeparator()
-        add_action(m, tr("Remove from library"), lambda: self.remove_from_library(tracks), key_text="Del")
+        on_pl = bool(self.filter and self.filter[0] == "pp")      # Del is "Remove from this playlist" up there
+        add_action(m, tr("Remove from library"), lambda: self.remove_from_library(tracks, from_library=True),
+                   key_text="" if on_pl else "Del")
         m.popup_at(gpos)
         self._open_popup = view._open_menu = m
 
@@ -215,7 +230,7 @@ class PlaybackMixin:
         if qb.badge != badge:
             qb.badge = badge
             qb.update()
-        qb.setAccessibleName(tr("Queue · {n} songs", n=len(rows)) if rows else tr("Queue"))
+        qb.setAccessibleName(trn("Queue · {n} song", "Queue · {n} songs", len(rows)) if rows else tr("Queue"))
         # what plays after the added songs on its own (the rest of the list), shown apart from them
         mine = {id(e) for e in self._explicit}
         q = self.engine.queue

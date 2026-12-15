@@ -296,7 +296,7 @@ def test_context_menu_items_and_actions(qtbot, lib, monkeypatch):
     win = build(qtbot)
     m = open_song_menu(win, "Song 4")
     # UX review U-3 / U-26: play / the stars / go to / change / the file / out of the library
-    assert labels(m) == ["Play", "Play next", "Add to queue", "",                                 # "" = the Rating row
+    assert labels(m) == ["Play", "Play next", "Add to queue", "Add to playlist", "",           # "" = the Rating row
                          "Go to album", "Go to artist", "Edit properties…", "Convert…", "Show in folder",
                          "Remove from library"]
     assert m.actions()[0].text() == "Play\tEnter" and "Ctrl I" in [a.text().split("\t")[-1] for a in m.actions()]
@@ -674,7 +674,7 @@ def test_japanese_texts_of_u2(qtbot, lib):
     win.set_language("ja")
     win.edit_track(track(win, "Song 1"))
     p = win.overlay.panel
-    assert p.note.text() == "moum player のライブラリに保存します。moum deck は変更しません。"
+    assert p.note.text() == "タグは moum player に保存します（チェックを入れるとファイルにも）。moum deck のタグは変えません。"
     assert p.deck_note.text() == "moum deck の解析値です。変更は moum deck で行います。"
     assert p.save_btn.text() == "保存" and p.tags.text() == "タグもファイルに書き込む"
     win.close_overlay()

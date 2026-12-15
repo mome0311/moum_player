@@ -286,6 +286,10 @@ QLineEdit#field {{ background: {t['RAISED']}; color: {t['INK']}; border: {px(2)}
     selection-color: {t['ACC_INK']}; }}
 QLineEdit#field:focus {{ border: {px(2)}px solid {t['ACC']}; }}
 QLineEdit#field[invalid="true"] {{ border: {px(2)}px solid {t['WARN']}; }}
+QPlainTextEdit#field {{ background: {t['RAISED']}; color: {t['INK']}; border: {px(2)}px solid transparent;
+    border-radius: {px(12)}px; padding: {px(6)}px {px(8)}px; selection-background-color: {t['ACC']};
+    selection-color: {t['ACC_INK']}; }}
+QPlainTextEdit#field:focus {{ border: {px(2)}px solid {t['ACC']}; }}
 QAbstractScrollArea#bare {{ background: transparent; border: none; }}
 QListView#bare {{ background: transparent; border: none; outline: 0; }}
 """

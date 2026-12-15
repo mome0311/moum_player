@@ -22,6 +22,7 @@ from moum_player.ui.theme import px
 from test_japanese_ui import latin_words, shown_texts
 from test_panel_resize import drag, saved
 from test_ui_u1 import build, lib  # noqa: F401  (lib is a fixture)
+from moum_player.library.player_db import SCHEMA_VERSION as P_VERSION  # the newest (11 since U-9)
 
 
 @pytest.fixture(autouse=True)
@@ -73,7 +74,7 @@ def _v7_file():
 def test_migration_to_v8_keeps_everything_and_adds_the_icon_column():
     _v7_file()
     db = PlayerDB()
-    assert db.conn.execute("PRAGMA user_version").fetchone()[0] == 10 and db.writable
+    assert db.conn.execute("PRAGMA user_version").fetchone()[0] == P_VERSION and db.writable
     cols = [r[1] for r in db.conn.execute("PRAGMA table_info(sources)")]
     assert cols == ["key", "name", "position", "builtin", "hidden", "icon"]
     got = [(s.key, s.name, s.position, s.builtin, s.hidden, s.icon) for s in db.list_sources()]
@@ -92,14 +93,14 @@ def test_migration_to_v8_is_safe_when_the_column_is_already_there():
     c.commit()
     c.close()
     db = PlayerDB()
-    assert db.recovered_from is None and db.conn.execute("PRAGMA user_version").fetchone()[0] == 10
+    assert db.recovered_from is None and db.conn.execute("PRAGMA user_version").fetchone()[0] == P_VERSION
     assert len(db.list_sources()) == 6
     db.close()
 
 
 def test_a_fresh_db_has_the_column_and_an_unusable_value_is_ignored():
     db = PlayerDB()
-    assert db.conn.execute("PRAGMA user_version").fetchone()[0] == 10
+    assert db.conn.execute("PRAGMA user_version").fetchone()[0] == P_VERSION
     db.conn.execute("UPDATE sources SET icon='../../evil.png' WHERE key='cd'")      # a damaged / hand-edited value
     assert [s.icon for s in db.list_sources() if s.key == "cd"] == [""]
     kind, what = psrc.source_icon("cd")

@@ -22,9 +22,10 @@ DEFAULTS: dict = {
     "last_view": "songs",
     "sort_key": "artist",      # the mock-up's default order (artist, album, track number)
     "sort_desc": False,
-    "album_sort": "new",       # Albums grid: new | old (date added) | az
+    "album_sort": "new",       # Albums grid: new | old (date added) | az | artist | year | year_old
     "display_scale": 100,      # 80 / 90 / 100 / 110 / 125 (%), multiplied with the OS scale
-    "columns": {"album": True, "bpm": True, "key": True, "src": False, "added": True,   # the Columns popover
+    "columns": {"album": True, "genre": False, "year": False, "albumartist": False, "composer": False,
+                "comment": False, "format": False, "bpm": True, "key": True, "src": False, "added": True,   # the Columns popover
                 "label": False, "cat": False, "bought": False, "price": False, "plays": False, "played": False,
                 "skips": False, "rating": False},
     "grid_mode": "grid",       # Albums / Artists / Playlists: grid | list
@@ -47,8 +48,8 @@ DEFAULTS: dict = {
     "update_notified": "",     # the newest version the daily check already told about
     "show_bpm_key": True,      # moum deck › Show BPM and key
     "show_cues": True,         # moum deck › Show cue points on the seek bar
-    "show_deck_playlists": True,
-    "sources_show_empty": False,  # Library › Show sources with no songs (the sidebar hides them otherwise)  # moum deck › Show deck playlists
+    "show_deck_playlists": True,  # moum deck › Show deck playlists
+    "sources_show_empty": False,  # Import › Show sources with no songs (the sidebar hides them otherwise)
     "deck_auto_refresh": True,  # moum deck › Refresh when moum deck closes (re-read when deck's DB changes)
     "gapless": True,           # Playback › Gapless playback
     "resume": True,            # Playback › Resume where I left off
@@ -63,6 +64,7 @@ DEFAULTS: dict = {
     "mini_pin": True,          # mini player: keep on top
     "settings_section": "general",   # the last tab of the Settings window
     "settings_window_geom": None,    # [x, y, w, h] of the Settings window (None = centred, default size)
+    "settings_window_size_v2": False,   # True once the window was closed at the 900 x 680 era; older remembered sizes widen once
     # P2: import
     "import_mode": "copy",     # always copy: imported songs are saved into the library folder (import_dest)
     "import_dest": "",         # "" = ~/Music/moum player (paths.default_music_dir)
@@ -75,6 +77,8 @@ DEFAULTS: dict = {
     "deck_register": True,     # moum deck › Add imported folders to moum deck (DECK_CHANGES_PROPOSAL D6)
     "deck_auto_relink": True,  # moum deck › re-point moum deck's rows of songs moum player moved (library/deck_relink.py)
     "deck_send_plays": True,   # moum deck › hand moum player's plays to moum deck's play history (library/deck_outbox.py)
+    "deck_playlist_sync_count": 0,   # how many songs moum deck's library had when the playlists were last sent again
+    "deck_send_playlists": True,   # moum deck › hand moum player's own playlists to moum deck (player_changes, moum deck 5)
     "deck_send_ratings": True,   # moum deck › give the stars set in moum player to moum deck too (library/deck_outbox.py)
     "last_rescan": "",         # ISO time of the last Rescan library
     "last_import_dir": "",     # where Add folder… / Add files… opened last time

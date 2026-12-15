@@ -13,7 +13,9 @@ What it holds (none of it is in moum deck's database, and nothing here ever touc
     moum deck library sources because deck's database was busy (`deck_pending`);
   * (version 10, docs/SCHEMA_V10.md) per song the rating, skips and the imported part of the counts (`play_state`),
     the player's own playlists / folders / smart playlists (`playlists`, `playlist_items`), and the changes waiting
-    for moum deck (`deck_outbox`: rating, plays, playlists - deck is never written while it runs).
+    for moum deck (`deck_outbox`: rating, plays, playlists - deck is never written while it runs);
+  * (version 11) per song the composer and the comment (Edit properties): the player's value in `tracks`, the
+    file's own tags in `library`.
 
 Display rule: the player's value wins where it is set (not NULL); otherwise deck's value shows.
 A text override of '' means "empty on purpose"; for the numbers that is 0.
@@ -52,7 +54,7 @@ from .purchase_sources import BUILTIN_SOURCES
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 # the built-in purchase sources (the table `sources` holds these plus the user's own, see purchase_sources.py)
 SOURCES = tuple(k for k, _n in BUILTIN_SOURCES)
 SOURCE_NAMES = dict(BUILTIN_SOURCES)
@@ -280,12 +282,20 @@ CREATE TABLE IF NOT EXISTS deck_outbox (
 );
 CREATE INDEX IF NOT EXISTS idx_deck_outbox_kind ON deck_outbox(kind, id)
 """,
+    # the composer and the comment of a song (U-9, Edit properties): the player's value in `tracks` (NULL = the file's
+    # tag / nothing shows), the file's own tags in `library`. Copied to player.db.before-v11-<time> first, like v10.
+    11: """
+ALTER TABLE tracks ADD COLUMN composer TEXT;
+ALTER TABLE tracks ADD COLUMN comment TEXT;
+ALTER TABLE library ADD COLUMN composer TEXT NOT NULL DEFAULT '';
+ALTER TABLE library ADD COLUMN comment TEXT NOT NULL DEFAULT ''
+""",
 }
 PLAYLIST_KINDS = ("list", "folder", "smart")
 # what waits in deck_outbox for moum deck (written while deck is closed, or through a request table deck reads - D-4):
 # rating (the song's stars, the latest only), play (one play by moum player -> deck's play_history, source 'player'),
 # playlist (a playlist of the player's to create / update in deck, the latest only)
-DECK_OUTBOX_KINDS = ("rating", "play", "playlist")
+DECK_OUTBOX_KINDS = ("rating", "play", "playlist", "playlist_delete")
 BACKUPS_KEPT = 3            # player.db.before-v<n>-<time> copies made before an update step (the oldest go)
 UPDATE_WAIT_MS = 15000            # while updating: another moum player starting at the same time finishes first
 PART_STALE_SEC = 3600              # a temporary copy this old was left by a crash
@@ -293,6 +303,8 @@ UPDATE_HELD_NO_COPY = "no_copy"    # PlayerDB.update_held: the copy before the u
 _COPY_NAME = re.compile(r"\.before-v(\d+)-\d{8}-\d{6}(?:-\d+)?")
 CURRENCIES = ("JPY", "USD", "EUR", "GBP")
 PURCHASE_FIELDS = ("purchase_date", "price", "currency", "label", "catalog_no")
+# U-9 (version 11): None = the file's tag (own songs) / nothing; '' = emptied on purpose
+NOTE_FIELDS = ("composer", "comment")
 
 
 class PlayerDBError(Exception):
@@ -351,10 +363,12 @@ class Override:
     currency: str | None = None         # CURRENCIES; None = JPY
     label: str | None = None            # None = the file's tag (own songs) / nothing
     catalog_no: str | None = None
+    composer: str | None = None         # None = the file's tag (own songs) / nothing (version 11)
+    comment: str | None = None
 
     def is_empty(self) -> bool:
         return (not self.removed and self.source is None and self.artwork_id is None and not self.added_at
-                and all(getattr(self, f) is None for f in TAG_FIELDS + PURCHASE_FIELDS))
+                and all(getattr(self, f) is None for f in TAG_FIELDS + PURCHASE_FIELDS + NOTE_FIELDS))
 
     def copy(self) -> "Override":
         return Override(**{f.name: getattr(self, f.name) for f in fields(self)})
@@ -386,6 +400,8 @@ class LibRow:
     bpm_origin: str | None = None    # tag | analysis
     label: str = ""                  # the file's label / publisher tag
     catalog_no: str = ""             # the file's catalog number tag
+    composer: str = ""               # the file's composer tag (version 11)
+    comment: str = ""                # the file's comment tag (version 11)
     id: int | None = None
 
     @property
@@ -439,7 +455,7 @@ _STAT_COLS = ("play_count", "last_played_at", "skip_count", "last_skipped_at", "
 
 _LIB_COLS = ("path", "title", "artist", "album", "album_artist", "genre", "year", "track_number", "disc_number",
              "duration", "file_format", "size", "mtime", "origin", "mode", "missing", "added_at", "scanned_at",
-             "bpm", "musical_key", "bpm_origin", "label", "catalog_no")
+             "bpm", "musical_key", "bpm_origin", "label", "catalog_no", "composer", "comment")
 # a Rescan / re-import keeps the BPM / key the song already has (from a tag or the analysis)
 _KEEP = {"added_at": None,
          "bpm": "COALESCE(library.bpm, excluded.bpm)",
@@ -738,7 +754,7 @@ class PlayerDB:
                         d[k] = int(d[k])
                     except (TypeError, ValueError):
                         d[k] = None
-            for k in TEXT_FIELDS + ("added_at", "purchase_date", "currency", "label", "catalog_no"):
+            for k in TEXT_FIELDS + NOTE_FIELDS + ("added_at", "purchase_date", "currency", "label", "catalog_no"):
                 if d.get(k) is not None and not isinstance(d[k], str):
                     d[k] = str(d[k])
             if d.get("price") is not None:
@@ -788,18 +804,20 @@ class PlayerDB:
                 c.execute(
                     "INSERT INTO tracks (path_key, path, source, title, artist, album_artist, album, genre, track_no, "
                     "year, artwork_id, removed, added_at, purchase_date, price, currency, label, catalog_no, "
-                    "disc_number, disc_total, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+                    "disc_number, disc_total, composer, comment, updated_at) "
+                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
                     "ON CONFLICT(path_key) DO UPDATE SET path=excluded.path, source=excluded.source, "
                     "title=excluded.title, artist=excluded.artist, album_artist=excluded.album_artist, "
                     "album=excluded.album, genre=excluded.genre, track_no=excluded.track_no, year=excluded.year, "
                     "artwork_id=excluded.artwork_id, removed=excluded.removed, added_at=excluded.added_at, "
                     "purchase_date=excluded.purchase_date, price=excluded.price, currency=excluded.currency, "
                     "label=excluded.label, catalog_no=excluded.catalog_no, disc_number=excluded.disc_number, "
-                    "disc_total=excluded.disc_total, updated_at=excluded.updated_at",
+                    "disc_total=excluded.disc_total, composer=excluded.composer, comment=excluded.comment, "
+                    "updated_at=excluded.updated_at",
                     (key, str(o.path), o.source, o.title, o.artist, o.album_artist, o.album, o.genre, o.track_no,
                      o.year, o.artwork_id, 1 if o.removed else 0, o.added_at or None, o.purchase_date or None,
                      o.price, o.currency if o.currency in CURRENCIES else None, o.label, o.catalog_no,
-                     o.disc_number, o.disc_total, now))
+                     o.disc_number, o.disc_total, o.composer, o.comment, now))
 
     # ---- purchase sources -----------------------------------------------------------------------------------
     def _load_sources(self) -> list[psrc.Source]:
@@ -985,7 +1003,8 @@ class PlayerDB:
                       "AND COALESCE(added_at,'')='' AND title IS NULL AND artist IS NULL AND album_artist IS NULL "
                       "AND album IS NULL AND genre IS NULL AND track_no IS NULL AND year IS NULL "
                       "AND purchase_date IS NULL AND price IS NULL AND currency IS NULL AND label IS NULL "
-                      "AND catalog_no IS NULL AND disc_number IS NULL AND disc_total IS NULL")
+                      "AND catalog_no IS NULL AND disc_number IS NULL AND disc_total IS NULL "
+                      "AND composer IS NULL AND comment IS NULL")
             return n
         n = self._source_txn(run)
         for v in gone_icon:
@@ -1107,7 +1126,7 @@ class PlayerDB:
             if not isinstance(d.get("path"), str) or not d["path"]:
                 continue
             for k in ("title", "artist", "album", "album_artist", "genre", "file_format", "musical_key", "label",
-                      "catalog_no"):
+                      "catalog_no", "composer", "comment"):
                 if k in d or k in ("title", "artist", "album", "album_artist", "genre", "file_format", "musical_key"):
                     d[k] = d.get(k) if isinstance(d.get(k), str) else ""
             b = d.get("bpm")
@@ -1332,23 +1351,25 @@ class PlayerDB:
                       (deck_playlist_id, _now() if deck_playlist_id is not None else None, pid))
 
     # ---- changes waiting for moum deck (version 10; D-1 rating, D-2 plays, D-3 playlists) ---------------------
-    # moum player never writes deck's database while deck runs (docs/DECK_ANSWER_02.md): the change waits here and
-    # whatever hands it over (now: a write while deck is closed; later perhaps a request table deck reads, D-4) reads
-    # deck_changes() and settles the ones done. A rating / playlist keeps only its latest value.
+    # the change waits here and whatever hands it over (a write while an older deck is closed, docs/DECK_ANSWER_02.md,
+    # or moum deck 5's own player_changes table, D-4: library/deck_outbox.py) reads deck_changes() and settles the
+    # ones done. A rating / playlist keeps only its latest value.
     def queue_deck_change(self, kind: str, *, path: str | None = None, playlist_id: int | None = None,
                           value: str | None = None) -> None:
         if kind not in DECK_OUTBOX_KINDS:
             raise PlayerDBError(f"unknown deck change {kind!r}", "deck_change")
-        if (kind == "playlist") != (playlist_id is not None) or (kind != "playlist") != (path is not None):
-            raise PlayerDBError(f"a {kind} change needs a {'playlist' if kind == 'playlist' else 'song'}", "deck_change")
+        of_list = kind in ("playlist", "playlist_delete")
+        if of_list != (playlist_id is not None) or (not of_list) != (path is not None):
+            raise PlayerDBError(f"a {kind} change needs a {'playlist' if of_list else 'song'}", "deck_change")
         if not self.writable:
             return
         key = path_key(path) if path is not None else None
         with self._txn(wrap=(sqlite3.Error,)) as c:
             if kind == "rating":
                 c.execute("DELETE FROM deck_outbox WHERE kind='rating' AND path_key=?", (key,))
-            elif kind == "playlist":
-                c.execute("DELETE FROM deck_outbox WHERE kind='playlist' AND playlist_id=?", (playlist_id,))
+            elif kind in ("playlist", "playlist_delete"):     # only the latest of a playlist waits (a delete ends the rest)
+                c.execute("DELETE FROM deck_outbox WHERE kind IN ('playlist','playlist_delete') AND playlist_id=?",
+                          (playlist_id,))
             c.execute("INSERT INTO deck_outbox (kind, path_key, path, playlist_id, value, created_at) "
                       "VALUES (?,?,?,?,?,?)", (kind, key, str(path) if path is not None else None, playlist_id,
                                                value, _now()))
@@ -1367,21 +1388,23 @@ class PlayerDB:
                                   created_at=str(at or ""), attempts=_int(n, 0) or 0))
         return out
 
-    def settle_deck_changes(self, done_ids, failed_ids=(), release=()) -> list[str]:
+    def settle_deck_changes(self, done_ids, failed_ids=(), release=(), sent=()) -> list[str]:
         """Handed over: the rows go. Tried and not done: counted, kept for the next time. `release`: (path, stars[,
         deck's stars now]) of star changes that went (moum deck has its own value now): the player's own stars of that
         song go too, unless they were changed again meanwhile (another value, or a newer change still waiting); a
-        newer change still waiting is then compared with deck's stars now (RT-1). ONE transaction. Returns the path
-        keys whose own stars went."""
+        newer change still waiting is then compared with deck's stars now (RT-1). `sent`: (id, value, marked value) of
+        star changes added to moum deck's own table (D-4): they stay, marked, until moum deck has taken them in (a row
+        changed again meanwhile is left as it is). ONE transaction. Returns the path keys whose own stars went."""
         self._check_writable()
-        done, failed, release = list(done_ids), list(failed_ids), list(release)
-        if not done and not failed and not release:
+        done, failed, release, sent = list(done_ids), list(failed_ids), list(release), list(sent)
+        if not done and not failed and not release and not sent:
             return []
         gone = []
         with self._txn(wrap=(sqlite3.Error,)) as c:
             c.executemany("DELETE FROM deck_outbox WHERE id=?", [(i,) for i in done])
             now = _now()
             c.executemany("UPDATE deck_outbox SET attempts=attempts+1, last_try=? WHERE id=?", [(now, i) for i in failed])
+            c.executemany("UPDATE deck_outbox SET value=? WHERE id=? AND value IS ?", [(m, i, v) for i, v, m in sent])
             for p, stars, *deck_now in release:
                 key = path_key(p)
                 n = c.execute("UPDATE play_state SET rating=NULL, rated_at=NULL WHERE path_key=? AND rating=? AND NOT "
@@ -1570,7 +1593,7 @@ class PlayerDB:
         the number of songs changed."""
         self._check_writable()
         allowed = {"bpm", "musical_key", "bpm_origin", "title", "artist", "album", "album_artist", "genre", "year",
-                   "track_number", "disc_number", "label", "catalog_no",       # the last ones: Undo tag writes
+                   "track_number", "disc_number", "label", "catalog_no", "composer", "comment",   # Undo tag writes
                    "file_format", "size", "mtime", "duration"}                   # Convert: the new file's facts
         c = self.conn
         n = 0

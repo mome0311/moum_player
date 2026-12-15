@@ -127,7 +127,8 @@ class EditingMixin:
 
     def edit_track(self, t: lm.Track) -> None:
         values = {"title": t.title, "artist": t.artist, "album_artist": t.album_artist or t.artist, "album": t.album,
-                  "genre": t.genre, "track_no": t.track_number, "year": t.year, "source": t.source or None}
+                  "genre": t.genre, "track_no": t.track_number, "year": t.year, "source": t.source or None,
+                  "composer": t.composer, "comment": t.comment, "rating": int(t.rating or 0)}
         values["disc_no"], values["disc_total"] = self._disc_values([t])[0]
         from ...library import mojibake
 
@@ -184,7 +185,8 @@ class EditingMixin:
             return
         cur = {"artist": [t.artist for t in ts], "album_artist": [t.album_artist or t.artist for t in ts],
                "album": [t.album for t in ts], "genre": [t.genre for t in ts], "year": [t.year for t in ts],
-               "source": [t.source or None for t in ts]}
+               "source": [t.source or None for t in ts], "composer": [t.composer for t in ts],
+               "comment": [t.comment for t in ts], "rating": [int(t.rating or 0) for t in ts]}
         discs = self._disc_values(ts)
         cur["disc_no"], cur["disc_total"] = [d[0] for d in discs], [d[1] for d in discs]
         values, mixed = {}, set()
@@ -505,6 +507,9 @@ class EditingMixin:
             return False
         if art_id is not None:
             self._art_files = self.pdb.artwork_files()
+        stars = panel.rating_change()
+        if stars is not None:                               # U-9: the stars picked here, as from the song menu
+            self.set_stars(tracks, stars)
         self._reapply(tracks)
         items = self._edit_tag_items(kind, tracks, changed, art) if write_tags else []
         self.close_overlay()
@@ -578,10 +583,10 @@ class EditingMixin:
                 continue
             if kind == "track":
                 scope = ("title", "artist", "album_artist", "album", "genre", "track_no", "year", "label", "catalog_no",
-                         "disc_no") + (("disc_total",) if "disc_total" in changed else ())
+                         "disc_no", "composer", "comment") + (("disc_total",) if "disc_total" in changed else ())
             elif kind == "multi":
                 scope = tuple(k for k in ("artist", "album_artist", "album", "genre", "year", "label", "catalog_no",
-                                          "disc_no", "disc_total") if k in changed)
+                                          "disc_no", "disc_total", "composer", "comment") if k in changed)
             else:
                 scope = ("album", "album_artist", "genre", "year") + tuple(
                     k for k in ("label", "catalog_no") if k in changed)
@@ -683,11 +688,13 @@ class EditingMixin:
         self._own_changed()
         return True
 
-    def remove_from_library(self, tracks=None) -> None:
+    def remove_from_library(self, tracks=None, from_library: bool = False) -> None:
         """Edit › Remove from library (Del): hidden in moum player only - the files and moum deck's
         database are not touched. Undo in the toast (decision D13)."""
         if self.overlay is not None:
             return
+        if not from_library and self.filter and self.filter[0] == "pp":             # Del on one of my playlists: out of the playlist only
+            return self.remove_from_player_playlist(tracks)
         tracks = list(tracks) if tracks else self._selected_tracks()
         if not tracks:
             return

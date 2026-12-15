@@ -4,14 +4,16 @@ window's overlay layer (widgets.Overlay): 640 wide, --paper, radius 28, padding 
 Header 88 px cover + two-line 26 px heading (album: Change artwork… / Remove), fields in a 2-column
 grid (labels 11/700, inputs 40 px --raised radius 12), Source chips, the --ground info box (FILE,
 and for a song BPM · KEY from moum deck - not editable), "Also write tags to file" + Cancel / Save,
-and the note "Saved to the moum player library. moum deck is not changed."
+and the note "Saved to moum player and, when ticked, to the files. moum deck's tags are not changed." (U-9: the
+stars and the plays do go to moum deck, so "moum deck is not changed" read as if they did not). A song (and several
+songs) also has the stars under the heading, and Composer / Comment (U-9).
 
 Only the form lives here. MainWindow fills it, and on `save_requested(values, write_tags)` stores
 the values in player.db (and, if ticked and confirmed, writes the file tags). Ticking "Also write
 tags to file" makes Save show a confirmation first (ConfirmPanel), since that changes the files."""
 from __future__ import annotations
 
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QFontMetricsF
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
@@ -20,22 +22,25 @@ from ..library.player_db import PlayerDBError
 from . import theme
 from .i18n import tr, trn
 from .shell import ArtView
-from .theme import px
-from .widgets import CheckBox, ChoiceChip, FitScroll, Heading, PillButton, Text, Tile, field, plain_tip, wrap_label
+from .theme import px, pxf, qc
+from .widgets import (CheckBox, ChoiceChip, FitScroll, Heading, NoteField, PillButton, Text, Tile, field, painter,
+                      plain_tip, wrap_label)
 
 TRACK_FIELDS = (("title", "Title", 2), ("artist", "Artist", 1), ("album_artist", "Album artist", 1),
                 ("album", "Album", 1), ("genre", "Genre", 1), ("track_no", "Track #", 1), ("disc_no", "Disc", 1),
-                ("year", "Year", 1))
+                ("year", "Year", 1), ("composer", "Composer", 1), ("comment", "Comment", 2))
 ALBUM_FIELDS = (("album", "Album", 2), ("album_artist", "Album artist", 2), ("year", "Year", 1), ("genre", "Genre", 1))
 # several songs at once (P2): only what is usually shared; a field left as it is stays as it is on every song
 MULTI_FIELDS = (("artist", "Artist", 1), ("album_artist", "Album artist", 1), ("album", "Album", 2),
-                ("genre", "Genre", 1), ("year", "Year", 1), ("disc_no", "Disc", 1))
+                ("genre", "Genre", 1), ("year", "Year", 1), ("disc_no", "Disc", 1), ("composer", "Composer", 1),
+                ("comment", "Comment", 2))
 # purchase details + label / catalog number (player.db only, never in the files or deck); every kind has them
 PURCHASE_FIELDS = (("label", "Label", 1), ("catalog_no", "Catalog #", 1), ("purchase_date", "Purchased", 1),
                    ("price", "Price", 1))
 PURCHASE_KEYS = ("label", "catalog_no", "purchase_date", "price", "currency")
 MIXED = "Mixed"
 INT_LIMITS = {"track_no": 999, "year": 9999, "disc_no": 99, "disc_total": 99}
+NOTE_MAX = 1000          # composer / comment: library/tags.MAX_TAG_TEXT
 
 
 def _label(text: str) -> Text:
@@ -44,6 +49,115 @@ def _label(text: str) -> Text:
 
 def _note(text: str, size: float = 12) -> QLabel:
     return wrap_label(text, size, 500, "MUTE")
+
+
+class StarField(QWidget):
+    """The song's stars in Edit properties (U-9): five stars, a click on the n-th gives n (on the star it already has:
+    none, like the RATING column and the song menu). Keys: Left / Right one star less / more, 0-5 that many, Delete
+    none. `stars` None = the selected songs differ (all hollow, left alone unless a star is picked)."""
+
+    STAR_W = 22
+
+    def __init__(self, stars: int | None, parent=None):
+        super().__init__(parent)
+        self.initial = stars
+        self.stars = stars
+        self._hover: int | None = None
+        self._focus_kbd = False
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setMouseTracking(True)
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAccessibleName(tr("Rating"))
+        self.setToolTip(tr("Click a star to rate. Click the same star again to take the stars away."))
+        self._describe()
+
+    def sizeHint(self) -> QSize:
+        return QSize(px(self.STAR_W * 5 + 12), px(30))
+
+    def minimumSizeHint(self) -> QSize:
+        return self.sizeHint()
+
+    def changed(self) -> bool:
+        return self.stars is not None and self.stars != self.initial
+
+    def set_stars(self, n: int | None) -> None:
+        self.stars = None if n is None else max(0, min(5, int(n)))
+        self._describe()
+        self.update()
+
+    def _describe(self) -> None:
+        self.setAccessibleDescription(tr(MIXED) if self.stars is None else
+                                      (trn("{n} star", "{n} stars", self.stars) if self.stars else tr("No stars")))
+
+    def _star_rect(self, i: int) -> QRectF:
+        w = pxf(self.STAR_W)
+        return QRectF(pxf(6) + i * w, 0, w, self.height())
+
+    def star_at(self, x: float) -> int | None:
+        for i in range(5):
+            r = self._star_rect(i)
+            if r.left() <= x < r.right():
+                return i + 1
+        return None
+
+    def pick(self, n: int) -> None:
+        self.set_stars(0 if self.stars == n else n)
+
+    def mouseMoveEvent(self, e):
+        n = self.star_at(e.position().x())
+        if n != self._hover:
+            self._hover = n
+            self.update()
+
+    def leaveEvent(self, e):
+        self._hover = None
+        self.update()
+
+    def mouseReleaseEvent(self, e):
+        n = self.star_at(e.position().x()) if e.button() == Qt.MouseButton.LeftButton else None
+        if n is not None and self.isEnabled():
+            self.pick(n)
+
+    def keyPressEvent(self, e):
+        k, cur = e.key(), self.stars or 0
+        if k in (Qt.Key.Key_Right, Qt.Key.Key_Up):
+            self.set_stars(min(5, cur + 1))
+        elif k in (Qt.Key.Key_Left, Qt.Key.Key_Down):
+            self.set_stars(max(0, cur - 1))
+        elif Qt.Key.Key_0 <= k <= Qt.Key.Key_5:
+            self.set_stars(k - Qt.Key.Key_0)
+        elif k in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
+            self.set_stars(0)
+        else:
+            super().keyPressEvent(e)
+            return
+        e.accept()
+
+    def focusInEvent(self, e):
+        self._focus_kbd = e.reason() in (Qt.FocusReason.TabFocusReason, Qt.FocusReason.BacktabFocusReason)
+        self.update()
+        super().focusInEvent(e)
+
+    def focusOutEvent(self, e):
+        self._focus_kbd = False
+        self.update()
+        super().focusOutEvent(e)
+
+    def paintEvent(self, e):
+        p = painter(self)
+        if self.hasFocus() and self._focus_kbd:
+            from PySide6.QtGui import QPen
+            p.setPen(QPen(qc("ACC"), pxf(2)))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(QRectF(self.rect()).adjusted(pxf(1), pxf(1), -pxf(1), -pxf(1)), pxf(10), pxf(10))
+        p.setFont(theme.font(18, 600))
+        lit = self._hover if self._hover is not None and self.isEnabled() else (self.stars or 0)
+        for i in range(5):
+            on = i < lit
+            p.setPen(qc("ACC" if on and self.isEnabled() else "SOFT"))
+            p.drawText(self._star_rect(i), int(Qt.AlignmentFlag.AlignCenter), "★" if on else "☆")
+        p.end()
 
 
 class Panel(QWidget):
@@ -86,7 +200,7 @@ class EditPanel(Panel):
         body = QWidget()
         blay = QVBoxLayout(body)
         blay.setContentsMargins(0, 0, 0, 0)
-        blay.setSpacing(px(20))
+        blay.setSpacing(px(16))
 
         head = QHBoxLayout()
         head.setSpacing(px(18))
@@ -98,6 +212,7 @@ class EditPanel(Panel):
         hcol.addStretch(1)
         self.heading = Heading(tr("Edit album") if kind == "album" else tr("Edit properties"), sub, 26, 1.05, -0.02)
         hcol.addWidget(self.heading)
+        self.stars = None                       # the song's stars go under the heading (made below, after the fields)
         self.art_btn = self.art_remove = None
         if kind in ("album", "multi"):
             row = QHBoxLayout()
@@ -118,7 +233,7 @@ class EditPanel(Panel):
 
         grid = QGridLayout()
         grid.setHorizontalSpacing(px(14))
-        grid.setVerticalSpacing(px(12))
+        grid.setVerticalSpacing(px(10))
         grid.setColumnStretch(0, 1)
         grid.setColumnStretch(1, 1)
         self.fields = {}
@@ -249,7 +364,8 @@ class EditPanel(Panel):
         foot.addWidget(self.cancel_btn)
         foot.addWidget(self.save_btn)
         lay.addLayout(foot)
-        self.note = _note(tr("Saved to the moum player library. moum deck is not changed."))
+        self.note = _note(tr("Tags are saved to moum player (and to the files when ticked). moum deck's tags are not "
+                             "changed."))
         lay.addWidget(self.note)
         if read_only_reason:
             self.save_btn.setEnabled(False)
@@ -257,13 +373,24 @@ class EditPanel(Panel):
         self.cancel_btn.clicked.connect(self.cancel_requested)
         self.save_btn.clicked.connect(self.request_save)
         for e in self.fields.values():
-            e.returnPressed.connect(self.request_save)
+            e.returnPressed.connect(self.request_save)          # the comment: Ctrl+Enter (Enter is a new line)
         self._initial_text = {k: e.text().strip() for k, e in self.fields.items()}
+        if kind in ("track", "multi"):
+            # made after the fields, so Tab (the overlay's focus chain goes by the order the widgets were made) goes
+            # through the text fields first - Title is where the dialog starts - and then to the stars
+            self.stars = StarField(None if "rating" in self.mixed else int(values.get("rating") or 0))
+            if read_only_reason:
+                self.stars.setEnabled(False)
+            hcol.insertWidget(2, self.stars, 0, Qt.AlignmentFlag.AlignLeft)
 
     # ---- values -----------------------------------------------------------------------------------------
     def _make_field(self, key: str, label: str, values: dict):
         v = values.get(key)
-        e = field("" if v is None else str(v))
+        e = NoteField("" if v is None else str(v), lines=2) if key == "comment" else field("" if v is None else str(v))
+        if key == "composer":
+            e.setMaxLength(NOTE_MAX)
+        elif key == "comment":
+            e.setToolTip(tr("Enter makes a new line. Ctrl+Enter saves."))
         e.setAccessibleName(tr(label))
         if key in self.mixed:
             e.setPlaceholderText(tr(MIXED))
@@ -414,6 +541,8 @@ class EditPanel(Panel):
                 else:
                     self._mark(e, True)
                     ok = False
+            elif k == "comment":
+                out[k] = t[:NOTE_MAX]
             else:
                 out[k] = t
         out["source"] = self.source()
@@ -429,6 +558,10 @@ class EditPanel(Panel):
                 if k == "price":
                     out.add("currency")
         return out
+
+    def rating_change(self) -> int | None:
+        """The stars picked here (0-5), or None when they were left as they were."""
+        return self.stars.stars if self.stars is not None and self.stars.changed() else None
 
     def request_save(self) -> None:
         if not self.save_btn.isEnabled():

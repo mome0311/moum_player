@@ -14,6 +14,7 @@ from moum_player.library.tags import read_file_tags
 from p2_helpers import make_song
 from synth import make_deck_db
 from test_p2_ui import build
+from moum_player.library.player_db import SCHEMA_VERSION as P_VERSION  # the newest (11 since U-9)
 
 
 def click_track(path, bpm=128.0, seconds=40.0, rate=22050):
@@ -51,7 +52,7 @@ def test_player_db_v3_keeps_bpm_over_rescan(tmp_path):
     row = db.library_rows()[0]
     assert (row.title, row.bpm, row.musical_key, row.bpm_origin, row.added_at) == (
         "A2", 124.0, "8A", "analysis", added)
-    assert int(db.conn.execute("PRAGMA user_version").fetchone()[0]) == 10
+    assert int(db.conn.execute("PRAGMA user_version").fetchone()[0]) == P_VERSION
 
 
 def test_player_db_migrates_v2(tmp_path):
@@ -131,7 +132,7 @@ def test_added_column_and_settings_row(qtbot, tmp_path):
     win = build(qtbot)
     assert win.cols.get("added", True) and "added" in [c[0] for c in win.songs_pane.columns()]
     names = [a.text().split("\t")[0] for a in win.menubar.menus["File"].actions() if not a.isSeparator()]
-    assert [n for n in names if n.startswith("Import")] == ["Import iTunes library…", "Import CD…"]
+    assert [n for n in names if n.startswith("Import")] == ["Import CD…"]
 
 
 def test_provisional_values_show_without_deck(qtbot, tmp_path):

@@ -13,7 +13,12 @@ tried again with growing pauses (ERROR_PAUSES); only a deck library that cannot 
 deck_outbox.MAX_ATTEMPTS, the counts start again at each start-up, and while it cannot no new change of that kind
 is queued (review PC-2) - until the deck library file changes, as it does when moum deck is updated (OF-1).
 
-When moum deck is open nothing is written: the changes wait in player.db. A library whose state cannot be told
+With moum deck 5 (D-4: its own player_changes table, deck_capabilities ('player_changes', 1)) the changes are
+handed over also while moum deck is open: they are added to its table and moum deck takes them in. The window then
+keeps its connection to moum deck's database. Star changes that were sent stay marked in player.db until moum deck
+has taken them in; they are looked at again only after moum deck's library file changed.
+
+With an older moum deck, when it is open nothing is written: the changes wait in player.db. A library whose state cannot be told
 cheaply (no lock file, an older deck) gets the strict process look on the worker thread right before the write.
 player.db is only touched on this (the UI) thread; the write is library/deck_outbox.deliver on a worker thread.
 """
@@ -34,7 +39,8 @@ logger = logging.getLogger(__name__)
 QUIT_WAIT = 3.0
 ERROR_PAUSES = (60.0, 120.0, 300.0, 900.0)        # seconds after the 1st, 2nd, 3rd, 4th+ try in a row that went wrong
 # the setting that lets each kind go to moum deck (a kind whose setting is off waits in player.db)
-KIND_SETTINGS = {"play": "deck_send_plays", "rating": "deck_send_ratings"}
+KIND_SETTINGS = {"play": "deck_send_plays", "rating": "deck_send_ratings", "playlist": "deck_send_playlists",
+                 "playlist_delete": "deck_send_playlists"}
 
 
 class DeckOutboxController:
@@ -51,6 +57,10 @@ class DeckOutboxController:
         self._backoff_until = 0.0
         self.cannot: dict[str, str] = {}                  # kind -> why the deck library cannot take it (this run)
         self._cannot_seen = None                          # the deck library file as it was when that was found
+        self.inbox: bool | None = None                    # moum deck takes changes in its own table (D-4)
+        self.sent_waiting = 0                             # stars sent that moum deck has not taken in yet
+        self._sent_seen = None                            # the deck library file when they were last looked at
+        self._watch_closed = False
         try:
             win.pdb.retry_deck_changes()                   # what was refused last time is tried again (PC-2)
         except Exception:  # noqa: BLE001
@@ -63,7 +73,7 @@ class DeckOutboxController:
     def kinds(self) -> tuple[str, ...]:
         """The kinds whose setting is on."""
         s = self.win.settings
-        return tuple(k for k in O.WRITERS if k in KIND_SETTINGS and s.get(KIND_SETTINGS[k]))
+        return tuple(k for k in (*O.WRITERS, *O.INBOX_ONLY) if k in KIND_SETTINGS and s.get(KIND_SETTINGS[k]))
 
     def accepts(self, kind: str) -> bool:
         """False while this run found the deck library cannot take `kind` (then nothing of it is queued). Once the
@@ -96,7 +106,7 @@ class DeckOutboxController:
         """The changes that will be handed over (only the kinds whose setting is on, unless `kinds` says)."""
         try:
             return [c for c in self.win.pdb.deck_changes(tuple(self.kinds() if kinds is None else kinds))
-                    if O.handled(c)]
+                    if O.handled(c) or (c.kind in O.INBOX_ONLY and c.attempts < O.MAX_ATTEMPTS)]
         except Exception:  # noqa: BLE001
             return []
 
@@ -121,14 +131,23 @@ class DeckOutboxController:
         changes = self.waiting()
         if not changes:
             return False
+        if all(O.sent_id(c) for c in changes) and self._sent_seen is not None \
+                and self._deck_file_state() == self._sent_seen:
+            return False                                   # only sent stars, and moum deck has not written since
         db = w.deck_db_path()
         if not db.is_file():
             return False
         state = R.quick_state(db)
-        if state is True:
+        inbox = O.inbox_ready(db)
+        self.inbox = inbox
+        if not inbox:                                      # playlists go only through moum deck 5's own table
+            changes = [c for c in changes if c.kind not in O.INBOX_ONLY]
+            if not changes:
+                return False
+        if state is True and not inbox:
             self._busy(True)
             return False
-        if state is None:                    # cannot be told cheaply: the strict look, on the worker, right before the write
+        if state is None and not inbox:      # cannot be told cheaply: the strict look, on the worker, right before the write
             folder = deck_sync.deck_data_dir(db)
 
             def is_running():
@@ -138,8 +157,10 @@ class DeckOutboxController:
         self.running = True
         configured = db
         watch = getattr(w, "_deck_watch", None)
-        if watch is not None:
+        self._watch_closed = False
+        if watch is not None and not inbox:
             watch.close()                                  # the player lets go of moum deck's database first
+            self._watch_closed = True
 
         def work(_progress, _cancelled):
             return O.deliver(db, configured, changes, is_running=is_running)
@@ -160,7 +181,7 @@ class DeckOutboxController:
         if isinstance(out, Exception):
             out = O.Outcome(R.ERROR, detail=str(out))
         self._settle(out)
-        if not self._closing() and hasattr(self.win, "load_library"):
+        if self._watch_closed and not self._closing() and hasattr(self.win, "load_library"):
             try:
                 self.win.load_library(background=True)     # the watch let go for the hand-over: look again now
             except Exception:  # noqa: BLE001
@@ -173,8 +194,9 @@ class DeckOutboxController:
 
     def _settle(self, out) -> None:
         released = list(getattr(out, "released", ()) or ())
+        sent = list(getattr(out, "sent", ()) or ())
         try:
-            gone = self.win.pdb.settle_deck_changes(out.settled, out.failed, release=released)
+            gone = self.win.pdb.settle_deck_changes(out.settled, out.failed, release=released, sent=sent)
         except Exception:  # noqa: BLE001 - the rows stay and are handed over again (idempotent)
             logger.info("deck changes could not be settled", exc_info=True)
             gone = []
@@ -194,6 +216,10 @@ class DeckOutboxController:
             if seen is None:
                 seen = self.win._stars_not_in_deck = set()
             seen.update(path_key(p) for p in unknown)
+        if getattr(out, "inbox", False):
+            self.inbox = True
+            self.sent_waiting = out.waiting
+            self._sent_seen = self._deck_file_state() if out.waiting else None
         if out.status == R.BUSY:
             self._busy(True)
             return
@@ -225,12 +251,15 @@ class DeckOutboxController:
             self.timer.stop()
             if self.running or not self.enabled():
                 return
-            changes = self.waiting()
+            changes = [c for c in self.waiting() if not O.sent_id(c)]
             db = w.deck_db_path()
-            if not changes or not db.is_file() or R.quick_state(db) is not False:
+            if not changes or not db.is_file():
                 return
-            if not deck_sync._recent_backup(db, "auto-backup"):
-                return                                     # no zip at quit (PC-3): it is handed over next time
+            if not O.inbox_ready(db):                      # an older moum deck: only while it is closed
+                if R.quick_state(db) is not False:
+                    return
+                if not deck_sync._recent_backup(db, "auto-backup"):
+                    return                                 # no zip at quit (PC-3): it is handed over next time
             result: list = []
 
             def work():

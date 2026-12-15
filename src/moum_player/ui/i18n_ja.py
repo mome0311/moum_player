@@ -53,8 +53,6 @@ JA = {
         "ライブラリフォルダーの中での曲の並べ方です。例: アーティスト / アルバム / 01 曲名.flac",
     "Pick a folder or files to import from (or drop them on the window). They are copied into the library folder; the originals stay where they are.":
         "取り込み元のフォルダーやファイルを選びます(ウィンドウへのドロップでも可)。ライブラリフォルダーにコピーされ、元のファイルはそのまま残ります。",
-    "Import the songs of an iTunes or Music library export (Library.xml). They are copied into the library folder. The XML file is only read.":
-        "iTunes / ミュージックの書き出し(Library.xml)から曲を取り込みます。曲はライブラリフォルダーにコピーされます。XML ファイルは読むだけです。",
     "Added before imported songs were copied into the library folder. They are played from where they are. Removing a folder takes its songs out of moum player; the files are not deleted.":
         "取り込み時にコピーする方式になる前に追加した曲です。元の場所から再生しています。フォルダーを外すと moum player から曲が外れます(ファイルは削除しません)。",
     "Folders moum deck scans, for reference. Manage them in moum deck.":
@@ -249,8 +247,8 @@ JA = {
     "Automatic installation is only available on Windows. Install ffmpeg from ffmpeg.org, then choose Locate….":
         "自動インストールは Windows でのみ使えます。ffmpeg.org から ffmpeg を入れ、「場所を指定…」で選んでください。",
     "Automatic installation is only available on Windows. Install ffmpeg from ffmpeg.org, then choose Locate… in "
-    "Settings › Library.":
-        "自動インストールは Windows でのみ使えます。ffmpeg.org から ffmpeg を入れ、設定 › ライブラリの「場所を指定…」で選んでください。",
+    "Settings › Convert.":
+        "自動インストールは Windows でのみ使えます。ffmpeg.org から ffmpeg を入れ、設定 › 変換の「場所を指定…」で選んでください。",
     "moum player needs ffmpeg to play M4A and ALAC files. It is downloaded once and kept for moum player.":
         "M4A と ALAC の再生には ffmpeg が必要です。一度だけダウンロードし、moum player 用に保存します。",
     "About {mb} MB to download. Only ffmpeg.exe is kept.": "ダウンロードは約 {mb} MB です。残すのは ffmpeg.exe だけです。",
@@ -263,13 +261,12 @@ JA = {
     "Saved to {path}.": "{path} に保存しました。",
     "The download was cancelled. Nothing was installed.": "ダウンロードを取り消しました。何もインストールしていません。",
     "ffmpeg could not be installed: {why}": "ffmpeg をインストールできませんでした: {why}",
-    "Nothing was installed. You can try again, or install ffmpeg yourself and choose Locate… in Settings › Library.":
-        "何もインストールしていません。もう一度試すか、ffmpeg を自分で入れて 設定 › ライブラリの「場所を指定…」で選んでください。",
+    "Nothing was installed. You can try again, or install ffmpeg yourself and choose Locate… in Settings › Convert.":
+        "何もインストールしていません。もう一度試すか、ffmpeg を自分で入れて 設定 › 変換の「場所を指定…」で選んでください。",
     "refusing a non-HTTPS download": "HTTPS 以外のダウンロードは行いません",
     "the download is larger than expected": "ダウンロードが想定より大きいため中止しました",
     "the published checksum could not be read": "公開されているチェックサムを読み取れませんでした",
     "the download does not match its published checksum": "ダウンロードしたファイルが公開チェックサムと一致しません",
-    "Songs of the iTunes library on another computer: {n}": "ネットワーク上の別の PC にある iTunes ライブラリの曲: {n}",
     "Include them": "含める",
     "Include songs on other computers": "別の PC にある曲を含める",
     "Songs on other computers": "別の PC にある曲",
@@ -365,8 +362,8 @@ JA = {
     "Nothing to add.": "追加するものはありません。",
     "Hot cues and loops set in moum deck, on the seek bar. Editing happens in moum deck.":
         "moum deck で打ったホットキューとループを再生バーに表示します。編集は moum deck で行います。",
-    "Order of the albums: by date added (newest or oldest first) or by name":
-        "アルバムの並び順：追加日（新しい順・古い順）または名前順",
+    "Order of the albums: by date added, name, artist or year":
+        "アルバムの並び順：追加日・名前・アーティスト・年",
     # E: purchase details / health check
     "Kept in the moum player library only (not written to the files).":
         "moum player のライブラリにだけ保存します（ファイルには書き込みません）。",
@@ -386,11 +383,11 @@ JA = {
     "Not checked yet.": "まだ点検していません。",
     "Checked {when}. Nothing to look at.": "{when} に点検しました。気になるところはありません。",
     "Checked {when}: {what}.": "{when} に点検しました：{what}。",
-    "Checking the library. Nothing is changed.": "ライブラリを確認しています。何も変更しません。",
-    "Library check: nothing to look at.": "ライブラリの確認：気になるところはありません。",
+    "Checking the library. Nothing is changed.": "ライブラリを点検しています。何も変更しません。",
+    "Library check: nothing to look at.": "ライブラリの点検：気になるところはありません。",
     "The startup log folder could not be opened.": "起動ログのフォルダーを開けませんでした。",
     "Copied the last startup timings.": "直近の起動タイミングをコピーしました。",
-    "Library check: {n} things to look at.": "ライブラリの確認：見ておきたいところが {n}件あります。",
+    "Library check: {n} things to look at.": "ライブラリの点検：見ておきたいところが {n}件あります。",
     "Looks for missing files, duplicates, garbled tags, artist name variants and albums without a cover "
     "after start-up and once a day. Nothing is changed.":
         "起動後と 1日 1回、見つからないファイル・重複・文字化け・アーティスト名の表記揺れ・ジャケットのない"
@@ -419,7 +416,6 @@ JA = {
     "M4A files, because ffmpeg is not installed: {n}": "M4A ファイル（ffmpeg が入っていないため）: {n}",
     "{list} (file type not imported)": "{list}（取り込まない形式）",
     "Files that could not be read: {n}": "読み取れなかったファイル: {n}",
-    "Songs of the iTunes library whose file is missing: {n}": "iTunes ライブラリのうちファイルが見つからない曲: {n}",
     "moum player imports FLAC, MP3, WAV and AIFF files, and M4A when ffmpeg is installed. File types can be "
     "chosen in Settings › Library.":
         "moum player が取り込むのは FLAC・MP3・WAV・AIFF と、ffmpeg があるときの M4A です。"
@@ -532,8 +528,6 @@ JA = {
     "Take this folder's songs out of the moum player library. The files are not deleted.":
         "このフォルダーの曲を moum player のライブラリから外します。ファイルは削除しません。",
     "From moum deck. Manage it in moum deck.": "moum deck のフォルダーです。moum deck で管理してください。",
-    "Import the songs of an iTunes or Music library export (Library.xml). The XML file is only read.":
-        "iTunes またはミュージックから書き出したライブラリ（Library.xml）の曲を取り込みます。XML は読み取るだけです。",
     "Where Copy and organise puts songs: {path}": "「コピーして整理」でのコピー先: {path}",
     "How copied songs are named, e.g. Artist / Album / 01 Title.flac.":
         "コピーした曲の名前の付け方。例: アーティスト / アルバム / 01 曲名.flac",
@@ -559,7 +553,6 @@ JA = {
     "{n} {kind} songs are left out: {app} cannot play them.": "{kind} の{n}曲は、{app} で再生できないため書き出しません。",
     "Needs ffmpeg (below).": "ffmpeg が必要です（下の項目）。",
     "Click to import {kind} files or not.": "{kind} ファイルを取り込むかどうかを切り替えます。",
-    "Folders, music files or an iTunes library XML.": "フォルダー、音楽ファイル、iTunes ライブラリの XML。",
     "Also put the cover into the music files": "ジャケットも音楽ファイルに入れる",
     "Also write the tags into the music files": "タグも音楽ファイルに書き込む",
     "Also write the name into the music files": "名前も音楽ファイルのタグに書き込む",
@@ -663,7 +656,7 @@ JA = {
 
 # ---- online lookups: Find missing covers / Complete missing tags (ui/online_panels.py, ui/online_tools.py) ----
 JA.update({
-    "Online lookups are turned off in Settings › Library.": "オンライン検索は 設定 › ライブラリ でオフになっています。",
+    "Online lookups are turned off in Settings › Online.": "オンライン検索は 設定 › オンライン でオフになっています。",
     "Leave this album without a cover.": "このアルバムはジャケットなしのままにします。",
     "Not looked up yet.": "まだ検索していません。",
     "Looking up…": "検索中…",
@@ -809,11 +802,11 @@ JA.update({
     "The original files were moved to {path}": "元のファイルを {path} へ移動しました。",
     "The original files were sent to the Recycle Bin.": "元のファイルをごみ箱へ送りました。",
     "The library could not be updated: {detail}": "ライブラリを更新できませんでした: {detail}",
-    "ALAC and AAC need ffmpeg. Install it in Settings › Library.":
-        "ALAC と AAC には ffmpeg が必要です。設定 › ライブラリ でインストールしてください。",
+    "ALAC and AAC need ffmpeg. Install it in Settings › Convert.":
+        "ALAC と AAC には ffmpeg が必要です。設定 › 変換 でインストールしてください。",
     "Select the songs to convert first.": "先に変換する曲を選んでください。",
-    "The format Edit › Convert… starts with: AIFF (the default), WAV, FLAC, Apple Lossless, MP3 or AAC.":
-        "編集 › 変換… の初期の形式です: AIFF（既定）、WAV、FLAC、Apple Lossless、MP3、AAC。",
+    "The format Library › Convert… starts with: AIFF (the default), WAV, FLAC, Apple Lossless, MP3 or AAC.":
+        "ライブラリ › 変換… の初期の形式です: AIFF（既定）、WAV、FLAC、Apple Lossless、MP3、AAC。",
     "Move the old files to the backup folder (outside the library) when songs are converted. Off: they go to the Recycle Bin.":
         "曲を変換するとき、古いファイルをバックアップフォルダー（ライブラリの外）へ移します。オフにするとごみ箱へ送ります。",
     "Must be outside the library folder. Each file keeps its folder structure inside it.":
@@ -839,6 +832,10 @@ JA.update({
 _CD_JA = {
     "Import CD": "CD を取り込む",
     "Import CD…": "CD を取り込む…",
+    "Add a folder or some files, import a CD, or just drop your music on this window to get started.":
+        "フォルダーやファイルを追加するか、CD を取り込むか、音楽をこのウィンドウにドロップして始めましょう。",
+    "Read a CD in this computer's drive into the library.": "このコンピューターのドライブにある CD をライブラリに取り込みます。",
+    "Folders or music files.": "フォルダーまたは音楽ファイル。",
     "CD import": "CD の取り込み",
     "Refresh": "更新",
     "Release": "リリース",
@@ -973,9 +970,9 @@ _CD_JA = {
     "kbps": "kbps",
     "Drive": "ドライブ",
     "Rip an audio CD into the library folder, with the tags from MusicBrainz when the disc is found. Opens a "
-    "window; the files are named by the folder layout above.":
+    "window; the files are named by the folder layout in Settings › Library.":
         "音楽 CD をライブラリフォルダーに取り込みます。ディスクが見つかれば MusicBrainz のタグを使います。"
-        "ウィンドウが開きます。ファイル名は上のフォルダー構成に従います。",
+        "ウィンドウが開きます。ファイル名は 設定 › ライブラリ のフォルダー構成に従います。",
     "CD import format": "CD 取り込みの形式",
     "The file type of ripped tracks: AIFF (the default), WAV, FLAC, Apple Lossless, MP3 or AAC. You can also pick "
     "it in the Import CD window.":
@@ -1012,7 +1009,7 @@ JA.update({
 JA.update({
     # ---- menu bar and menus ----
     "File": "ファイル", "Edit": "編集", "View": "表示", "Controls": "コントロール", "Help": "ヘルプ",
-    "Add folder…": "フォルダーを追加…", "Add files…": "ファイルを追加…", "Import iTunes library…": "iTunes ライブラリを取り込む…",
+    "Add folder…": "フォルダーを追加…", "Add files…": "ファイルを追加…",
     "Import CD…": "CD を取り込む…", "Import from moum deck…": "moum deck から取り込む…",
     "Export library…": "ライブラリを書き出す…", "Export again…": "もう一度書き出す…",
     "Show in folder": "フォルダーで表示", "Settings…": "設定…", "Exit": "終了",
@@ -1048,6 +1045,7 @@ JA.update({
     "Grid": "グリッド", "List": "リスト", "Clear search": "検索をクリア", "More": "その他",
     "Add folder…": "フォルダーを追加…", "Import from moum deck": "moum deck から取り込む",
     "Newest first": "新しい順", "Oldest first": "古い順", "Name (A–Z)": "名前順",
+    "Artist (A–Z)": "アーティスト順", "Year (newest first)": "年（新しい順）", "Year (oldest first)": "年（古い順）",
     "TITLE": "タイトル", "ARTIST": "アーティスト", "ALBUM": "アルバム", "TIME": "時間", "BPM": "BPM", "KEY": "キー",
     "SOURCE": "購入元", "ADDED": "追加日", "LABEL": "レーベル", "CAT#": "カタログ番号", "PURCHASED": "購入日",
     "PRICE": "価格", "Source": "購入元", "Added": "追加日", "Catalog #": "カタログ番号", "Purchased": "購入日",
@@ -1058,7 +1056,7 @@ JA.update({
     "Change artwork": "ジャケットを選択", "Find cover online…": "ジャケットをオンラインで探す…",
     "Go to album": "アルバムへ移動", "Go to artist": "アーティストへ移動", "Fix garbled tags…": "文字化けを直す…",
     "Edit album": "アルバムを編集", "Edit properties": "プロパティを編集",
-    "Add folder": "フォルダーを追加", "Add files": "ファイルを追加", "Import iTunes library": "iTunes ライブラリを取り込む",
+    "Add folder": "フォルダーを追加", "Add files": "ファイルを追加",
     "moum deck library": "moum deck のライブラリ", "Library folder": "ライブラリフォルダー",
     "Locate ffmpeg": "ffmpeg の場所を指定",
     # ---- play bar, mini player, window ----
@@ -1120,7 +1118,7 @@ JA.update({
     # ---- import ----
     "Import": "取り込み", "Importing": "取り込み中", "Import {n:,} song": "{n:,}曲を取り込む", "Import {n:,} songs": "{n:,}曲を取り込む",
     "Add to moum deck": "moum deck に追加", "Nothing to import": "取り込むものがありません", "No music files found": "音楽ファイルが見つかりません",
-    "Copy to": "コピー先", "Reading files…": "ファイルを読み込んでいます…", "Reading the iTunes library…": "iTunes ライブラリを読み込んでいます…",
+    "Copy to": "コピー先", "Reading files…": "ファイルを読み込んでいます…",
     "Copying and organising": "コピーして整理しています", "Adding to the library": "ライブラリに追加しています",
     "Save to (library folder)": "保存先 (ライブラリフォルダー)", "Repair garbled tags": "文字化けしたタグを修復",
     "Import cancelled": "取り込みをキャンセルしました", "{n:,} song added": "{n:,}曲を追加しました", "{n:,} songs added": "{n:,}曲を追加しました",
@@ -1189,7 +1187,7 @@ JA.update({
     "General": "一般", "Library": "ライブラリ", "Tags": "タグ", "Online": "オンライン", "Advanced": "詳細",
     "Language": "言語", "Theme": "テーマ", "Light": "ライト", "Dark": "ダーク", "Display size": "表示サイズ",
     "Open at sign-in": "サインイン時に開く", "Show splash screen": "起動画面を表示", "Close button": "閉じるボタン",
-    "Keep playing in tray": "トレイで再生を続ける", "Quit": "終了", "Add music": "曲を追加", "iTunes / Music library": "iTunes / ミュージックのライブラリ",
+    "Keep playing in tray": "トレイで再生を続ける", "Quit": "終了", "Add music": "曲を追加",
     "Watch folders": "フォルダーを監視", "File types": "ファイル形式", "Rescan library": "ライブラリを再スキャン",
     "Add imported folders to moum deck": "取り込んだフォルダーを moum deck に追加", "Songs outside the library folder": "ライブラリフォルダー外の曲",
     "moum deck folders": "moum deck のフォルダー", "Check the library regularly": "ライブラリを定期的に点検",
@@ -1222,7 +1220,7 @@ JA.update({
 # ---- Y (5): review fixes ----
 JA.update({
     "Show": "表示", "More": "その他", "All files": "すべてのファイル", "Images": "画像", "Music": "ミュージック",
-    "Audio": "オーディオ", "iTunes / Music library": "iTunes / ミュージックのライブラリ",
+    "Audio": "オーディオ",
     "Traktor collection": "Traktor コレクション", "SQLite": "SQLite",
 })
 
@@ -1602,12 +1600,15 @@ JA.update({
     "(if it is open, as soon as it is closed).":
         "moum player で曲のファイルを動かしたとき、moum deck が閉じていれば、moum deck の曲の場所も自動で更新します。"
         "開いているときは、閉じたあとすぐに更新します。",
-    "moum player writes nothing to the moum deck database except the folders of imported songs (only while Add "
-    "imported folders to moum deck is on), and, only while moum deck is closed, the new place of songs it moved, the "
-    "songs it played and the stars given in moum player.":
-        "moum player が moum deck のデータベースに書き込むのは、取り込んだ曲のフォルダー"
-        "（「取り込んだフォルダーを moum deck に追加」がオンのときのみ）と、moum deck が閉じているときの"
-        "動かした曲の新しい場所・再生した曲・moum player で付けた評価だけです。",
+    "What moum player gives to moum deck (while moum deck is closed; each one can be switched off above):\n"
+    "• The folders of the songs you import\n• The new place of songs it moved\n• Plays\n• Stars\n"
+    "• The playlists you make in moum player\n"
+    "Nothing else in moum deck's database is changed.":
+        "moum player が moum deck に渡すもの（moum deck が閉じているとき。上の設定で、それぞれオフにできます）:\n"
+        "・取り込んだ曲のフォルダー（「取り込んだフォルダーを moum deck に追加」がオンのとき）\n"
+        "・動かした曲の新しい場所\n・再生した曲\n・moum player で付けた評価\n"
+        "・moum player で作ったプレイリスト\n"
+        "これ以外は、moum deck のデータベースを変えません。",
     "the new path already has a song in moum deck": "移動先に、moum deck の曲がすでにあります",
     "the file is not there": "ファイルが見つかりません",
     "another move of the same song": "同じ曲の別の移動があります",
@@ -1724,6 +1725,23 @@ JA.update({
     "{n} song's stars wait until moum deck is closed.": "moum deck が閉じたら、{n}曲の評価を反映します。",
     "{n} songs' stars wait until moum deck is closed.": "moum deck が閉じたら、{n}曲の評価を反映します。",
     "moum deck's library has no stars column": "moum deck のライブラリに評価の列がありません",
+    # ---- D-4: moum deck 5 takes the changes in its own table, also while it runs ------------------------------------
+    "Songs you listen to in moum player are added to moum deck's play history, marked as played in moum player. "
+    "moum deck takes them in while it is open, or the next time it opens.":
+        "moum player で聴いた曲を、moum deck の再生履歴に「moum player で再生」として追加します。"
+        "moum deck が開いていればすぐに、閉じていれば次に開いたときに取り込まれます。",
+    "{n} play waits to be handed to moum deck.": "{n}回分の再生が、moum deck に渡すのを待っています。",
+    "{n} plays wait to be handed to moum deck.": "{n}回分の再生が、moum deck に渡すのを待っています。",
+    "Stars you give in moum player become moum deck's stars too. moum deck takes them in while it is open, or the "
+    "next time it opens. If the stars were changed in moum deck later, moum deck's stay.":
+        "moum player で付けた評価を、moum deck の評価にも反映します。moum deck が開いていればすぐに、閉じていれば"
+        "次に開いたときに取り込まれます。あとから moum deck で評価を変えていた場合は、moum deck の評価を残します。",
+    "{n} song's stars wait to be handed to moum deck.": "{n}曲の評価が、moum deck に渡すのを待っています。",
+    "{n} songs' stars wait to be handed to moum deck.": "{n}曲の評価が、moum deck に渡すのを待っています。",
+    "{n} song's stars wait for moum deck to take them in.": "{n}曲の評価が、moum deck の取り込みを待っています。",
+    "{n} songs' stars wait for moum deck to take them in.": "{n}曲の評価が、moum deck の取り込みを待っています。",
+    "moum deck's table for moum player's changes is not the shape agreed with moum deck":
+        "moum deck の受け取り用の表が、moum deck と決めた形になっていません",
 })
 
 
@@ -1750,10 +1768,62 @@ JA.update({
     "Show sources with no songs": "曲のない購入元も表示",
     "Purchase sources with no songs are left out of the sidebar. Turn this on to always show every source.":
         "曲が1曲もない購入元は、サイドバーに出しません。オンにすると、すべての購入元をいつも出します。",
-    "Queue · {n} songs": "キュー · {n}曲",
-    "Add a folder, or import your iTunes library, to get started.":
-        "フォルダーを追加するか、iTunes のライブラリを取り込みましょう。",
-    "Import iTunes / Music library…": "iTunes / ミュージックのライブラリを取り込む…",
-    "Choose the Library.xml that iTunes or Music exports. It is only read; iTunes is not changed.":
-        "iTunes（ミュージック）が書き出した Library.xml を選びます。読むだけで、iTunes は変わりません。",
+    "Queue · {n} song": "キュー · {n}曲", "Queue · {n} songs": "キュー · {n}曲",
+})
+
+# ---- UX review 3 (U-7, U-28): Settings split into more tabs, and a search ---------------------------------------
+JA.update({
+    "Search settings": "設定を検索",
+    "No matching settings": "一致する設定はありません",
+    "No settings match “{q}”.": "「{q}」に一致する設定はありません。",
+})
+
+# ---- U-9: Edit properties gets the stars, Composer and Comment ------------------------------------------------
+JA.update({
+    "Composer": "作曲者",
+    "Comment": "コメント",
+    "{n} star": "星 {n}つ", "{n} stars": "星 {n}つ",
+    "Tags are saved to moum player (and to the files when ticked). moum deck's tags are not changed.":
+        "タグは moum player に保存します（チェックを入れるとファイルにも）。moum deck のタグは変えません。",
+    "Enter makes a new line. Ctrl+Enter saves.": "Enter で改行、Ctrl+Enter で保存します。",
+})
+
+# ---- ④ own playlists (U-18, U-3): New playlist, Add to playlist, Ctrl N ---------------------------------------
+JA.update({
+    "PLAYLISTS": "プレイリスト",
+    "Send my playlists to moum deck": "自作のプレイリストを moum deck に送る",
+    "Playlists you make in moum player appear in moum deck 5 too (read-only there). moum deck's own playlists are never changed. Needs moum deck 5; with an older moum deck they stay here.":
+        "moum player で作ったプレイリストは moum deck 5 にも表示されます（moum deck 側では読み取り専用）。moum deck のプレイリストは変更しません。moum deck 5 が必要で、古い moum deck では送らずにここだけに残します。",
+    "New playlist": "新しいプレイリスト",
+    "New playlist…": "新しいプレイリスト…",
+    "Make a playlist of your own. Ctrl N": "自分のプレイリストを作ります。Ctrl N",
+    "A moum deck playlist. Read-only.": "moum deck のプレイリストです。読み取り専用です。",
+    "Playlist name": "プレイリスト名",
+    "Create": "作成",
+    "Rename playlist": "プレイリスト名を変更",
+    "Rename…": "名前を変更…",
+    "Delete playlist": "プレイリストを削除",
+    "Add to playlist": "プレイリストに追加",
+    "Remove from this playlist": "このプレイリストから外す",
+    "Move up in the playlist": "プレイリスト内で上へ",
+    "Move down in the playlist": "プレイリスト内で下へ",
+    "Saved in the moum player library.": "moum player のライブラリに保存します。",
+    "{n:,} song will be added": "{n:,} 曲を追加します", "{n:,} songs will be added": "{n:,} 曲を追加します",
+    "Made “{name}”.": "「{name}」を作りました。",
+    "Made “{name}” with {n} song.": "「{name}」を作りました（{n} 曲）。",
+    "Made “{name}” with {n} songs.": "「{name}」を作りました（{n} 曲）。",
+    "Added {n} song to “{name}”.": "「{name}」に {n} 曲を追加しました。",
+    "Added {n} songs to “{name}”.": "「{name}」に {n} 曲を追加しました。",
+    "Took {n} song out of “{name}”.": "「{name}」から {n} 曲を外しました。",
+    "Took {n} songs out of “{name}”.": "「{name}」から {n} 曲を外しました。",
+    "Deleted “{name}”. The songs stay in the library.": "「{name}」を削除しました。曲はライブラリに残ります。",
+    "The playlist could not be saved: {detail}": "プレイリストを保存できませんでした: {detail}",
+    "The playlist could not be deleted: {detail}": "プレイリストを削除できませんでした: {detail}",
+    "The moum player library cannot be changed right now.": "いまは moum player のライブラリを変更できません。",
+})
+
+# ---- U-8: more columns (genre, year, album artist, composer, comment, file format) ---------------------------------
+JA.update({
+    "File format": "ファイル形式",
+    "GENRE": "ジャンル", "YEAR": "年", "ALBUM ARTIST": "アルバムアーティスト", "COMPOSER": "作曲者", "COMMENT": "コメント",
 })

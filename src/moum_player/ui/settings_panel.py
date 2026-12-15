@@ -1,6 +1,6 @@
 """Settings window body (ui/settings_window.py): a --tile strip of icon tabs (General / Playback / Library /
-moum deck / Tags / Online / Export / Advanced; icon above a short English label, selected = accent colour),
-one scrolling --paper page per tab and a footer with Close. A page is a list of rows: label 15/700 + hint
+Import / Convert / moum deck / Tags / Online / Export / Advanced; icon above a short label, selected = accent
+colour) with a search field under it (review U-28: rows that do not match hide, tabs with none fade), one scrolling --paper page per tab and a footer with Close. A page is a list of rows: label 15/700 + hint
 13/500 --mute on the left, the control on the right, a 1 px --raised rule.
 
 Everything applies at once and is saved at once (MainWindow.set_setting & co.). What moum player
@@ -8,9 +8,10 @@ cannot do yet is shown but disabled, with the reason as the tooltip (request §3
 from __future__ import annotations
 
 import os
+import unicodedata
 
 from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QFontMetricsF, QPainterPath
+from PySide6.QtGui import QFontMetricsF, QKeySequence, QPainterPath, QShortcut
 from PySide6.QtWidgets import (QGridLayout, QHBoxLayout, QLabel, QScrollArea, QStackedWidget, QVBoxLayout,
                                QWidget)
 
@@ -21,15 +22,19 @@ from . import i18n
 from .i18n import tr, tr_heading, trn
 from .import_panel import LAYOUT_LABELS
 from .theme import px, pxf, qc
-from .widgets import (Dot, PillButton, Segmented, Slider, Text, Toggle, _Button, _Glyph, breakable, elide, painter,
-                      plain_tip, text_width, wrap_label)
+from .widgets import (Dot, PillButton, SearchBox, Segmented, Slider, Text, Toggle, _Button, _Glyph, breakable, elide,
+                      painter, plain_tip, text_width, wrap_label)
 
 # The tabs of the Settings window (iTunes-style: an icon above a short label, translated in Japanese).
-SECTIONS = (("general", "General"), ("playback", "Playback"), ("library", "Library"), ("deck", "moum deck"),
-            ("tags", "Tags"), ("online", "Online"), ("export", "Export"), ("advanced", "Advanced"))
-TAB_ICONS = {"general": "tab_general", "playback": "tab_playback", "library": "tab_library", "deck": "tab_deck",
-             "tags": "tab_tags", "online": "tab_online", "export": "tab_export", "advanced": "tab_advanced"}
-ALIASES = {"keys": "advanced", "about": "advanced", "sources": "library"}      # Help › Keyboard shortcuts / About open Advanced
+# Review U-7: Library had about 25 rows (CD import, convert and the purchase sources too), so adding music and
+# converting have their own tabs.
+SECTIONS = (("general", "General"), ("playback", "Playback"), ("library", "Library"), ("import", "Import"),
+            ("convert", "Convert"), ("deck", "moum deck"), ("tags", "Tags"), ("online", "Online"),
+            ("export", "Export"), ("advanced", "Advanced"))
+TAB_ICONS = {"general": "tab_general", "playback": "tab_playback", "library": "tab_library", "import": "tab_import",
+             "convert": "tab_convert", "deck": "tab_deck", "tags": "tab_tags", "online": "tab_online",
+             "export": "tab_export", "advanced": "tab_advanced"}
+ALIASES = {"keys": "advanced", "about": "advanced", "sources": "import"}       # Help › Keyboard shortcuts / About open Advanced
 TAB_W, TAB_H = 80, 66
 
 # The keyboard list (Advanced tab, F1): (label, the window's actions it stands for, key text for the rows that are
@@ -38,7 +43,7 @@ TAB_W, TAB_H = 80, 66
 KEY_ROWS = (
     ("Play / pause", ("play",), ""), ("Seek 5 s", ("seek_back", "seek_fwd"), "← →"),
     ("Select", (), "↑ ↓"), ("Play selected", (), "Enter"),
-    ("Add folder", ("add_folder",), ""), ("Import CD", ("import_cd",), ""),
+    ("New playlist", ("new_playlist",), ""), ("Add folder", ("add_folder",), ""), ("Import CD", ("import_cd",), ""),
     ("Search", ("find",), ""), ("Select all", ("select_all",), ""), ("Copy", ("copy",), ""),
     ("Remove from library", ("remove",), ""), ("Edit properties", ("edit",), ""),
     ("Rate the selected songs", tuple(f"rate_{n}" for n in range(6)), "Alt 1–5 / 0"),
@@ -75,6 +80,12 @@ NO_TRAY = "Not available: this computer has no system tray (notification area) t
 NO_AUTOSTART = "Not available: opening at sign-in is not supported on this system."
 LATER_FOLDERS = "Not available yet: moum player reads its library from moum deck for now."
 UPDATES_OFF = "Not configured: this build of moum player has no update source (release page) set yet."
+
+
+def _norm(text: str) -> str:
+    """For the settings search: one form for full / half width and case, without the zero-width spaces that
+    let long paths wrap."""
+    return " ".join(unicodedata.normalize("NFKC", str(text)).replace("\u200b", "").casefold().split())
 
 
 def _wrap(text: str, size: float = 13, weight: int = 500, color: str = "MUTE", line: float = 1.45) -> QLabel:
@@ -282,7 +293,7 @@ class TabButton(_Button):
 
     def __init__(self, key: str, label: str, icon: str):
         super().__init__()
-        self.key, self.icon, self.sel = key, icon, False
+        self.key, self.icon, self.sel, self.dim = key, icon, False, False
         self.setText(label)
         self.setFixedSize(px(TAB_W), px(TAB_H))
         self.setAccessibleName(label)
@@ -290,6 +301,13 @@ class TabButton(_Button):
     def set_selected(self, on: bool) -> None:
         self.sel = on
         self.update()
+
+    def set_dim(self, on: bool) -> None:
+        """Nothing on this tab matches the settings search (review U-28)."""
+        if self.dim != on:
+            self.dim = on
+            self.setAccessibleDescription(tr("No matching settings") if on else "")
+            self.update()
 
     def keyPressEvent(self, e):
         if e.key() in (Qt.Key.Key_Left, Qt.Key.Key_Right):
@@ -311,8 +329,10 @@ class TabButton(_Button):
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(qc("RAISED", 0.55))
             p.drawPath(plate)
-        tone = "ACC" if self.sel else ("INK" if self.hovered() else "MUTE")
+        tone = "ACC" if self.sel else ("INK" if self.hovered() else ("SOFT" if self.dim else "MUTE"))
         s = pxf(28)
+        if self.dim and not self.sel:
+            p.setOpacity(0.45)
         icons.draw(p, self.icon, qc(tone).name(), QRectF((r.width() - s) / 2, pxf(8), s, s), self.devicePixelRatioF())
         f = theme.font(12, 700)
         p.setFont(f)
@@ -352,15 +372,17 @@ class SettingsPanel(QWidget):
         self.win = win
         section = ALIASES.get(section, section)
         self.section = section if section in dict(SECTIONS) else "general"
-        self.setMinimumSize(px(8 * TAB_W + 7 * 2 + 24 + 14), px(420))
+        self.setMinimumSize(px(len(SECTIONS) * TAB_W + (len(SECTIONS) - 1) * 2 + 24 + 14), px(420))
         self.setAccessibleName(tr("Settings"))
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
 
         band = _Band(True)
-        bl = QHBoxLayout(band)
-        bl.setContentsMargins(px(12), px(10), px(12), px(9))
+        outer = QVBoxLayout(band)
+        outer.setContentsMargins(px(12), px(10), px(12), px(10))
+        outer.setSpacing(px(8))
+        bl = QHBoxLayout()
         bl.setSpacing(px(2))
         bl.addStretch(1)
         self.nav: dict[str, TabButton] = {}
@@ -371,6 +393,19 @@ class SettingsPanel(QWidget):
             bl.addWidget(b)
             self.nav[key] = b
         bl.addStretch(1)
+        outer.addLayout(bl)
+        # review U-28: find a setting by its name or description, across every tab
+        self.search = SearchBox(tr("Search settings"))
+        self.search.setMaximumWidth(px(420))
+        self.search.edit.setAccessibleName(tr("Search settings"))
+        self.search.edit.textChanged.connect(self._search_changed)
+        sl = QHBoxLayout()
+        sl.addStretch(1)
+        sl.addWidget(self.search, 3)
+        sl.addStretch(1)
+        outer.addLayout(sl)
+        find = QShortcut(QKeySequence.StandardKey.Find, self)
+        find.activated.connect(lambda: (self.search.edit.setFocus(), self.search.edit.selectAll()))
         root.addWidget(band)
 
         self.stack = QStackedWidget()
@@ -401,6 +436,7 @@ class SettingsPanel(QWidget):
 
         self._ctl: dict[str, dict[str, QWidget]] = {}
         self._rows: dict[str, list[Row]] = {}
+        self._items: dict[str, list[QWidget]] = {}       # every widget of a page, in order (rows and group titles)
         self.controls: dict[str, QWidget] = {}
         self.anchors: dict[str, QWidget] = {}
         self.refresh()
@@ -410,7 +446,7 @@ class SettingsPanel(QWidget):
         painter(self).fillRect(self.rect(), qc("PAPER"))
 
     def sizeHint(self):
-        return QSize(px(720), px(540))
+        return QSize(px(900), px(680))
 
     @property
     def rows(self) -> list[Row]:
@@ -468,9 +504,11 @@ class SettingsPanel(QWidget):
         self._ctl[key] = self.controls
         self.controls = {n: c for d in self._ctl.values() for n, c in d.items()}
         self._rows[key] = [r for r in rows if isinstance(r, Row)]
+        self._items[key] = list(rows)
         for r in rows:
             lay.addWidget(r)
         lay.addStretch(1)
+        self._filter_page(key)
         old = sc.takeWidget()
         if old is not None:
             old.deleteLater()
@@ -486,8 +524,84 @@ class SettingsPanel(QWidget):
     def first_focus(self) -> QWidget:
         return self.nav[self.section]
 
+    # ---- search (review U-28) ------------------------------------------------------------------------
+    def query(self) -> str:
+        return _norm(self.search.edit.text())
+
+    @staticmethod
+    def _row_text(r: Row) -> str:
+        parts = [r.accessibleName()]
+        if r.label is not None:
+            parts.append(r.label.text())
+        if r.hint is not None:
+            parts.append(r.hint.text())
+        for c in r.controls:
+            t = getattr(c, "text", None)
+            if callable(t):
+                try:
+                    parts.append(str(t()))
+                except (TypeError, RuntimeError):
+                    pass
+            parts.append(c.accessibleName())
+        return _norm(" ".join(p for p in parts if p))
+
+    def matches(self, key: str) -> list[Row]:
+        """The rows of a tab that the search finds (every row when the search is empty)."""
+        q = self.query()
+        rows = self._rows.get(key, [])
+        if not q:
+            return list(rows)
+        words = q.split()
+        return [r for r in rows if all(w in self._row_text(r) for w in words)]
+
+    def _filter_page(self, key: str) -> None:
+        q = self.query()
+        found = set(map(id, self.matches(key)))
+        items = self._items.get(key, [])
+        for i, w in enumerate(items):
+            if not q:
+                w.setVisible(True)
+            elif isinstance(w, Row):
+                w.setVisible(id(w) in found)
+            elif w.property("settings_group"):                     # a title stays while a row under it is found
+                after = []
+                for x in items[i + 1:]:
+                    if x.property("settings_group"):
+                        break
+                    after.append(x)
+                w.setVisible(any(isinstance(x, Row) and id(x) in found for x in after))
+            else:
+                w.setVisible(False)
+        self.nav[key].set_dim(bool(q) and not found)
+
+    def _search_changed(self, _text: str = "") -> None:
+        q = self.query()
+        counts = {}
+        for key, _l in SECTIONS:
+            self._filter_page(key)
+            counts[key] = len(self.matches(key)) if q else 0
+        if q and not counts.get(self.section):
+            first = next((k for k, _l in SECTIONS if counts[k]), None)
+            if first is not None:
+                self._select(first)
+                self.section_changed.emit(first)
+        if q and not any(counts.values()):
+            self.note.setText(tr("No settings match “{q}”.", q=self.search.edit.text().strip()))
+        else:
+            self.note.setText(tr("Changes apply at once."))
+        if q:
+            self.scrolls[self.section].verticalScrollBar().setValue(0)
+
+    def clear_search(self) -> bool:
+        """Esc: empty the search first; True when there was something to clear."""
+        if self.search.edit.text():
+            self.search.edit.clear()
+            return True
+        return False
+
     def _group(self, title: str, name: str = "") -> QWidget:
         w = QWidget()
+        w.setProperty("settings_group", True)
         lay = QHBoxLayout(w)
         lay.setContentsMargins(0, px(18), 0, px(2))
         lay.addWidget(Text(title if title.startswith("moum player v") else tr(title), 13, 700, "MUTE"))
@@ -606,14 +720,6 @@ class SettingsPanel(QWidget):
         deck = [f for f in w.library_folders() if not (is_under(f, dest) or path_key(f) == path_key(dest))
                 and not any(is_under(f, o) or path_key(f) == path_key(o) for o in outside)]
         deck_box = folder_list(deck, False, "") if deck else None
-        st = w.ffmpeg_status()
-        ff_btns = []
-        if st["where"] is None:
-            ff_btns.append(self._btn("Install ffmpeg", tr("Install…"), w.open_ffmpeg_install, primary=True,
-                                     reason="" if st["can_install"] else
-                                     tr("Automatic installation is only available on Windows. "
-                                        "Install ffmpeg from ffmpeg.org, then choose Locate….")))
-        ff_btns.append(self._btn("Locate ffmpeg", tr("Locate…"), w.locate_ffmpeg))
         from ..library.importer import LAYOUTS
 
         writable = w.pdb.writable
@@ -655,15 +761,6 @@ class SettingsPanel(QWidget):
                                               "closed), and moum deck follows."),
                 [self._btn("Tidy single remixes", tr("Tidy single remixes…"), lambda: w.open_tidy_remixes(),
                            reason=ro)]),
-            Row(tr("Add music"), tr("Pick a folder or files to import from (or drop them on the window). They are "
-                                "copied into the library folder; the originals stay where they are."),
-                [self._btn("Add folder", tr("Add folder…"), lambda: w.add_folder(), primary=True, reason=ro),
-                 self._btn("Add files", tr("Add files…"), lambda: w.add_files(), reason=ro)]),
-            Row(tr("iTunes / Music library"), tr("Import the songs of an iTunes or Music library export (Library.xml). "
-                                             "They are copied into the library folder. The XML file is only read."),
-                [self._btn("Import iTunes", tr("Import…"), lambda: w.import_itunes(), reason=ro)]),
-            *self._cd_import_rows(ro),
-            *self._convert_rows(ro),
         ]
         if out_box is not None:
             rows.append(Row(tr("Songs outside the library folder"),
@@ -684,11 +781,6 @@ class SettingsPanel(QWidget):
                            lambda on: w.set_setting("watch_folders", bool(on)), reason=ro)],
                 tip=ro),
             self.rescan_row,
-            self._sources_row(ro),
-            Row(tr("Show sources with no songs"), tr("Purchase sources with no songs are left out of the sidebar. "
-                                                     "Turn this on to always show every source."),
-                [self._tog("Show sources with no songs", bool(w.settings.get("sources_show_empty")),
-                           lambda on: w.set_setting("sources_show_empty", bool(on)))]),
             Row(tr("File types"), tr("What Add folder imports. M4A needs ffmpeg."), [self._file_types()], top=True),
             Row(tr("Folder names not to read"),
                 tr("Songs inside folders with these names are never imported and are hidden if already in the library "
@@ -702,9 +794,39 @@ class SettingsPanel(QWidget):
             Row(tr("Artist name exceptions"), tr("Names that must not be split, and credits to split. One name per "
                                                  "line."),
                 [self._btn("Artist name exceptions", tr("Artist name exceptions…"), w.open_artist_exceptions)]),
-            Row("ffmpeg", st["text"], ff_btns, dot="ACC" if st["where"] else "WARN", tip=st.get("path") or ""),
         ]
         return rows
+
+    def _import(self):
+        """Settings › Import: adding music (folders, files, CDs) and the purchase sources."""
+        w = self.win
+        ro = self._ro()
+        return [
+            Row(tr("Add music"), tr("Pick a folder or files to import from (or drop them on the window). They are "
+                                "copied into the library folder; the originals stay where they are."),
+                [self._btn("Add folder", tr("Add folder…"), lambda: w.add_folder(), primary=True, reason=ro),
+                 self._btn("Add files", tr("Add files…"), lambda: w.add_files(), reason=ro)]),
+            self._sources_row(ro),
+            Row(tr("Show sources with no songs"), tr("Purchase sources with no songs are left out of the sidebar. "
+                                                     "Turn this on to always show every source."),
+                [self._tog("Show sources with no songs", bool(w.settings.get("sources_show_empty")),
+                           lambda on: w.set_setting("sources_show_empty", bool(on)))]),
+            *self._cd_import_rows(ro),                       # last: its own group title
+        ]
+
+    def _convert(self):
+        """Settings › Convert: the defaults of Library › Convert… and ffmpeg (needed to convert, and to play M4A)."""
+        w = self.win
+        st = w.ffmpeg_status()
+        ff_btns = []
+        if st["where"] is None:
+            ff_btns.append(self._btn("Install ffmpeg", tr("Install…"), w.open_ffmpeg_install, primary=True,
+                                     reason="" if st["can_install"] else
+                                     tr("Automatic installation is only available on Windows. "
+                                        "Install ffmpeg from ffmpeg.org, then choose Locate….")))
+        ff_btns.append(self._btn("Locate ffmpeg", tr("Locate…"), w.locate_ffmpeg))
+        return [*self._convert_rows(self._ro()),
+                Row("ffmpeg", st["text"], ff_btns, dot="ACC" if st["where"] else "WARN", tip=st.get("path") or "")]
 
     def _sources_row(self, ro: str) -> Row:
         """Purchase sources: add your own, rename / reorder / hide / delete (ui/sources_manager.py)."""
@@ -719,7 +841,7 @@ class SettingsPanel(QWidget):
         return row
 
     def _convert_rows(self, ro: str) -> list:
-        """Settings › Library › Convert: the defaults of Edit › Convert… (format, back up the originals, where)."""
+        """Settings › Convert: the defaults of Library › Convert… (format, back up the originals, where)."""
         from ..library import transcode
 
         w, s = self.win, self.win.settings
@@ -730,18 +852,17 @@ class SettingsPanel(QWidget):
 
         def set_format(v):
             w.set_setting("convert_format", v)
-            self.show_section("library")
+            self.show_section("convert")
 
         def set_backup(on):
             w.set_setting("convert_backup", bool(on))
-            self.show_section("library")
+            self.show_section("convert")
 
         fmt = choice_pill("Convert format", [(k, transcode.FORMATS[k].label) for k in fmts], cur, set_format)
         self.controls["Convert format"] = fmt
         backup_dir = s.get("convert_backup_dir") or w.default_backup_dir()
         rows = [
-            self._group(tr("Convert")),
-            Row(tr("Convert: default format"), tr("The format Edit › Convert… starts with: AIFF (the default), WAV, FLAC, "
+            Row(tr("Convert: default format"), tr("The format Library › Convert… starts with: AIFF (the default), WAV, FLAC, "
                                               "Apple Lossless, MP3 or AAC."), [fmt]),
             Row(tr("Convert: back up originals"), tr("Move the old files to the backup folder (outside the library) "
                                                  "when songs are converted. Off: they go to the Recycle Bin."),
@@ -778,10 +899,10 @@ class SettingsPanel(QWidget):
             return
         d = os.path.normpath(d)
         w.set_setting("convert_backup_dir", "" if d == w.default_backup_dir() else d)
-        self.show_section("library")
+        self.show_section("convert")
 
     def _cd_import_rows(self, ro: str) -> list:
-        """Settings › Library › CD import: the file format of ripped CDs (AIFF by default) and how they are read."""
+        """Settings › Import › CD import: the file format of ripped CDs (AIFF by default) and how they are read."""
         from ..library import cd_rip
         from .cd_import_window import FORMAT_LABELS, available_formats
 
@@ -789,7 +910,7 @@ class SettingsPanel(QWidget):
 
         def set_format(v):
             w.set_setting("cd_import_format", v)
-            self.show_section("library")
+            self.show_section("import")
 
         fmts = available_formats()
         cur = s.get("cd_import_format")
@@ -800,7 +921,7 @@ class SettingsPanel(QWidget):
         rows = [
             self._group(tr("CD import")),
             Row(tr("Import CD"), tr("Rip an audio CD into the library folder, with the tags from MusicBrainz when the disc "
-                                "is found. Opens a window; the files are named by the folder layout above."),
+                                "is found. Opens a window; the files are named by the folder layout in Settings › Library."),
                 [self._btn("Import CD", tr("Import CD…"), lambda: w.open_cd_import(), primary=True, reason=ro)]),
             Row(tr("CD import format"), tr("The file type of ripped tracks: AIFF (the default), WAV, FLAC, Apple Lossless, "
                                        "MP3 or AAC. You can also pick it in the Import CD window."), [fmt]),
@@ -1013,9 +1134,11 @@ class SettingsPanel(QWidget):
             *self._deck_relink_rows(),
             self._deck_plays_row(),
             self._deck_stars_row(),
-            Row(tr("moum player writes nothing to the moum deck database except the folders of imported songs "
-                   "(only while Add imported folders to moum deck is on), and, only while moum deck is closed, the "
-                   "new place of songs it moved, the songs it played and the stars given in moum player."), info=True),
+            self._deck_playlists_row(),
+            Row(tr("What moum player gives to moum deck (while moum deck is closed; each one can be switched off above):\n"
+                   "• The folders of the songs you import\n• The new place of songs it moved\n• Plays\n• Stars\n"
+                   "• The playlists you make in moum player\n"
+                   "Nothing else in moum deck's database is changed."), info=True),
         ]
         return rows
 
@@ -1063,11 +1186,17 @@ class SettingsPanel(QWidget):
         w, s = self.win, self.win.settings
         ctl = w.deck_outbox
         n = sum(1 for c in ctl.waiting() if c.kind == "play")
-        hint = tr("Songs you listen to in moum player are added to moum deck's play history, marked as played in "
-                  "moum player, while moum deck is closed.")
+        if ctl.inbox:                                   # moum deck 5 takes them in itself, also while it runs (D-4)
+            hint = tr("Songs you listen to in moum player are added to moum deck's play history, marked as played in "
+                      "moum player. moum deck takes them in while it is open, or the next time it opens.")
+        else:
+            hint = tr("Songs you listen to in moum player are added to moum deck's play history, marked as played in "
+                      "moum player, while moum deck is closed.")
         dot = None
         if n and s.get("deck_send_plays"):
-            hint += " " + trn("{n} play waits until moum deck is closed.", "{n} plays wait until moum deck is closed.", n)
+            hint += " " + (trn("{n} play waits to be handed to moum deck.", "{n} plays wait to be handed to moum deck.", n)
+                           if ctl.inbox else
+                           trn("{n} play waits until moum deck is closed.", "{n} plays wait until moum deck is closed.", n))
             dot = "WARN" if ctl.problem else None
         if ctl.problem:
             from ..library.deck_outbox import KNOWN_DETAILS
@@ -1089,16 +1218,39 @@ class SettingsPanel(QWidget):
         """Stars given in moum player go to moum deck while moum deck is closed; the line says how many wait."""
         w, s = self.win, self.win.settings
         ctl = w.deck_outbox
-        n = len(ctl.waiting(("rating",)))
-        hint = tr("Stars you give in moum player become moum deck's stars too, while moum deck is closed. If the stars "
-                  "were changed in moum deck later, moum deck's stay.")
+        waiting = ctl.waiting(("rating",))
+        if ctl.inbox:                                   # moum deck 5 (D-4)
+            from ..library.deck_outbox import sent_id
+
+            n = sum(1 for c in waiting if not sent_id(c))
+            hint = tr("Stars you give in moum player become moum deck's stars too. moum deck takes them in while it is "
+                      "open, or the next time it opens. If the stars were changed in moum deck later, moum deck's stay.")
+        else:
+            n = len(waiting)
+            hint = tr("Stars you give in moum player become moum deck's stars too, while moum deck is closed. If the "
+                      "stars were changed in moum deck later, moum deck's stay.")
         if n and s.get("deck_send_ratings"):
-            hint += " " + trn("{n} song's stars wait until moum deck is closed.",
-                              "{n} songs' stars wait until moum deck is closed.", n)
+            hint += " " + (trn("{n} song's stars wait to be handed to moum deck.",
+                               "{n} songs' stars wait to be handed to moum deck.", n) if ctl.inbox else
+                           trn("{n} song's stars wait until moum deck is closed.",
+                               "{n} songs' stars wait until moum deck is closed.", n))
+        if ctl.inbox and ctl.sent_waiting and s.get("deck_send_ratings"):
+            hint += " " + trn("{n} song's stars wait for moum deck to take them in.",
+                              "{n} songs' stars wait for moum deck to take them in.", ctl.sent_waiting)
         return Row(tr("Give stars to moum deck too"), hint,
                    [self._tog("Give stars to moum deck too", bool(s.get("deck_send_ratings")),
                               lambda on: (w.set_setting("deck_send_ratings", bool(on)),
                                           on and w._apply_song_stats(w.cache.tracks), w.deck_outbox.poll()))])
+
+    def _deck_playlists_row(self) -> Row:
+        """The playlists made in moum player go to moum deck 5 (read-only there); moum deck's own are not changed."""
+        w, s = self.win, self.win.settings
+        hint = tr("Playlists you make in moum player appear in moum deck 5 too (read-only there). moum deck's own "
+                  "playlists are never changed. Needs moum deck 5; with an older moum deck they stay here.")
+        return Row(tr("Send my playlists to moum deck"), hint,
+                   [self._tog("Send my playlists to moum deck", bool(s.get("deck_send_playlists")),
+                              lambda on: (w.set_setting("deck_send_playlists", bool(on)),
+                                          on and w.requeue_player_playlists(), w.deck_outbox.poll()))])
 
     def _deck_register_row(self) -> Row:
         w, s = self.win, self.win.settings

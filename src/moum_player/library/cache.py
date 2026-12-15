@@ -20,7 +20,8 @@ _NUM = re.compile(r"(\d+)")
 
 # sortable columns -> index into Track.sk
 SORT_KEYS = ("title", "artist", "album", "duration", "added", "year", "bpm", "album_order", "key", "number", "source",
-             "label", "catalog", "purchased", "price", "plays", "played", "skips", "rating")
+             "label", "catalog", "purchased", "price", "plays", "played", "skips", "rating",
+             "genre", "albumartist", "composer", "comment", "format")
 _SK_INDEX = {k: i for i, k in enumerate(SORT_KEYS)}
 _BIG = 10 ** 6
 
@@ -80,7 +81,7 @@ def album_display_artist(ts: list[Track]) -> str:
 
 def _prep(t: Track) -> None:
     src = f"\x00{source_search_text(t.source)}" if t.source else ""      # purchase source: key -> name
-    t.hay = f"{t.display_title}\x00{t.artist}\x00{t.album}\x00{t.album_artist}\x00{t.key}\x00{t.label}\x00{t.catalog_no}{src}".casefold()
+    t.hay = f"{t.display_title}\x00{t.artist}\x00{t.album}\x00{t.album_artist}\x00{t.key}\x00{t.label}\x00{t.catalog_no}\x00{t.genre}\x00{t.composer}\x00{t.year or ""}{src}".casefold()
     title, artist, album = _natural(t.display_title), _natural(t.artist), _natural(t.album)
     in_album = (t.disc_number or 1, t.track_number or _BIG)
     t.sk = (
@@ -101,6 +102,11 @@ def _prep(t: Track) -> None:
         (t.last_played_at, artist, album, *in_album, title),       # never played first (newest last)
         (t.skip_count, artist, album, *in_album, title),
         (t.rating or 0, artist, album, *in_album, title),          # stars: fewest first
+        (t.genre == "", t.genre.casefold(), artist, album, *in_album, title),            # unset last
+        (t.album_artist == "", _natural(t.album_artist), album, *in_album, title),
+        (t.composer == "", _natural(t.composer), artist, album, *in_album, title),
+        (t.comment == "", t.comment.casefold(), artist, album, *in_album, title),
+        (t.file_format == "", t.file_format.casefold(), artist, album, *in_album, title),
     )
 
 

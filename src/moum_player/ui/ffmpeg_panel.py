@@ -131,7 +131,7 @@ class FfmpegPanel(Panel):
                                     "its GitHub mirror, and tried once, before it is used.")))
         if not can:
             self.lay.addWidget(_wrap(tr("Automatic installation is only available on Windows. Install ffmpeg from "
-                                        "ffmpeg.org, then choose Locate… in Settings › Library."), 13, 600, "INK"))
+                                        "ffmpeg.org, then choose Locate… in Settings › Convert."), 13, 600, "INK"))
         self._foot([("Cancel", "", self.closed), ("Install", "acc", self.start)])
         self.buttons["Install"].setEnabled(can)
 
@@ -161,7 +161,7 @@ class FfmpegPanel(Panel):
         else:
             self.lay.addWidget(_wrap(tr("ffmpeg could not be installed: {why}", why=tr(self.error)), 14, 500, "INK"))
             self.lay.addWidget(_wrap(tr("Nothing was installed. You can try again, or install ffmpeg yourself and "
-                                        "choose Locate… in Settings › Library.")))
+                                        "choose Locate… in Settings › Convert.")))
         self._foot([("Close", "", self.closed), ("Try again", "acc", self.start)])
 
     # ---- the work ---------------------------------------------------------------------------------------------

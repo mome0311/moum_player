@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import sqlite3
 import threading
 from dataclasses import dataclass, field
@@ -36,7 +37,11 @@ _TRACK_COLUMNS = [
     ("added_at", ""), ("file_format", ""), ("track_number", None), ("disc_number", None),
     # moum deck 4 (tag_schema 4): the file's album artist / label / catalog number; older decks lack them
     ("album_artist", ""), ("label", ""), ("catalog_no", ""),
+    # the file's comment as moum deck read it (U-9; moum player's own "[moum player] ..." note is left out), and the
+    # composer where a deck has the column
+    ("comment", ""), ("composer", ""),
 ]
+_PLAYER_NOTE = re.compile(r"\s*\[moum player\][^\[\]]*$")     # deck_sync._TAG: the note moum player appends
 
 
 def _columns(conn: sqlite3.Connection, table: str) -> set[str]:
@@ -156,7 +161,7 @@ def read_library(db_path: str | Path, skip_names=None) -> LibraryData:
     append = tracks.append
     skipset = frozenset(n.casefold() for n in skip)
     for (tid, rel, title, artist, album, genre, year, dur, bpm, key, rating, added, fmt, tno, dno,
-         aart, lab, cat) in rows:
+         aart, lab, cat, cmt, comp) in rows:
         if type(rel) is not str_t or not rel:
             continue
         if skipset and skip_folders.is_skipped(rel, skipset):
@@ -164,8 +169,14 @@ def read_library(db_path: str | Path, skip_names=None) -> LibraryData:
             out.hidden_paths.append(rel)
             continue
         aart, lab, cat = S(aart).strip(), S(lab).strip(), S(cat).strip()      # NULL / spaces = empty
+        cmt, comp = (S(cmt), S(comp).strip()) if cmt or comp else ("", "")
+        if cmt:
+            if "[moum player]" in cmt:
+                cmt = _PLAYER_NOTE.sub("", cmt)
+            cmt = cmt.strip()
         append(Track(
             album_artist=aart, tag_album_artist=aart, label=lab, tag_label=lab, catalog_no=cat, tag_catalog_no=cat,
+            comment=cmt, tag_comment=cmt, composer=comp, tag_composer=comp,
             id=int(tid), path=rel, title=S(title), artist=S(artist), album=S(album), genre=S(genre),
             year=I(year, None), duration=F(dur, 0.0), bpm=F(bpm, None), key=S(key), rating=I(rating, 0),
             added_at=S(added), file_format=S(fmt), track_number=I(tno, None), disc_number=I(dno, None),

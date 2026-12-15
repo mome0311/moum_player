@@ -33,7 +33,7 @@ class ListViewMixin:
             own = ar.tracks if ar else []
             if q:
                 own = c.search(q, within=own)
-            return c.sort(own, self.sort_key, self.sort_desc)
+            return self._by_album(c.sort(own, "album_order"))
         if f is None:
             base = None
         elif f[0] == "album":
@@ -41,6 +41,8 @@ class ListViewMixin:
             base, fixed = (list(a.tracks) if a else []), True
         elif f[0] == "src":
             base = [t for t in c.tracks if t.source == f[1]]
+        elif f[0] == "pp":
+            base, fixed = self.player_playlist_tracks(f[1]), True
         else:
             p = c.playlist_by_id(f[1])
             base, fixed = (c.playlist_tracks(p) if p else []), True
@@ -51,6 +53,20 @@ class ListViewMixin:
         else:
             tracks = c.search(q, within=base) if q else base
         return tracks if fixed else c.sort(tracks, self.sort_key, self.sort_desc)
+
+    @staticmethod
+    def _by_album(tracks: list[lm.Track]) -> list[lm.Track]:
+        """An artist's songs album by album (U-17): the albums by year (no year last) then name, each in its own
+        disc / track order; songs with no album come last."""
+        groups: dict[str, list[lm.Track]] = {}
+        for t in tracks:
+            groups.setdefault(album_key(t) if t.album else "", []).append(t)
+
+        def order(item):
+            k, ts = item
+            yrs = [t.year for t in ts if t.year]
+            return (k == "", min(yrs) if yrs else 9999, ts[0].album.casefold())
+        return [t for _k, ts in sorted(groups.items(), key=order) for t in ts]
 
     def _source_tracks(self) -> list[lm.Track] | None:
         """The songs of the SOURCES page shown (None: not on a source page)."""
@@ -98,6 +114,11 @@ class ListViewMixin:
                                   self._artist_art(ar.tracks),
                                   circle=True, payload=("artist", ar.name)))
         else:
+            for pid, name, ts in self.player_playlists():
+                if keep is not None and not any(t.id in keep for t in ts):
+                    continue
+                cards.append(Card(name, plural(len(ts), 'song'), "", fmt_time(sum(t.duration for t in ts)), name,
+                                  self.cache.art_path(ts[0]) if ts else None, payload=("pp", pid)))
             for p in self.playlists():
                 ts = c.playlist_tracks(p)
                 if keep is not None and not any(t.id in keep for t in ts):
@@ -113,13 +134,14 @@ class ListViewMixin:
         group = (f is None and self.view in ("albums", "artists", "playlists")) or (
             src and self.view in ("albums", "artists"))
         pg.set_scope(self.view if src else None)
+        pg.set_new_playlist(self.view == "playlists" and f is None)
         pg.set_album_sort(self.album_sort() if group and self.view == "albums" and c.tracks else None)
         if f and f[0] == "album":
             a = c.album_by_key(f[1])
             if a is None:                                   # album gone after a reload
                 self.view, self.filter = "albums", None
                 return self.refresh()
-            pg.set_header(tr("Albums"), plural(len(c.albums()), "album"), True, None, True, False)
+            pg.set_header("", "", True, None, True, False, heading=False)      # U-16: the hero has the name
         elif f and f[0] == "pl":
             p = c.playlist_by_id(f[1])
             if p is None:
@@ -127,6 +149,14 @@ class ListViewMixin:
                 return self.refresh()
             ts = c.playlist_tracks(p)
             pg.set_header(p.name, f"{plural(len(ts), 'song')} · {total_text(sum(t.duration for t in ts))}",
+                          False, None, True, False)
+        elif f and f[0] == "pp":
+            if f[1] not in self._ppl:
+                self.view, self.filter = "playlists", None
+                return self.refresh()
+            ts = self.player_playlist_tracks(f[1])
+            pg.set_header(self.player_playlist_name(f[1]),
+                          f"{plural(len(ts), 'song')} · {total_text(sum(t.duration for t in ts))}",
                           False, None, True, False)
         elif f and f[0] == "artist":
             ar = c.artist_entry(f[1])
@@ -159,7 +189,8 @@ class ListViewMixin:
                 f"{plural(n, 'song')} · {total_text(sum(t.duration for t in c.tracks))}" if n else plural(0, "song"))
             pg.set_header(tr("Songs"), sub, False, None, not empty_lib, False)
         else:
-            n = {"albums": c.album_count(), "artists": c.artist_count(), "playlists": len(c.playlists)}[self.view]
+            n = {"albums": c.album_count(), "artists": c.artist_count(),
+                 "playlists": len(c.playlists) + len(self._ppl)}[self.view]
             pg.set_header(VIEW_NAMES[self.view](), plural(n, self.view[:-1]), False, None, False, not empty_lib)
 
         if empty_lib:
@@ -189,9 +220,10 @@ class ListViewMixin:
             else:
                 view = self.songs_pane
                 view.tmodel.numbered = True
+                view.tmodel.album_sections = bool(f and f[0] == "artist")      # U-17
                 view.set_tracks(tracks)
                 hdr = pg.songs.header
-                hdr.sortable = not (f and f[0] == "pl")
+                hdr.sortable = not (f and f[0] in ("pl", "pp", "artist"))
                 hdr.set_sort(self.sort_key, self.sort_desc)
                 pg.show_page("songs")
         self._select_sidebar()
@@ -214,7 +246,7 @@ class ListViewMixin:
         meta = " · ".join(x for x in (str(a.year) if a.year else "", genre, lab, cat,
                                       trn("{n} disc", "{n} discs", discs) if discs >= 2 else "") if x)
         n = len(a.tracks)
-        meta = (meta + " · " if meta else "") + f"{plural(n, 'song')}{tr(', ')}{tr('{n} min', n=round(a.duration / 60))}"
+        meta = (meta + " · " if meta else "") + f"{plural(n, 'song')}{tr(', ')}{total_text(a.duration)}"
         self.page.album.hero.set_album(a.name or tr("(No album)"), a.artist, kicker, meta,
                                        self.cache.art_path(a.tracks[0]) if a.tracks else None)
 
@@ -229,7 +261,9 @@ class ListViewMixin:
         hidden = not self.settings.get("show_bpm_key")
         for k in OPTIONAL:
             off = hidden and k in ("bpm", "key")
-            a = add_action(m, {"album": tr("Album"), "bpm": tr("BPM"), "key": tr("Key"), "src": tr("Source"), "added": tr("Added"),
+            a = add_action(m, {"album": tr("Album"), "genre": tr("Genre"), "year": tr("Year"),
+                               "albumartist": tr("Album artist"), "composer": tr("Composer"),
+                               "comment": tr("Comment"), "format": tr("File format"), "bpm": tr("BPM"), "key": tr("Key"), "src": tr("Source"), "added": tr("Added"),
                                "label": tr("Label"), "cat": tr("Catalog #"), "bought": tr("Purchased"),
                                "price": tr("Price"), "plays": tr("Plays"), "played": tr("Last played"),
                                "skips": tr("Skips"), "rating": tr("Rating")}[k],

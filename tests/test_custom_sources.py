@@ -13,6 +13,7 @@ from moum_player.ui import i18n
 from test_japanese_ui import latin_words, shown_texts
 from test_p2_ui import build
 from test_ui_sources import _lib
+from moum_player.library.player_db import SCHEMA_VERSION as P_VERSION  # the newest (11 since U-9)
 
 
 @pytest.fixture(autouse=True)
@@ -36,7 +37,7 @@ def test_migration_from_v6_keeps_song_sources():
     c.commit()
     c.close()
     db = PlayerDB()
-    assert db.conn.execute("PRAGMA user_version").fetchone()[0] == 10
+    assert db.conn.execute("PRAGMA user_version").fetchone()[0] == P_VERSION
     assert [(s.key, s.builtin, s.hidden) for s in db.list_sources()] == [
         ("bandcamp", True, False), ("beatport", True, False), ("itunes", True, False), ("cd", True, False),
         ("other", True, False)]
@@ -169,8 +170,8 @@ def test_sidebar_search_page_and_manager(qtbot, tmp_path, deck_db_path):
     win.rename_source(key, "Juno")
     assert win.sidebar.src_rows[key].text() == "Juno" and len(win.cache.search("juno")) == 1
     assert win.cache.search("download") == []
-    # Settings > Library manager
-    win.open_settings("library")
+    # Settings > Import manager
+    win.open_settings("import")
     mgr = win.settings_panel().sources_mgr
     assert list(mgr.rows)[-1] == key and mgr.rows[key].rename_btn.isEnabled()
     assert not mgr.rows["cd"].delete_btn.isEnabled() and not mgr.rows["cd"].rename_btn.isEnabled()
@@ -187,7 +188,7 @@ def test_sidebar_search_page_and_manager(qtbot, tmp_path, deck_db_path):
     assert next(x for x in win.cache.tracks if x.id == first.id).source == k2 and key not in win.sidebar.src_rows
     assert win.sidebar.src_rows[k2].count == "1"
     win.manage_sources()
-    assert win.settings_panel().section == "library"
+    assert win.settings_panel().section == "import"
     # the Delete button of a source songs use asks first: nothing changes until an item is picked
     win.settings_panel().sources_mgr.delete_clicked(k2, None)
     assert psrc.is_known(k2)
@@ -202,7 +203,7 @@ def test_japanese_labels_for_the_new_ui(qtbot, tmp_path, deck_db_path):
     i18n.clear_missing()
     QApplication.processEvents()
     leaks = set()
-    win.open_settings("library")
+    win.open_settings("import")
     win.settings_panel().grab()
     for t in shown_texts(win.settings_panel()):
         if latin_words(t):

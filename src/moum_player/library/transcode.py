@@ -125,7 +125,7 @@ def _info(fmt: str) -> FormatInfo:
 def _check_available(info: FormatInfo) -> None:
     if info.needs_ffmpeg and find_ffmpeg() is None:
         raise TranscodeError(f"{info.label} needs ffmpeg, which was not found. "
-                             "Install it in Settings > Library, or choose another format.")
+                             "Install it in Settings > Convert, or choose another format.")
 
 
 # ---- quality ---------------------------------------------------------------------------------------------------
@@ -347,7 +347,7 @@ def encode_pcm(frames: np.ndarray, rate: int, dst: Path, fmt: str, quality: dict
         exe = find_ffmpeg()
         if exe is None:
             raise TranscodeError(f"{info.label} at {int(rate)} Hz needs ffmpeg, which was not found. "
-                                 "Install it in Settings > Library.")
+                                 "Install it in Settings > Convert.")
         fin = "s16le" if a.dtype == np.int16 else "f32le"
         cmd = _ffmpeg_cmd(exe, ["-f", fin, "-ar", str(int(rate)), "-ac", str(channels), "-i", "pipe:0"],
                           _ffmpeg_out_args(info, quality, rate, hint), _temp_for(dst))
@@ -409,7 +409,7 @@ def encode_file(src: Path, dst: Path, fmt: str, quality: dict | None = None, cop
             if find_ffmpeg() is None:
                 what = f"{ext} files" if ext in _FFMPEG_SOURCES or reader is None else f"{info.label} at this sample rate"
                 raise TranscodeError(f"ffmpeg is needed to convert {what}, but it was not found. "
-                                     "Install it in Settings > Library.")
+                                     "Install it in Settings > Convert.")
             if reader is not None:
                 reader.close()
                 reader = None

@@ -59,5 +59,7 @@ def plural(n: int, word: str) -> str:
 
 
 def total_text(sec: float) -> str:
-    """Header totals: "4 h" from an hour on (as the mock-up), else "41 min"."""
+    """Header totals: "4 h" from an hour on (as the mock-up), else "41 min"; under a minute "0:24" (not "0 min")."""
+    if 0 < sec < 60:
+        return f"0:{int(sec):02d}"
     return tr("{n} h", n=round(sec / 3600)) if sec >= 3600 else tr("{n} min", n=round(sec / 60))

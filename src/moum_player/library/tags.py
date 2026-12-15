@@ -34,6 +34,8 @@ class FileTags:
     key: str = ""                # the file's initial key tag
     label: str = ""              # label / publisher tag
     catalog_no: str = ""         # catalog number tag
+    composer: str = ""           # composer tag (U-9)
+    comment: str = ""            # comment tag (U-9; iTunes' own iTunNORM / iTunSMPB comments are not one)
     duration: float = 0.0
     file_format: str = ""
     size: int = 0
@@ -107,6 +109,23 @@ def _from_id3(tags, out: FileTags) -> None:
     out.bpm, out.key = _bpm(get("TBPM")), get("TKEY")[:8]
     out.label = (get("TPUB") or get("TXXX:LABEL"))[:200]
     out.catalog_no = (get("TXXX:CATALOGNUMBER") or get("TXXX:CATALOG NUMBER") or get("TXXX:CATALOG #"))[:100]
+    out.composer = get("TCOM")
+    out.comment = _id3_comment(tags)
+
+
+def _id3_comment(tags) -> str:
+    """The song's comment (COMM): the one with no description first; iTunes' own iTunNORM / iTunSMPB / iTunPGAP
+    ... comments hold numbers for the player, not words for the user."""
+    best = ""
+    for fr in tags.getall("COMM"):
+        desc = str(getattr(fr, "desc", "") or "")
+        if desc.startswith("iTun"):
+            continue
+        text = _text(fr)
+        if text and not desc:
+            return text
+        best = best or text
+    return best
 
 
 def _from_mp4(tags, out: FileTags) -> None:
@@ -125,6 +144,7 @@ def _from_mp4(tags, out: FileTags) -> None:
     out.key = get("----:com.apple.iTunes:initialkey")[:8]
     out.label = (get("----:com.apple.iTunes:LABEL") or get("----:com.apple.iTunes:publisher"))[:200]
     out.catalog_no = (get("----:com.apple.iTunes:CATALOGNUMBER") or get("----:com.apple.iTunes:CATALOG"))[:100]
+    out.composer, out.comment = get("\xa9wrt"), get("\xa9cmt")
 
 
 def _from_vorbis(tags, out: FileTags) -> None:
@@ -144,6 +164,7 @@ def _from_vorbis(tags, out: FileTags) -> None:
     out.key = get("initialkey", "key")[:8]
     out.label = get("label", "organization", "publisher")[:200]
     out.catalog_no = get("catalognumber", "catalog", "catalog #")[:100]
+    out.composer, out.comment = get("composer"), get("comment", "description")
 
 
 def _decode_chunk_text(raw: bytes) -> str:
@@ -227,7 +248,7 @@ def read_file_tags(path: str | Path) -> FileTags:
         audio = _read(p, fh, out)
     if audio is None and out.duration <= 0:
         out.error = "not an audio file moum player can read"
-    for k in ("title", "artist", "album", "album_artist", "genre"):
+    for k in ("title", "artist", "album", "album_artist", "genre", "composer", "comment"):
         setattr(out, k, _cap(getattr(out, k)))
     if out.track_number is not None and out.track_number > 999:
         out.track_number = None

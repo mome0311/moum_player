@@ -1,4 +1,4 @@
-"""P2 test helpers: small tagged audio files (tmp only) and an iTunes / Music library XML."""
+"""P2 test helpers: small tagged audio files (tmp only)."""
 from __future__ import annotations
 
 import hashlib
@@ -98,23 +98,3 @@ def deck_sources(db) -> list[tuple]:
 def sjis_as_latin1(text: str) -> str:
     """What a Latin-1 tag reader shows for Shift_JIS bytes ("テスト" -> "\\x83e\\x83X\\x83g")."""
     return text.encode("cp932").decode("latin-1")
-
-
-def make_itunes_xml(path: Path, tracks: list[dict], music_folder: Path | None = None) -> Path:
-    """tracks: {"path": Path, "Name": ..., "Artist": ..., ...} -> a Library.xml like iTunes writes."""
-    entries = {}
-    for i, t in enumerate(tracks, 100):
-        p = Path(t["path"])
-        e = {"Track ID": i, "Location": p.resolve().as_uri() if not t.get("raw_location") else t["raw_location"],
-             "Date Added": datetime(2020, 1, 2, 3, 4, 5)}
-        for k, v in t.items():
-            if k not in ("path", "raw_location"):
-                e[k] = v
-        entries[str(i)] = e
-    data = {"Major Version": 1, "Minor Version": 1, "Application Version": "12.13", "Tracks": entries,
-            "Playlists": []}
-    if music_folder is not None:
-        data["Music Folder"] = Path(music_folder).resolve().as_uri() + "/"
-    with open(path, "wb") as f:
-        plistlib.dump(data, f)
-    return path

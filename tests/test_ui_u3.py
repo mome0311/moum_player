@@ -63,8 +63,8 @@ def test_settings_opens_from_menu_shortcut_and_gear_and_lists_the_tabs(qtbot, li
     win = build(qtbot)
     win.actions_by_name["settings"].trigger()
     p = panel(win)
-    assert [k for k, _l in SECTIONS] == ["general", "playback", "library", "deck", "tags", "online", "export",
-                                         "advanced"]
+    assert [k for k, _l in SECTIONS] == ["general", "playback", "library", "import", "convert", "deck", "tags",
+                                         "online", "export", "advanced"]
     sw = win._settings_win
     assert sw.isWindow() and sw.isVisible() and win.overlay is None        # a separate window, not an overlay
     for k, _l in SECTIONS:
@@ -116,7 +116,7 @@ def test_items_moum_player_cannot_do_yet_are_disabled_with_a_reason(qtbot, lib):
     assert p.controls["Crossfade"].isEnabled() and not p.controls["Volume levelling"].disabled   # work now
     p.show_section("library")
     assert p.controls["Watch folders"].isEnabled()                        # works now
-    for name in ("Add folder", "Rescan now", "Import iTunes"):               # P2: these work now
+    for name in ("Add folder", "Rescan now"):               # P2: these work now
         assert p.controls[name].isEnabled(), name
     p.show_section("online")
     assert "Check for updates" not in p.controls                      # no automatic check (user request)
@@ -139,7 +139,8 @@ def test_show_bpm_key_playlists_gapless_and_deck_refresh(qtbot, lib):
     p.controls["Show BPM and key"].setChecked(True)
     assert win.songs_pane.cols["bpm"]
     p.controls["Show deck playlists"].setChecked(False)
-    assert win.sidebar.pl_header.isHidden() and all(r.isHidden() for r in win.sidebar.playlist_rows.values())
+    assert all(r.isHidden() for r in win.sidebar.playlist_rows.values())    # deck's go; the PLAYLISTS heading stays
+    assert win.sidebar.pl_header.isVisible() and win.sidebar.new_pl_row.isVisible()
     p.controls["Refresh when moum deck closes"].setChecked(False)
     assert Settings().get("deck_auto_refresh") is False
     p.show_section("playback")
@@ -357,7 +358,7 @@ def test_settings_ffmpeg_row_follows_the_lookup(qtbot, lib, monkeypatch):
     monkeypatch.setenv("PATH", "")
     ffmpeg_setup.invalidate()
     win = build(qtbot)
-    win.open_settings("library")
+    win.open_settings("convert")
     p = panel(win)
     assert "Install ffmpeg" in p.controls and p.row("ffmpeg").hint.text().startswith("Not found")
     deck = ffmpeg_setup.deck_dir()
@@ -365,7 +366,7 @@ def test_settings_ffmpeg_row_follows_the_lookup(qtbot, lib, monkeypatch):
     (deck / "ffmpeg.exe").write_bytes(b"x")
     (deck / "ffmpeg").write_bytes(b"x")
     ffmpeg_setup.invalidate()
-    p.show_section("library")
+    p.show_section("convert")
     assert "Install ffmpeg" not in p.controls and "moum deck installed" in p.row("ffmpeg").hint.text()
     ffmpeg_setup.invalidate()
 

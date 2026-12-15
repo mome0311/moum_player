@@ -108,6 +108,10 @@ class ShellMixin:
         sb = self.sidebar
         sb.view_clicked.connect(self.set_view)
         sb.playlist_clicked.connect(self.open_playlist)
+        sb.player_playlist_clicked.connect(self.open_player_playlist)
+        sb.new_playlist_requested.connect(self.new_playlist)
+        sb.player_playlist_menu.connect(self._player_playlist_menu)
+        pg.new_playlist_clicked.connect(self.new_playlist)
         sb.source_clicked.connect(self.open_source)
         sb.manage_sources_requested.connect(self.manage_sources)
         sb.toggle_requested.connect(self.toggle_sidebar)
@@ -124,8 +128,10 @@ class ShellMixin:
         pg.banner.button.clicked.connect(self._banner_action)
         pg.zero.clear_btn.clicked.connect(lambda: (self.search.clear(), self.search.setFocus()))
         pg.empty.add_btn.clicked.connect(lambda: self.add_folder())
-        pg.empty.itunes_btn.clicked.connect(lambda: self.import_itunes())
-        pg.empty.itunes_btn.setEnabled(self.pdb.writable)
+        pg.empty.files_btn.clicked.connect(lambda: self.add_files())
+        pg.empty.cd_btn.clicked.connect(lambda: self.open_cd_import())
+        for b in (pg.empty.add_btn, pg.empty.files_btn, pg.empty.cd_btn):
+            b.setEnabled(self.pdb.writable)
         for view in (self.songs_pane, self.album_pane):
             view.tmodel.art_path = self.cache.art_path
             view.activated_row.connect(lambda r, v=view: self._play_from(v.tmodel.tracks, r))

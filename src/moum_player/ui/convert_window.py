@@ -171,7 +171,7 @@ class ConvertWindow(QWidget):
         row.addStretch(1)
         self.form_lay.addLayout(row)
         if "alac" not in fmts:
-            self.form_lay.addWidget(_wrap(tr("ALAC and AAC need ffmpeg. Install it in Settings › Library."), 12))
+            self.form_lay.addWidget(_wrap(tr("ALAC and AAC need ffmpeg. Install it in Settings › Convert."), 12))
         # destination
         row = QHBoxLayout()
         row.setSpacing(px(10))
