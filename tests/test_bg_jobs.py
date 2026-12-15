@@ -261,7 +261,7 @@ def test_every_panel_entry_point_refuses_while_a_job_runs(qtbot, tmp_path, deck_
                win.open_duplicates, win.open_find_covers, win.open_complete_tags, win.open_write_tags,
                win.open_undo_tags, win.open_export, win.open_notices, win.open_ffmpeg_install, win.show_mini,
                lambda: win.start_import([]), lambda: win.open_find_covers(["k"]),
-               lambda: win.add_folder(), lambda: win.add_files(), lambda: win.import_itunes(),
+               lambda: win.add_folder(), lambda: win.add_files(),
                lambda: health_check_ui.open_panel(win),
                lambda: win._show_edit("song", t, None),
                lambda: dupes_relink.apply_duplicates(win, t, False)]

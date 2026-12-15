@@ -22,7 +22,7 @@ from moum_player.settings import Settings
 from moum_player.ui import i18n
 from moum_player.ui.import_panel import ImportPanel
 from moum_player.ui.main_window import OWN_ID_BASE, MainWindow
-from p2_helpers import deck_fingerprint, deck_sources, make_itunes_xml, make_song, sha, sjis_as_latin1
+from p2_helpers import deck_fingerprint, deck_sources, make_song, sha, sjis_as_latin1
 from synth import make_deck_db, write_audio
 
 
@@ -220,27 +220,6 @@ def test_nothing_to_import_and_unreadable_itunes(qtbot, lib, tmp_path):
     assert p.step == "empty" and p.heading.lines() == ("Nothing to import", "No music files found")
     p.buttons["Close"].click()
     assert win.overlay is None
-    bad = tmp_path / "Library.xml"
-    bad.write_text("<plist>nope")
-    p = scanned(qtbot, win.start_import([], itunes_xml=str(bad)))
-    assert p.step == "failed" and p.heading.lines()[1] == "Something went wrong"
-
-
-def test_itunes_library_from_the_file_menu(qtbot, lib, tmp_path, monkeypatch):
-    media = tmp_path / "iTunes Media"
-    a = make_song(media / "Music" / "X" / "Y" / "1.flac", "", "", "", value=0.33)
-    xml = make_itunes_xml(tmp_path / "Library.xml", [{"path": a, "Name": "From iTunes", "Artist": "XA",
-                                                       "Album": "XB"}], music_folder=media)
-    monkeypatch.setattr("PySide6.QtWidgets.QFileDialog.getOpenFileName", lambda *a, **k: (str(xml), ""))
-    win = build(qtbot)
-    win.actions_by_name["import_itunes"].trigger()
-    p = scanned(qtbot, win.import_panel())
-    assert p.itunes_xml == str(xml) and len(p.scan_res.items) == 1
-    finish(qtbot, p)
-    assert "From iTunes" in titles(win)
-    dest = paths.default_music_dir()
-    assert win.music_folders() == [(str(dest), "copy")]
-    assert (dest / "XA" / "XB" / "From iTunes.flac").is_file() and a.is_file()    # copied; the original stays
 
 
 def test_menu_entries_and_empty_state_open_the_import(qtbot, lib, tmp_path, deck_db_path, monkeypatch):
@@ -266,22 +245,7 @@ def test_menu_entries_and_empty_state_open_the_import(qtbot, lib, tmp_path, deck
     assert not A["import"].isEnabled() and "later stage" in A["import"].toolTip()
 
 
-def test_itunes_songs_on_another_computer_wait_for_include(qtbot, lib, tmp_path):
-    """Review S5: a Library.xml that points at another computer is not followed until the person asks."""
-    a = make_song(tmp_path / "m" / "1.flac", "Here", "X", "Y", value=0.3)
-    xml = make_itunes_xml(tmp_path / "Library.xml", [{"path": a, "Name": "Here"},
-                                                     {"path": a, "raw_location": "file://far-host/share/2.flac"}])
-    win = build(qtbot)
-    p = scanned(qtbot, win.start_import([], itunes_xml=str(xml)))
-    assert p.step == "review" and p.scan_res.itunes_network == 1 and len(p.scan_res.items) == 1
-    assert "Include them" in p.controls and "1" in p._left_out_text()
-    p.controls["Include them"].click()
-    p = scanned(qtbot, p)
-    assert p.include_network and p.scan_res.itunes_network == 0 and p.scan_res.itunes_missing == 1
-    assert "Include them" not in p.controls
-
-
-def test_drop_folders_and_an_itunes_xml(qtbot, lib, tmp_path):
+def test_drop_folders(qtbot, lib, tmp_path):
     win = build(qtbot)
     mime = QMimeData()
     mime.setUrls([QUrl.fromLocalFile(str(lib["inc"]))])
@@ -297,11 +261,8 @@ def test_drop_folders_and_an_itunes_xml(qtbot, lib, tmp_path):
     p = scanned(qtbot, win.import_panel())
     assert p.inputs == [str(lib["inc"])]
     win.close_overlay()
-    a = make_song(tmp_path / "it" / "a.flac", "Dropped XML", "D", "E")
-    xml = make_itunes_xml(tmp_path / "Library.xml", [{"path": a, "Name": "Dropped XML"}])
-    win.import_dropped([str(xml)])
-    p = scanned(qtbot, win.import_panel())
-    assert p.itunes_xml == str(xml)
+    win.import_dropped([str(lib["inc"])])
+    scanned(qtbot, win.import_panel())
     # nothing else can be dropped while an overlay is open
     enter2 = QDragEnterEvent(QPoint(10, 10), Qt.DropAction.CopyAction, mime, Qt.MouseButton.LeftButton,
                              Qt.KeyboardModifier.NoModifier)

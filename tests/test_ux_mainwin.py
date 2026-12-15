@@ -67,17 +67,21 @@ def test_sources_with_no_songs_leave_the_sidebar_unless_asked_for(qtbot, lib):
     assert all(r.isVisible() for r in win.sidebar.src_rows.values())
 
 
-def test_the_empty_library_offers_itunes_and_no_deck_button(qtbot, lib, monkeypatch):
+def test_the_empty_library_offers_folder_files_and_cd(qtbot, lib, monkeypatch):
+    """The iTunes import is gone: Add folder… is the main button, Add files… and Import CD… sit beside it."""
     win = build(qtbot)
     e = win.page.empty
-    assert not hasattr(e, "import_btn")
-    assert e.itunes_btn.text() == "Import iTunes / Music library…" and e.itunes_btn.isEnabled()
-    assert "iTunes" in e.text.text()
+    assert not hasattr(e, "import_btn") and not hasattr(e, "itunes_btn")
+    assert [b.text() for b in (e.add_btn, e.files_btn, e.cd_btn)] == ["Add folder…", "Add files…", "Import CD…"]
+    assert all(b.isEnabled() for b in (e.add_btn, e.files_btn, e.cd_btn)) and "iTunes" not in e.text.text()
+    assert "import_itunes" not in win.actions_by_name and not hasattr(win, "import_itunes")
     called = []
-    monkeypatch.setattr(win, "import_itunes", lambda *a: called.append(a))
-    win._build_shell()                                              # the click is wired at build time
-    win.page.empty.itunes_btn.click()
-    assert called
+    monkeypatch.setattr(win, "add_files", lambda *a: called.append("files"))
+    monkeypatch.setattr(win, "open_cd_import", lambda *a: called.append("cd"))
+    win._build_shell()                                              # the clicks are wired at build time
+    win.page.empty.files_btn.click()
+    win.page.empty.cd_btn.click()
+    assert called == ["files", "cd"]
 
 
 def test_one_place_each_for_display_size_mini_player_and_settings(qtbot, lib):
@@ -115,7 +119,7 @@ def test_the_sidebar_foot_says_it_in_plain_words_and_opens_what_it_is_about(qtbo
     pump()
     assert win.sidebar.db.label == "moum deck：つながっています"
     assert win.health_pill.label.startswith("ライブラリの点検：")
-    assert win.page.empty.itunes_btn.text() == "iTunes / ミュージックのライブラリを取り込む…"
+    assert win.page.empty.cd_btn.text() == "CD を取り込む…"
     win.set_language("en")
 
 

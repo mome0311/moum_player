@@ -105,8 +105,8 @@ class AlbumPage(QWidget):
 
 
 class EmptyState(QWidget):
-    """"No music yet / Your library is empty" + text + Add folder… / Import iTunes / Music library… (review U-6:
-    the first step for someone coming from iTunes; songs of moum deck show by themselves when it is connected)."""
+    """"No music yet / Your library is empty" + text + Add folder… (the main button) / Add files… / Import CD… /
+    drop music on the window; songs of moum deck show by themselves when it is connected."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -117,19 +117,19 @@ class EmptyState(QWidget):
         disc = _Disc()
         lay.addWidget(disc)
         lay.addWidget(Heading(tr("No music yet"), tr("Your library is empty"), 36, 1.02, -0.025))
-        self.text = _para(tr("Add a folder, or import your iTunes library, to get started."))
+        self.text = _para(tr("Add a folder or some files, import a CD, or just drop your music on this window to get started."))
         lay.addWidget(self.text)
         row = QHBoxLayout()
         row.setSpacing(px(8))
         self.add_btn = PillButton(tr("Add folder…"), 44, (22, 22), "ACC", "ACC_INK", hover="bright", size=14)
         self.add_btn.setAccessibleName(tr("Add folder…"))
         self.add_btn.setToolTip(tr("Choose a folder of music, or drop folders and files on the window."))
-        self.itunes_btn = PillButton(tr("Import iTunes / Music library…"), 44, (22, 22), "TILE", "INK",
-                                     hover="RAISED", size=14)
-        self.itunes_btn.setAccessibleName(tr("Import iTunes / Music library…"))
-        self.itunes_btn.setToolTip(tr("Choose the Library.xml that iTunes or Music exports. It is only read; "
-                                      "iTunes is not changed."))
-        for b in (self.add_btn, self.itunes_btn):
+        self.files_btn = PillButton(tr("Add files…"), 44, (22, 22), "TILE", "INK", hover="RAISED", size=14)
+        self.files_btn.setAccessibleName(tr("Add files…"))
+        self.cd_btn = PillButton(tr("Import CD…"), 44, (22, 22), "TILE", "INK", hover="RAISED", size=14)
+        self.cd_btn.setAccessibleName(tr("Import CD…"))
+        self.cd_btn.setToolTip(tr("Read a CD in this computer's drive into the library."))
+        for b in (self.add_btn, self.files_btn, self.cd_btn):
             row.addWidget(b)
         row.addStretch(1)
         lay.addLayout(row)

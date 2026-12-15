@@ -128,8 +128,10 @@ class ShellMixin:
         pg.banner.button.clicked.connect(self._banner_action)
         pg.zero.clear_btn.clicked.connect(lambda: (self.search.clear(), self.search.setFocus()))
         pg.empty.add_btn.clicked.connect(lambda: self.add_folder())
-        pg.empty.itunes_btn.clicked.connect(lambda: self.import_itunes())
-        pg.empty.itunes_btn.setEnabled(self.pdb.writable)
+        pg.empty.files_btn.clicked.connect(lambda: self.add_files())
+        pg.empty.cd_btn.clicked.connect(lambda: self.open_cd_import())
+        for b in (pg.empty.add_btn, pg.empty.files_btn, pg.empty.cd_btn):
+            b.setEnabled(self.pdb.writable)
         for view in (self.songs_pane, self.album_pane):
             view.tmodel.art_path = self.cache.art_path
             view.activated_row.connect(lambda r, v=view: self._play_from(v.tmodel.tracks, r))

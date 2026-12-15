@@ -1,4 +1,4 @@
-"""Import (P2): Add folder… / Add files… / iTunes library / drag and drop. Not in the mock-up, so it is
+"""Import (P2): Add folder… / Add files… / drag and drop. Not in the mock-up, so it is
 built from its overlay language (same as Install ffmpeg / Edit properties): 640 wide, --paper, radius 28,
 padding 28, the two-line 26 px heading, --ground info boxes, settings-style rows, pill buttons.
 
@@ -9,7 +9,7 @@ Steps (the work runs on a worker thread - the window and playback keep running):
   running   n of N, the file at hand; Cancel (what is done stays, the unfinished copy is removed)
   done      added / skipped / failed, what happened with moum deck; Done
   empty     nothing importable was found (and why); Close
-  failed    the scan could not run (unreadable iTunes XML ...); Close
+  failed    the scan could not run; Close
 
 The import itself is library/importer.py; the rows are stored by MainWindow (player.db has one connection,
 on the UI thread); moum deck gets the folders through library/deck_link.py (worker thread, short write)."""
@@ -28,7 +28,6 @@ from PySide6.QtWidgets import QHBoxLayout, QScrollArea, QVBoxLayout, QWidget
 from .. import paths
 from ..library import deck_link, importer, single_remix
 from ..library.mojibake import printable
-from ..library.itunes_xml import ITunesLibraryError, parse_itunes_library
 from .edit_dialog import Panel
 from .i18n import tr, trn
 from .theme import px
@@ -68,20 +67,17 @@ class _Throttle:
 
 
 class ImportPanel(Panel):
-    """`win`: the MainWindow (settings, the library snapshot, storing rows). `inputs`: folders / files;
-    `itunes_xml`: an iTunes / Music library export instead."""
+    """`win`: the MainWindow (settings, the library snapshot, storing rows). `inputs`: folders / files."""
 
     closed = Signal()
 
-    def __init__(self, win, inputs: list[str] = (), itunes_xml: str = "", start: bool = True, parent=None):
+    def __init__(self, win, inputs: list[str] = (), start: bool = True, parent=None):
         super().__init__(640, parent)
         from .settings_panel import Row
 
         self._Row = Row
         self.win = win
         self.inputs = [str(p) for p in inputs]
-        self.itunes_xml = str(itunes_xml or "")
-        self.include_network = False      # iTunes songs on other computers: only after "Include them"
         s = win.settings
         self.opts = {
             "mode": "copy",                 # imported songs are always saved into the library folder
@@ -204,8 +200,6 @@ class ImportPanel(Panel):
         self.lay.addLayout(row)
 
     def _source_text(self) -> str:
-        if self.itunes_xml:
-            return breakable(self.itunes_xml)
         ins = self.inputs
         if not ins:
             return "—"
@@ -223,7 +217,7 @@ class ImportPanel(Panel):
         self._on_progress(*self.prog)
 
     def _scanning(self) -> None:
-        self._head(tr("Import"), tr("Reading files…") if not self.itunes_xml else tr("Reading the iTunes library…"))
+        self._head(tr("Import"), tr("Reading files…"))
         from .ffmpeg_panel import _InfoBox
 
         self.lay.addWidget(_InfoBox([("IMPORT FROM", self._source_text())]))
@@ -296,18 +290,6 @@ class ImportPanel(Panel):
                 "{n} songs have tags that look garbled (Japanese text read with the wrong encoding), e.g. “{shown}” → "
                 "“{fixed}”. The repair is saved in moum player; the files are not changed.",
                 len(garbled), shown=printable(shown), fixed=fixed), [t]))
-        if r.itunes_network:
-            inc = PillButton(tr("Include them"), 38, (18, 18), "RAISED", "INK", hover="WELL", size=13, weight=700)
-            inc.setAccessibleName(tr("Include songs on other computers"))
-            inc.clicked.connect(self.include_network_songs)
-            self.controls["Include them"] = inc
-            rows.addWidget(Row(tr("Songs on other computers"), trn(
-                "{n:,} song of this library is on another computer in the network. moum player has not opened that "
-                "location: opening it sends your Windows sign-in to that computer. Include it only if you know the "
-                "computer.",
-                "{n:,} songs of this library are on another computer in the network. moum player has not opened that "
-                "location: opening it sends your Windows sign-in to that computer. Include them only if you know the "
-                "computer.", r.itunes_network), [inc]))
         deck_ok = self.deck_db.is_file()
         if not deck_ok:
             self.opts["deck"] = False             # no deck database: nothing is written, nothing kept for later
@@ -381,10 +363,6 @@ class ImportPanel(Panel):
             parts.append(tr("{list} (file type not imported)", list=kinds))
         if r.unreadable:
             parts.append(tr("Files that could not be read: {n}", n=f"{len(r.unreadable):,}"))
-        if r.itunes_missing:
-            parts.append(tr("Songs of the iTunes library whose file is missing: {n}", n=f"{r.itunes_missing:,}"))
-        if r.itunes_network:
-            parts.append(tr("Songs of the iTunes library on another computer: {n}", n=f"{r.itunes_network:,}"))
         return "\n".join(parts)
 
     def _empty(self) -> None:
@@ -483,15 +461,13 @@ class ImportPanel(Panel):
         entries = self.win.import_index_entries()
         types = list(self.win.settings.get("import_types"))
         ffmpeg = self.win.ffmpeg_available()
-        inputs, xml, network = list(self.inputs), self.itunes_xml, self.include_network
+        inputs = list(self.inputs)
 
         def work(job):
             index = importer.LibraryIndex(entries)
-            itunes = parse_itunes_library(xml, include_network=network) if xml else None
-            return importer.scan(inputs, types, ffmpeg, index, progress=_Throttle(job.report), cancel=job.cancelled,
-                                 itunes=itunes, itunes_xml=xml)
+            return importer.scan(inputs, types, ffmpeg, index, progress=_Throttle(job.report), cancel=job.cancelled)
 
-        self._start(work, "import-scan", self._on_scanned, expected=(ITunesLibraryError,))
+        self._start(work, "import-scan", self._on_scanned)
 
     def _working(self) -> bool:
         return self.job is not None and self.job.running()
@@ -502,17 +478,7 @@ class ImportPanel(Panel):
                           on_failed=self._on_error).start()
 
     def _on_error(self, exc: BaseException) -> None:
-        if isinstance(exc, ITunesLibraryError):
-            self._on_failed(str(exc))
-        else:                                       # any surprise ends in the failed step, not a crash
-            self._on_failed(f"unexpected error: {exc}")
-
-    def include_network_songs(self) -> None:
-        """The person chose to include the iTunes songs on other computers: read the library again."""
-        if self.include_network or self._working():
-            return
-        self.include_network = True
-        self.start_scan()
+        self._on_failed(f"unexpected error: {exc}")      # any surprise ends in the failed step, not a crash
 
     def start_run(self) -> None:
         if self._working() or self.scan_res is None:

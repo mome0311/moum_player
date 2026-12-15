@@ -798,7 +798,7 @@ class SettingsPanel(QWidget):
         return rows
 
     def _import(self):
-        """Settings › Import: adding music (folders, files, iTunes, CDs) and the purchase sources."""
+        """Settings › Import: adding music (folders, files, CDs) and the purchase sources."""
         w = self.win
         ro = self._ro()
         return [
@@ -806,9 +806,6 @@ class SettingsPanel(QWidget):
                                 "copied into the library folder; the originals stay where they are."),
                 [self._btn("Add folder", tr("Add folder…"), lambda: w.add_folder(), primary=True, reason=ro),
                  self._btn("Add files", tr("Add files…"), lambda: w.add_files(), reason=ro)]),
-            Row(tr("iTunes / Music library"), tr("Import the songs of an iTunes or Music library export (Library.xml). "
-                                             "They are copied into the library folder. The XML file is only read."),
-                [self._btn("Import iTunes", tr("Import…"), lambda: w.import_itunes(), reason=ro)]),
             self._sources_row(ro),
             Row(tr("Show sources with no songs"), tr("Purchase sources with no songs are left out of the sidebar. "
                                                      "Turn this on to always show every source."),

@@ -1646,7 +1646,7 @@ class DropHint(QWidget):
         p.drawRoundedRect(r, pxf(24), pxf(24))
         f1, f2 = theme.font(18, 800), theme.font(13, 500)
         t1 = tr("Drop to import")
-        t2 = tr("Folders, music files or an iTunes library XML.")
+        t2 = tr("Folders or music files.")
         wdt = max(text_width(t1, f1), text_width(t2, f2)) + pxf(56)
         h = QFontMetricsF(f1).height() + QFontMetricsF(f2).height() + pxf(36)
         box = QRectF((self.width() - wdt) / 2, (self.height() - h) / 2, wdt, h)

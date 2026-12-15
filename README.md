@@ -7,7 +7,7 @@
 ![moum player のメイン画面。左にサイドバー、中央に曲の一覧、右にキュー](docs/images/main.png)
 
 - 曲・アルバム・アーティスト・プレイリストで一覧して、ギャップレスで再生
-- CD の取り込み、ファイルの変換、曲の情報（タグ）の編集、iTunes ライブラリの取り込み
+- CD の取り込み、ファイルの変換、曲の情報（タグ）の編集
 - DJ ソフト [moum deck](https://github.com/mome0311/moum_deck) と一緒に使うと、さらに便利（単体でも使えます）
 
 **[⬇ 最新のインストーラー（Releases）](../../releases/latest)**

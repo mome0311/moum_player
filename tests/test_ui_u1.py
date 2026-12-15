@@ -137,8 +137,8 @@ def test_column_grid_like_css():
     assert abs(widths["title"] - free * 2.2 / 5.0) < 1e-6 and abs(widths["album"] - free * 1.4 / 5.0) < 1e-6
     assert abs(lay[-1][1] + lay[-1][2] - 1000) < 1e-6                 # fills the row exactly
     assert "album" not in [c[0] for c in visible_columns({"album": True}, album_mode=True)]     # M1
-    assert [c[1] for c in COLUMNS] == ["#", "TITLE", "ARTIST", "ALBUM", "TIME", "BPM", "KEY", "SOURCE", "ADDED",
-                                       "LABEL", "CAT#", "PURCHASED", "PRICE", "PLAYS", "LAST PLAYED", "SKIPS",
+    assert [c[1] for c in COLUMNS] == ["#", "TITLE", "ARTIST", "ALBUM", "GENRE", "YEAR", "ALBUM ARTIST", "COMPOSER",
+                                       "COMMENT", "FORMAT", "TIME", "BPM", "KEY", "SOURCE", "ADDED", "LABEL", "CAT#", "PURCHASED", "PRICE", "PLAYS", "LAST PLAYED", "SKIPS",
                                        "RATING"]
 
 
@@ -147,12 +147,12 @@ def test_columns_popover_toggles_and_persists(qtbot, lib):
     win._columns_menu()
     menu = win._open_popup
     labels = [a.text() for a in menu.actions()]
-    assert labels == ["Album", "BPM", "Key", "Source", "Added", "Label", "Catalog #", "Purchased", "Price", "Plays",
+    assert labels == ["Album", "Genre", "Year", "Album artist", "Composer", "Comment", "File format", "BPM", "Key", "Source", "Added", "Label", "Catalog #", "Purchased", "Price", "Plays",
                       "Last played", "Skips", "Rating"]
-    assert [a.isChecked() for a in menu.actions()] == [True, True, True, False, True,
+    assert [a.isChecked() for a in menu.actions()] == [True, False, False, False, False, False, False, True, True, False, True,
                                                         False, False, False, False,
                                                         False, False, False, False]     # Source / purchase / plays off
-    menu.actions()[3].trigger()
+    menu.actions()[9].trigger()
     assert win.cols["src"] and win.settings.get("columns")["src"] is True
     assert "src" in [c[0] for c in win.songs_pane.columns()]
     menu.actions()[0].trigger()
@@ -254,7 +254,7 @@ def test_no_results_and_empty_library_pages(qtbot, lib, deck_db_path):
     win2 = build(qtbot)
     assert win2.page.page() == "empty" and win2.banner.isHidden()
     assert win2.page.empty.add_btn.isEnabled()                       # P2: Add folder… works
-    assert win2.page.empty.itunes_btn.isEnabled() and win2.page.empty.itunes_btn.toolTip()   # U-6: from iTunes
+    assert win2.page.empty.files_btn.isEnabled() and win2.page.empty.cd_btn.toolTip()
     assert win2.transport.now_title() == "Nothing playing"
 
 
@@ -263,7 +263,7 @@ def test_menu_bar_items_and_states(qtbot, lib):
     win = build(qtbot)
     names = {n: [a.text().split("\t")[0] for a in m.actions() if not a.isSeparator()]
              for n, m in win.menubar.menus.items()}
-    assert names["File"] == ["New playlist…", "Add folder…", "Add files…", "Import iTunes library…", "Import CD…",
+    assert names["File"] == ["New playlist…", "Add folder…", "Add files…", "Import CD…",
                              "Export library…", "Export again…", "Settings…", "Exit"]
     # UX review U-1 / U-3: Edit is the plain editing, Song the selected songs, Library the tools
     assert names["Edit"] == ["Find", "Select all", "Copy"]
@@ -467,7 +467,8 @@ def test_new_settings_validated(tmp_path):
     s = Settings()
     assert s.get("display_scale") == 100 and s.get("grid_mode") == "grid" and s.get("queue_open") is False
     assert s.get("columns") == {"album": False, "bpm": True, "key": True, "src": False, "added": True,
-                                "label": False, "cat": False, "bought": False, "price": False,
+                                "genre": False, "year": False, "albumartist": False, "composer": False,
+                                "comment": False, "format": False, "label": False, "cat": False, "bought": False, "price": False,
                                 "plays": False, "played": False, "skips": False, "rating": False}
     assert DEFAULTS["columns"]["album"] is True                          # defaults not mutated
 

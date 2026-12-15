@@ -1,4 +1,4 @@
-"""P2 import: folders / files / an iTunes or Music library -> the player's own library. Qt-free; the
+"""P2 import: folders / files -> the player's own library. Qt-free; the
 UI (ui/import_panel.py) runs it on a worker thread and shows the progress.
 
 Two steps, each cancellable between files:
@@ -179,7 +179,6 @@ class Item:
     fixes: dict = field(default_factory=dict)        # field -> (shown, suggested) - garbled tags
     dup: str = ""                                      # "" | in_library | identical | same_song
     dup_of: str = ""
-    added_at: str = ""                                 # from the iTunes library ("Date Added")
     root: str = ""                                     # the folder input it was found under ("" = a file)
     digest: str | None = None
 
@@ -195,14 +194,9 @@ class ScanResult:
     needs_ffmpeg: int = 0
     skipped_folders: int = 0       # files left out because a folder above them is one to skip ("_original")
     unreadable: list[tuple[str, str]] = field(default_factory=list)
-    itunes_missing: int = 0
-    itunes_other: int = 0
-    itunes_network: int = 0        # songs of the iTunes library on another computer, not looked at
     cancelled: bool = False
     folder_inputs: list[str] = field(default_factory=list)
     file_inputs: list[str] = field(default_factory=list)
-    itunes_xml: str = ""
-    music_folder: str = ""
 
     def count(self, dup: str | None = None) -> int:
         return sum(1 for it in self.items if (it.dup == dup if dup is not None else True))
@@ -229,17 +223,16 @@ ProgressFn = Callable[[str, int, int, str], None]
 
 def scan(inputs: list[str], types=DEFAULT_TYPES, ffmpeg: bool = False, index: LibraryIndex | None = None,
          progress: ProgressFn | None = None, cancel: Callable[[], bool] | None = None,
-         itunes=None, itunes_xml: str = "") -> ScanResult:
-    """`inputs`: folders and files (drag and drop, Add folder…, Add files…). `itunes`: a parsed
-    itunes_xml.ITunesLibrary instead (its tracks are the files; its values fill empty tags)."""
-    res = ScanResult(itunes_xml=str(itunes_xml or ""))
+         ) -> ScanResult:
+    """`inputs`: folders and files (drag and drop, Add folder…, Add files…)."""
+    res = ScanResult()
     index = index or LibraryIndex()
     cancel = cancel or (lambda: False)
     progress = progress or (lambda *_a: None)
     enabled = {t for t in types if t in TYPES and (t not in FFMPEG_TYPES or ffmpeg)}
 
     # 1. the files
-    found: list[tuple[str, str, object]] = []     # (path, root, itunes track)
+    found: list[tuple[str, str]] = []             # (path, root)
     seen: set[str] = set()
 
     skipped_seen: set[str] = set()                 # a skipped file is counted once, however many inputs reach it
@@ -248,7 +241,7 @@ def scan(inputs: list[str], types=DEFAULT_TYPES, ffmpeg: bool = False, index: Li
         skipped_seen.add(path_key(os.path.abspath(path)))
         res.skipped_folders = len(skipped_seen)
 
-    def take(path: str, root: str, extra=None) -> None:
+    def take(path: str, root: str) -> None:
         name = os.path.basename(path)
         if name.startswith("._"):                  # macOS AppleDouble sidecars
             return
@@ -272,19 +265,8 @@ def scan(inputs: list[str], types=DEFAULT_TYPES, ffmpeg: bool = False, index: Li
         if k in seen:
             return
         seen.add(k)
-        found.append((os.path.abspath(path), root, extra))
+        found.append((os.path.abspath(path), root))
 
-    if itunes is not None:
-        res.itunes_missing, res.itunes_other = itunes.missing, itunes.other
-        res.itunes_network = getattr(itunes, "network", 0)
-        res.music_folder = str(itunes.music_folder) if itunes.music_folder else ""
-        for n, t in enumerate(itunes.tracks):
-            if cancel():
-                res.cancelled = True
-                return res
-            take(str(t.path), "", t)
-            if n % 500 == 0:
-                progress("finding", len(found), 0, "")
     for inp in inputs:
         p = os.path.abspath(str(inp))
         if os.path.isdir(p):
@@ -314,7 +296,7 @@ def scan(inputs: list[str], types=DEFAULT_TYPES, ffmpeg: bool = False, index: Li
     # 2. tags, garbled text, duplicates
     total = len(found)
     batch_sigs: dict[tuple, list[Item]] = defaultdict(list)
-    for n, (path, root, xt) in enumerate(found, 1):
+    for n, (path, root) in enumerate(found, 1):
         if cancel():
             res.cancelled = True
             break
@@ -324,19 +306,6 @@ def scan(inputs: list[str], types=DEFAULT_TYPES, ffmpeg: bool = False, index: Li
             progress("reading", n, total, os.path.basename(path))
             continue
         it = Item(path=path, key=path_key(path), tags=tags, root=root)
-        if xt is not None:
-            for f, v in (("title", xt.title), ("artist", xt.artist), ("album", xt.album), ("genre", xt.genre),
-                         ("album_artist", xt.album_artist)):
-                if not getattr(tags, f) and v:
-                    setattr(tags, f, v)
-            for f, v in (("year", xt.year), ("track_number", xt.track_number), ("disc_number", xt.disc_number)):
-                if getattr(tags, f) is None and v is not None:
-                    setattr(tags, f, v)
-            if not tags.duration and xt.duration_sec:
-                tags.duration = xt.duration_sec
-            if tags.bpm is None and getattr(xt, "bpm", None):
-                tags.bpm = float(xt.bpm)
-            it.added_at = xt.date_added
         it.fixes = mojibake.check(tags.text_fields())
         _classify(it, index, batch_sigs, cancel)
         res.items.append(it)
@@ -559,17 +528,12 @@ def chosen(scan_res: ScanResult, duplicates: str = "skip", mode: str = "link") -
 
 def link_folders(scan_res: ScanResult, items: list[Item]) -> list[str]:
     """The folders "Keep in place" imported from: the folders given; for loose files their own
-    folders; for an iTunes library its Music Folder (iTunes Media) when the songs are inside it."""
-    from .deck_link import collapse, is_under
+    folders."""
+    from .deck_link import collapse
 
     out = list(scan_res.folder_inputs)
-    mf = scan_res.music_folder
     for it in items:
-        if it.root:
-            continue
-        if mf and is_under(it.path, mf):
-            out.append(mf)
-        else:
+        if not it.root:
             out.append(os.path.dirname(it.path))
     return collapse(out)
 
@@ -643,8 +607,8 @@ def run(scan_res: ScanResult, mode: str = "link", dest_root: str | Path = "", la
                      genre=t.genre, year=t.year, track_number=t.track_number, disc_number=t.disc_number,
                      duration=t.duration, file_format=t.file_format, size=size, mtime=mtime,
                      origin=it.path if mode == "copy" else None,
-                     mode="copy" if mode == "copy" else ("itunes" if scan_res.itunes_xml else "link"),
-                     added_at=it.added_at or "", scanned_at=_now(),
+                     mode="copy" if mode == "copy" else "link",
+                     added_at="", scanned_at=_now(),
                      bpm=t.bpm, musical_key=t.key or "", bpm_origin="tag" if (t.bpm or t.key) else None,
                      label=t.label, catalog_no=t.catalog_no, composer=t.composer, comment=t.comment)
         res.added.append(row)

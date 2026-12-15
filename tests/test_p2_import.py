@@ -1,4 +1,4 @@
-"""P2 import core (library/importer.py, tags.py, mojibake.py, itunes_xml.py, player_db v2) - Qt-free.
+"""P2 import core (library/importer.py, tags.py, mojibake.py, player_db v2) - Qt-free.
 Everything lives under tmp_path: synthetic tagged audio files, a synthetic iTunes XML."""
 import os
 import threading
@@ -10,10 +10,9 @@ from moum_player import paths
 from moum_player.library import importer, mojibake
 from moum_player.library.importer import (IDENTICAL, IN_LIBRARY, SAME_SONG, LibraryIndex, relative_target,
                                           safe_component, unique_target)
-from moum_player.library.itunes_xml import ITunesLibraryError, file_url_to_path, is_itunes_xml, parse_itunes_library
 from moum_player.library.player_db import LibRow, PlayerDB, path_key
 from moum_player.library.tags import read_file_tags
-from p2_helpers import make_itunes_xml, make_song, sha, sjis_as_latin1
+from p2_helpers import make_song, sha, sjis_as_latin1
 from platform_marks import windows_only
 from moum_player.library.player_db import SCHEMA_VERSION as P_VERSION  # the newest (11 since U-9)
 
@@ -246,45 +245,6 @@ def test_cancel_during_scan_and_during_copy_leaves_no_partial_file(src, tmp_path
     ev.set()
 
 
-# ---- iTunes / Music library XML -----------------------------------------------------------------------------------------------
-def test_itunes_xml_parse_and_import(tmp_path):
-    media = tmp_path / "iTunes Media" / "Music"
-    a = make_song(media / "Artist" / "Alb" / "01 a.flac", "", "", "", value=0.2)        # untagged: XML fills in
-    b = make_song(media / "Artist" / "Alb" / "02 b#1 [x].wav", "B tag", "Tagged", "Alb", value=0.3)
-    xml = make_itunes_xml(tmp_path / "Library.xml", [
-        {"path": a, "Name": "From XML", "Artist": "XML Artist", "Album": "Alb", "Year": 1999, "Track Number": 1,
-         "Total Time": 1000},
-        {"path": b, "Name": "B xml", "Artist": "XML", "Album": "Alb"},
-        {"path": tmp_path / "gone.mp3", "Name": "Gone"},
-        {"path": a, "raw_location": "http://example.invalid/stream", "Name": "Stream"},
-    ], music_folder=tmp_path / "iTunes Media")
-    assert is_itunes_xml(xml) and not is_itunes_xml(a)
-    lib = parse_itunes_library(xml)
-    assert len(lib.tracks) == 2 and lib.missing == 1 and lib.other == 1
-    assert lib.music_folder == (tmp_path / "iTunes Media").resolve()
-    r = importer.scan([], itunes=lib, itunes_xml=str(xml))
-    by = {Path(i.path).name: i for i in r.items}
-    assert (by["01 a.flac"].tags.title, by["01 a.flac"].tags.artist, by["01 a.flac"].tags.year) == (
-        "From XML", "XML Artist", 1999)
-    assert by["02 b#1 [x].wav"].tags.title == "B tag"                 # the file's own tag wins
-    assert by["01 a.flac"].added_at.startswith("2020-01-02T03:04:05")
-    res = importer.run(r, "link")
-    assert all(x.mode == "itunes" for x in res.added)
-    assert res.folders == [str((tmp_path / "iTunes Media").resolve())]   # the Music Folder, not each album
-
-
-def test_itunes_bad_files(tmp_path):
-    with pytest.raises(ITunesLibraryError):
-        parse_itunes_library(tmp_path / "nope.xml")
-    (tmp_path / "bad.xml").write_text("<plist><dict><key>x</key></dict>")
-    with pytest.raises(ITunesLibraryError):
-        parse_itunes_library(tmp_path / "bad.xml")
-    if os.name == "nt":
-        assert file_url_to_path("file:///C:/Music/a%20b%23.mp3") == Path("C:/Music/a b#.mp3")
-        assert file_url_to_path("file://server/share/x.mp3") == Path("//server/share/x.mp3")
-    assert file_url_to_path("http://x/y.mp3") is None
-
-
 # ---- player.db v2 + rescan -------------------------------------------------------------------------------------------------------
 @windows_only
 def test_player_db_library_rows_folders_and_pending(src):
@@ -365,3 +325,24 @@ def test_index_and_path_keys(tmp_path):
     assert path_key(p.upper()) in idx.keys if os.name == "nt" else True
     assert idx.matches(importer.signature("t", " a ", "AL"), 100.6) == [p]
     assert idx.matches(importer.signature("t", "a", "al"), 103.0) == []
+
+
+# ---- the iTunes import was removed (fix/remove-itunes-import): what an old import left behind still opens ----------
+def test_a_library_that_was_imported_from_itunes_still_opens(tmp_path, deck_db_path):
+    """mode='itunes' rows, added_at and the imported_* counts stay in player.db; nothing reads or rewrites them as a
+    feature any more, but the rows load, count and play as before."""
+    from moum_player.library.player_db import LibRow, PlayerDB, path_key
+    a = make_song(tmp_path / "m" / "a.flac", "Old import", "X", "Y", value=0.3)
+    db = PlayerDB(tmp_path / "player.db")
+    db.add_library([LibRow(path=str(a), title="Old import", artist="X", album="Y", mode="itunes",
+                           added_at="2020-01-02T03:04:05")])
+    db.conn.execute("INSERT INTO play_state (path_key, play_count, imported_play_count, imported_skip_count, skip_count) "
+                    "VALUES (?, 7, 5, 2, 2)", (path_key(str(a)),))
+    db.conn.commit()
+    db.close()
+    db = PlayerDB(tmp_path / "player.db")                       # reopened: nothing is migrated or rejected
+    [row] = db.library_rows()
+    assert row.mode == "itunes" and row.title == "Old import" and row.added_at.startswith("2020-01-02")
+    st = db.song_stats()[path_key(str(a))]
+    assert (st.play_count, st.imported_play_count, st.skip_count, st.imported_skip_count) == (7, 5, 2, 2)
+    db.close()

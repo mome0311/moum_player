@@ -38,7 +38,6 @@ class ActionsMixin:
         A["new_playlist"] = act(tr("New playlist…"), lambda: self.new_playlist(), "Ctrl+N", "Ctrl N")
         A["add_folder"] = act(tr("Add folder…"), lambda: self.add_folder(), "Ctrl+O", "Ctrl O")
         A["add_files"] = act(tr("Add files…"), lambda: self.add_files())
-        A["import_itunes"] = act(tr("Import iTunes library…"), lambda: self.import_itunes())
         A["import_cd"] = act(tr("Import CD…"), lambda: self.open_cd_import(), "Ctrl+Shift+I", "Ctrl Shift I")
         A["import"] = act(tr("Import from moum deck…"), enabled=False, tip=tr(IMPORT_DECK_LATER))
         A["export"] = act(tr("Export library…"), self.open_export, "Ctrl+E", "Ctrl E")
@@ -125,7 +124,7 @@ class ActionsMixin:
     # review U-1 / U-3: Edit keeps the plain editing, Song acts on the selected songs, Library holds the tools
     # that look after the whole library (tidy / find / tags); "rating" is the Rating submenu
     MENUS = (
-        ("File", ("new_playlist", "-", "add_folder", "add_files", "import_itunes", "import_cd", "-", "export", "export_again", "-",
+        ("File", ("new_playlist", "-", "add_folder", "add_files", "import_cd", "-", "export", "export_again", "-",
                   "settings", "-", "exit")),
         ("Edit", ("find", "-", "select_all", "copy")),
         ("Song", ("edit", "rating", "-", "show_in_folder", "-", "remove")),
@@ -187,7 +186,6 @@ class ActionsMixin:
         A["new_playlist"].setEnabled(self.pdb.writable)
         A["add_folder"].setEnabled(self.pdb.writable)
         A["add_files"].setEnabled(self.pdb.writable)
-        A["import_itunes"].setEnabled(self.pdb.writable)
         A["convert"].setEnabled(self.pdb.writable and bool(self._selected_tracks()))
         A["import_cd"].setEnabled(self.pdb.writable)
         A["remove"].setEnabled(bool(self._selected_tracks()))

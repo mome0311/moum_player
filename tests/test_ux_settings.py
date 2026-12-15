@@ -26,7 +26,7 @@ def test_library_import_and_convert_each_have_their_own_tab(qtbot, lib):
     assert "File types" in lib_rows and "Group artists by" in lib_rows
     for moved in ("Add music", "Import CD", "Purchase sources", "Convert: default format", "ffmpeg"):
         assert moved not in lib_rows, moved
-    assert {"Add music", "iTunes / Music library", "Import CD", "CD import format", "Purchase sources",
+    assert {"Add music", "Import CD", "CD import format", "Purchase sources",
             "Show sources with no songs"} <= set(imp)
     assert {"Convert: default format", "Convert: back up originals", "ffmpeg"} <= set(conv)
     assert len(lib_rows) <= 14                                       # was about 25
