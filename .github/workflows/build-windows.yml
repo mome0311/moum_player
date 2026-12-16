@@ -11,7 +11,8 @@
 #   attached) in the same run (see .github/scripts/publish-release.sh). A version without its
 #   docs/RELEASE_vX.Y.Z.md fails the run and publishes nothing. A tag that already has a
 #   published release is left alone.
-# - push to a claude/ branch touching the packaging, or a manual run: test build only
+# - push to a claude/ branch touching the packaging, or a manual run on a branch other than
+#   main: test build only
 #   (Setup.exe kept as a workflow artifact for 7 days, nothing released).
 name: build-windows
 
@@ -31,7 +32,7 @@ permissions:
 
 jobs:
   # decides what this run does: "publish" (main, new version), "draft" (hand-pushed tag),
-  # "test" (claude/ branch, manual run) or "none" (nothing to do)
+  # "test" (claude/ branch, manual run off main; a manual run on main behaves like a push to main) or "none" (nothing to do)
   plan:
     runs-on: ubuntu-latest
     permissions:
@@ -94,9 +95,11 @@ jobs:
 
       - name: Build the installer
         shell: pwsh
+        env:
+          PLAN_TAG: ${{ needs.plan.outputs.tag }}
         run: |
           $tagArgs = @()
-          $tag = "${{ needs.plan.outputs.tag }}"
+          $tag = $env:PLAN_TAG
           if ($tag) { $tagArgs = @("--tag", $tag) }
           python packaging/windows/build_installer.py @tagArgs
 
@@ -134,16 +137,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          PLAN_TAG: ${{ needs.plan.outputs.tag }}
         run: |
           ls -l installer
-          bash .github/scripts/attach-to-draft-release.sh "${{ needs.plan.outputs.tag }}" installer/*-Setup.exe
+          bash .github/scripts/attach-to-draft-release.sh "$PLAN_TAG" installer/*-Setup.exe
 
       - name: Publish the release of the new version
         if: needs.plan.outputs.mode == 'publish'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          PLAN_TAG: ${{ needs.plan.outputs.tag }}
         run: |
           ls -l installer
-          tag="${{ needs.plan.outputs.tag }}"
+          tag="$PLAN_TAG"
           bash .github/scripts/publish-release.sh "$tag" "$GITHUB_SHA" "docs/RELEASE_$tag.md" installer/*-Setup.exe
