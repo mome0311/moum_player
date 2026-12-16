@@ -442,23 +442,48 @@ class SettingsPanel(QWidget):
         self.refresh()
         self._select(self.section)
 
-    def say(self, text: str, dot: str = "WARN", ms: int = 8000) -> None:
-        """A result of something done here, written in the bottom band (not as a toast on another window); the usual
-        "Changes apply at once." comes back after a few seconds (review U-19)."""
+    def say(self, text: str, dot: str = "WARN", ms: int = 8000, actions=()) -> None:
+        """A result of something done here, written in the bottom band (not as a toast on another window), with the
+        buttons the toast would have had (Undo); the band goes back to its usual sentence after `ms` (0: stays until
+        the next search or message) - review U-19."""
         if getattr(self, "_note_style", None) is None:
             self._note_style = self.note.styleSheet()
+        self._clear_say_buttons()
         self.note.setText(text)
         self.note.setStyleSheet(f"color: {theme.WARN if dot == 'WARN' else theme.INK}; background: transparent;")
         self.note.setToolTip(text)
+        for label, cb, _primary in actions:
+            b = pill(tr(label), True, h=34, pad=16)
+            b.clicked.connect(lambda _c=False, cb=cb: (self._rest_note(), cb()))
+            self.foot.layout().insertWidget(self.foot.layout().count() - 1, b)
+            self._say_buttons.append(b)
         if getattr(self, "_say_timer", None) is None:
             self._say_timer = QTimer(self)
             self._say_timer.setSingleShot(True)
-            self._say_timer.timeout.connect(self._say_done)
-        self._say_timer.start(ms)
+            self._say_timer.timeout.connect(self._rest_note)
+        if ms > 0:
+            self._say_timer.start(ms)
+        else:
+            self._say_timer.stop()
 
-    def _say_done(self) -> None:
-        self.note.setText(tr("Changes apply at once."))
-        self.note.setStyleSheet(self._note_style or "")
+    def _clear_say_buttons(self) -> None:
+        for b in getattr(self, "_say_buttons", []):
+            self.foot.layout().removeWidget(b)
+            b.hide()
+            b.deleteLater()
+        self._say_buttons = []
+
+    def _rest_note(self) -> None:
+        """The band as it is when nothing was just said: the usual sentence, or what the settings search found."""
+        if getattr(self, "_say_timer", None) is not None:
+            self._say_timer.stop()
+        self._clear_say_buttons()
+        q = self.search.edit.text().strip()
+        if q and not any(self.matches(k) for k, _l in SECTIONS):
+            self.note.setText(tr("No settings match “{q}”.", q=q))
+        else:
+            self.note.setText(tr("Changes apply at once."))
+        self.note.setStyleSheet(getattr(self, "_note_style", None) or self.note.styleSheet())
         self.note.setToolTip("")
 
     def paintEvent(self, e):
@@ -604,10 +629,7 @@ class SettingsPanel(QWidget):
             if first is not None:
                 self._select(first)
                 self.section_changed.emit(first)
-        if q and not any(counts.values()):
-            self.note.setText(tr("No settings match “{q}”.", q=self.search.edit.text().strip()))
-        else:
-            self.note.setText(tr("Changes apply at once."))
+        self._rest_note()                          # a message still showing gives way to what the search found
         if q:
             self.scrolls[self.section].verticalScrollBar().setValue(0)
 

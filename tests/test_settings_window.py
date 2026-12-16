@@ -121,13 +121,22 @@ def test_a_plain_message_is_written_in_the_settings_window_not_as_a_toast(qtbot,
     assert not hasattr(sw, "toast")
     win.show_toast("Could not check for updates.", 5000)
     assert not win.toast.isVisible() and sw.panel.note.text() == "Could not check for updates."
-    sw.panel._say_done()
+    sw.panel._rest_note()
     assert sw.panel.note.text() == "Changes apply at once."
     calls = []
-    win.show_toast("Removed", 0, [("Undo", lambda: calls.append(1), True)])      # a button needs the main window
-    assert win.toast.isVisible() and sw.panel.note.text() == "Changes apply at once."
-    win.toast.button("Undo").click()
-    assert calls == [1] and not win.toast.isVisible()
+    win.show_toast("Removed", 9000, [("Undo", lambda: calls.append(1), True)])    # the button comes with it
+    assert not win.toast.isVisible() and sw.panel.note.text() == "Removed" and len(sw.panel._say_buttons) == 1
+    sw.panel._say_buttons[0].click()
+    assert calls == [1] and sw.panel.note.text() == "Changes apply at once." and not sw.panel._say_buttons
+    # a search takes over from a message: its sentence, in the normal colour
+    win.show_toast("Could not check for updates.", 60000)
+    sw.panel.search.edit.setText("zzzzqqq")
+    assert sw.panel.note.text() == "No settings match “zzzzqqq”." and "color" not in sw.panel.note.styleSheet().replace(
+        sw.panel._note_style or "", "")
+    sw.panel._rest_note()                                       # the timer: back to the search's sentence, not the usual one
+    assert sw.panel.note.text() == "No settings match “zzzzqqq”."
+    sw.panel.search.edit.setText("")
+    assert sw.panel.note.text() == "Changes apply at once."
     monkeypatch.setattr(sw, "isActiveWindow", lambda: False)
     win.show_toast("Second", 0)                                                   # Settings behind: the usual toast
     assert win.toast.isVisible() and win.toast.message == "Second"

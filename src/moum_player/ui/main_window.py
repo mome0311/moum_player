@@ -311,14 +311,15 @@ class MainWindow(ActionsMixin, FrameMixin, ShellMixin, LibraryMixin, NavigationM
 
     def show_toast(self, text: str, timeout_ms: int = 7000, actions=(), dot: str = "WARN", kind: str = "") -> None:
         """The toast sits at the bottom of this window only (review U-19). While the Settings window is the one in
-        front, a plain message (no button) is written in that window instead, where the person is looking."""
+        front, the message (with its Undo button) is written in that window's bottom band instead, where the person is
+        looking."""
         sw = self._settings_win
         try:
             front = sw is not None and sw.isVisible() and sw.isActiveWindow()
         except RuntimeError:
             front = False
-        if front and not actions:
-            sw.panel.say(text, dot)
+        if front:
+            sw.panel.say(text, dot, timeout_ms, self._wrap_toast_actions(actions))
             return
         self._toast_src = text
         self._toast_batch = self._batch
