@@ -190,6 +190,7 @@ class LibraryPage(QWidget):
     scope_changed = Signal(str)
     album_sort_clicked = Signal()
     new_playlist_clicked = Signal()
+    genre_clicked = Signal()
 
     PAGES = ("songs", "grid", "album", "empty", "zero")
 
@@ -231,6 +232,10 @@ class LibraryPage(QWidget):
         self.new_playlist_btn.setToolTip(tr("Make a playlist of your own. Ctrl N"))
         self.new_playlist_btn.hide()
         hl.addWidget(self.new_playlist_btn)
+        self.genre_btn = PillButton(tr("Genre"), 40, (16, 16), "TILE", "INK", hover="RAISED", size=13)
+        self.genre_btn.setToolTip(tr("Show only the songs of one genre."))
+        self.genre_btn.hide()
+        hl.addWidget(self.genre_btn)
         self.columns_btn = PillButton(tr("Columns"), 40, (16, 16), "TILE", "INK", hover="RAISED", size=13)
         hl.addWidget(self.columns_btn)
         self.seg = Segmented([("grid", tr("Grid")), ("list", tr("List"))], grid_mode)
@@ -259,6 +264,7 @@ class LibraryPage(QWidget):
 
         self.back_btn.clicked.connect(self.back_clicked)
         self.columns_btn.clicked.connect(self.columns_clicked)
+        self.genre_btn.clicked.connect(self.genre_clicked)
         self.seg.changed.connect(self.grid_mode_changed)
         self.scope_seg.changed.connect(self.scope_changed)
         self.album_sort_btn.clicked.connect(self.album_sort_clicked)
@@ -283,6 +289,12 @@ class LibraryPage(QWidget):
             self.chip.updateGeometry()
         self.columns_btn.setVisible(songs_like)
         self.seg.setVisible(grid_like)
+
+    def set_genre_button(self, on: bool, picked: str = "") -> None:
+        """The Genre pill on the Songs page: its label says the genre shown, if one is."""
+        self.genre_btn.setVisible(bool(on))
+        self.genre_btn.setText(picked or tr("Genre"))
+        self.genre_btn.updateGeometry()
 
     def set_new_playlist(self, on: bool) -> None:
         self.new_playlist_btn.setVisible(bool(on))

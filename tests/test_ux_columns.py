@@ -93,3 +93,30 @@ def test_an_artist_page_lists_the_songs_album_by_album_with_a_band_above_each(qt
     win.set_view("songs")
     assert not win.songs_pane.tmodel.album_heads
     win.close()
+
+
+def test_the_genre_pill_lists_genres_and_filters_the_songs(qtbot, lib):
+    """M2: a list of the genres (biggest first, one spelling per genre) on the Songs page; picking one shows only its
+    songs with a chip that takes the filter off again."""
+    win = build(qtbot)
+    t0, t1, t2 = track(win, "Song 0"), track(win, "Song 1"), track(win, "Song 5")
+    for t, g in ((t0, "House"), (t1, "house "), (t2, "Techno")):
+        t.genre = g
+    win.cache.stats_changed([t0, t1, t2])
+    win.refresh()
+    assert win.page.genre_btn.isVisible()
+    gs = dict(win.genres())
+    assert gs["House"] >= 2 and gs["Techno"] == 1 and "house" not in gs                  # one spelling per genre
+    assert list(gs)[0] == max(gs, key=gs.get)                                            # the biggest first
+    win._genre_menu()
+    labels = [a.text() for a in win._open_popup.actions() if not a.isSeparator()]
+    assert labels[0] == "All genres" and any(x.startswith("Techno  (1)") for x in labels)
+    win._open_popup.close()
+    win.open_genre("Techno")
+    assert [t.id for t in win.songs_pane.tmodel.tracks] == [t2.id]
+    assert win.page.chip.isVisible() and win.page.chip.text() == "Genre: Techno"
+    assert win.page.genre_btn.text() == "Techno"
+    win.page.chip.click() if hasattr(win.page.chip, "click") else win.clear_filter()
+    win.clear_filter()
+    assert win.filter is None and len(win.songs_pane.tmodel.tracks) == len(win.cache.tracks)
+    win.close()

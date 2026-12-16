@@ -442,6 +442,52 @@ class SettingsPanel(QWidget):
         self.refresh()
         self._select(self.section)
 
+    def say(self, text: str, dot: str = "WARN", ms: int = 8000, actions=(), kind: str = "", batch: int = 0) -> None:
+        """A result of something done here, written in the bottom band (not as a toast on another window), with the
+        buttons the toast would have had (Undo); the band goes back to its usual sentence after `ms` (0: stays until
+        the next search or message) - review U-19."""
+        if getattr(self, "_note_style", None) is None:
+            self._note_style = self.note.styleSheet()
+        self._clear_say_buttons()
+        self.say_kind, self.say_batch = kind, batch           # what the message is about (an unplayable song ...)
+        self.note.setText(text)
+        self.note.setStyleSheet(f"color: {theme.WARN if dot == 'WARN' else theme.INK}; background: transparent;")
+        self.note.setToolTip(text)
+        for label, cb, _primary in actions:
+            b = pill(tr(label), True, h=34, pad=16)
+            b.clicked.connect(lambda _c=False, cb=cb, b=b: (b.setEnabled(False), self._rest_note(), cb()))
+            self.foot.layout().insertWidget(self.foot.layout().count() - 1, b)
+            self._say_buttons.append(b)
+        if getattr(self, "_say_timer", None) is None:
+            self._say_timer = QTimer(self)
+            self._say_timer.setSingleShot(True)
+            self._say_timer.timeout.connect(self._rest_note)
+        if ms > 0:
+            self._say_timer.start(ms)
+        else:
+            self._say_timer.stop()
+
+    def _clear_say_buttons(self) -> None:
+        for b in getattr(self, "_say_buttons", []):
+            self.foot.layout().removeWidget(b)
+            b.hide()
+            b.deleteLater()
+        self._say_buttons = []
+
+    def _rest_note(self) -> None:
+        """The band as it is when nothing was just said: the usual sentence, or what the settings search found."""
+        if getattr(self, "_say_timer", None) is not None:
+            self._say_timer.stop()
+        self._clear_say_buttons()
+        self.say_kind = ""
+        q = self.search.edit.text().strip()
+        if q and not any(self.matches(k) for k, _l in SECTIONS):
+            self.note.setText(tr("No settings match “{q}”.", q=q))
+        else:
+            self.note.setText(tr("Changes apply at once."))
+        self.note.setStyleSheet(getattr(self, "_note_style", None) or self.note.styleSheet())
+        self.note.setToolTip("")
+
     def paintEvent(self, e):
         painter(self).fillRect(self.rect(), qc("PAPER"))
 
@@ -585,10 +631,7 @@ class SettingsPanel(QWidget):
             if first is not None:
                 self._select(first)
                 self.section_changed.emit(first)
-        if q and not any(counts.values()):
-            self.note.setText(tr("No settings match “{q}”.", q=self.search.edit.text().strip()))
-        else:
-            self.note.setText(tr("Changes apply at once."))
+        self._rest_note()                          # a message still showing gives way to what the search found
         if q:
             self.scrolls[self.section].verticalScrollBar().setValue(0)
 
@@ -895,7 +938,7 @@ class SettingsPanel(QWidget):
         roots = convert.library_roots(w.import_dest(), [f for f, _k in w.music_folders()], w.library_folders())
         problem = convert.backup_problem(d, roots)
         if problem:
-            w.show_toast(tr(problem), 6000, dot="WARN")
+            self.say(tr(problem), "WARN")
             return
         d = os.path.normpath(d)
         w.set_setting("convert_backup_dir", "" if d == w.default_backup_dir() else d)
@@ -966,8 +1009,8 @@ class SettingsPanel(QWidget):
             name = single_remix.valid_dir_name(text)
             if not name:
                 e.setText(single_remix.dir_name(w.settings))
-                w.show_toast(tr("That is not a usable folder name. Use up to {n} letters, without \\ / : * ? \" < > |.",
-                                n=single_remix.MAX_DIR), 5000, dot="WARN")
+                self.say(tr("That is not a usable folder name. Use up to {n} letters, without \\ / : * ? \" < > |.",
+                            n=single_remix.MAX_DIR), "WARN")
                 return
             e.setText(name)
             if name != w.settings.get("remix_folder_name"):

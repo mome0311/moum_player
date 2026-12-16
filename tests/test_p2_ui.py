@@ -435,9 +435,12 @@ def test_settings_library_folders_rescan_and_file_types(qtbot, lib, monkeypatch)
     sp = win.settings_panel()
     r = next(r for r in sp.folder_rows if r.accessibleName() == str(old))
     assert r.x.isEnabled()
+    win._hide_toasts()                                                           # one from the rescan above
+    monkeypatch.setattr(win._settings_win, "isActiveWindow", lambda: True)       # offscreen has no real focus
     r.x.click()
     assert "Old one" not in titles(win) and f.is_file()
-    win.toast.button("Undo").click()
+    assert not win.toast.isVisible() and len(sp._say_buttons) == 1                # Undo is in the Settings window's band
+    sp._say_buttons[0].click()
     assert "Old one" in titles(win)
 
 

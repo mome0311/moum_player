@@ -30,12 +30,6 @@ class SettingsWindow(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(self.panel)
         self.panel.done.connect(self.close)
-        from .widgets import Toast
-
-        self.toast = Toast(self)           # the main window's toast would sit behind this window
-        self.toast.dismissed.connect(win._hide_toasts)   # a body click hides both copies
-        # at the bottom like the main window's, but above the "Changes apply at once." band, never over its button
-        self.toast.bottom_fn = lambda: self.panel.foot.height() + px(14)
         self._place()
 
     def keyPressEvent(self, e) -> None:
