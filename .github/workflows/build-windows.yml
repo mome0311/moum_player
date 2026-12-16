@@ -5,6 +5,12 @@
 # - push of a version tag (v1.2.3): builds the installer and attaches it to the release of
 #   the same tag, created as a DRAFT (see .github/scripts/attach-to-draft-release.sh). The
 #   release is published by hand, once its notes are written.
+# - push to main that changes the app version (__version__ in src/moum_player/__init__.py):
+#   when the tag vX.Y.Z does not exist yet, builds the installer and PUBLISHES the release
+#   "moum_player vX.Y.Z" (tag at that commit, notes from docs/RELEASE_vX.Y.Z.md, Setup.exe
+#   attached) in the same run (see .github/scripts/publish-release.sh). A version without its
+#   docs/RELEASE_vX.Y.Z.md fails the run and publishes nothing. A tag that already has a
+#   published release is left alone.
 # - push to a claude/ branch touching the packaging, or a manual run: test build only
 #   (Setup.exe kept as a workflow artifact for 7 days, nothing released).
 name: build-windows
@@ -12,8 +18,9 @@ name: build-windows
 on:
   push:
     tags: ["v*"]
-    branches: ["claude/**"]
+    branches: ["main", "claude/**"]
     paths:
+      - "src/moum_player/__init__.py"
       - "packaging/windows/**"
       - ".github/workflows/build-windows.yml"
       - "requirements.txt"
@@ -23,7 +30,53 @@ permissions:
   contents: read
 
 jobs:
+  # decides what this run does: "publish" (main, new version), "draft" (hand-pushed tag),
+  # "test" (claude/ branch, manual run) or "none" (nothing to do)
+  plan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+      tag: ${{ steps.plan.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            src/moum_player/__init__.py
+            docs
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          published() {
+            gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
+              | jq -r --arg t "$1" '.[] | select(.tag_name == $t and .draft == false) | .id' | sed -n 1p
+          }
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            tag=$GITHUB_REF_NAME
+            if [ -n "$(published "$tag")" ]; then mode=none; else mode=draft; fi
+          elif [ "$GITHUB_REF" = "refs/heads/main" ]; then
+            ver=$(sed -n 's/^__version__ *= *["\x27]\([^"\x27]*\)["\x27].*/\1/p' src/moum_player/__init__.py | sed -n 1p)
+            [ -n "$ver" ] || { echo "no __version__ in src/moum_player/__init__.py" >&2; exit 1; }
+            tag="v$ver"
+            if [ -n "$(published "$tag")" ] || gh api "repos/$GH_REPO/git/ref/tags/$tag" >/dev/null 2>&1; then
+              mode=none
+            else
+              [ -s "docs/RELEASE_$tag.md" ] || { echo "docs/RELEASE_$tag.md is missing: write the release notes before the version goes to main" >&2; exit 1; }
+              mode=publish
+            fi
+          else
+            tag=; mode=test
+          fi
+          echo "mode=$mode tag=$tag"
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: plan
+    if: needs.plan.outputs.mode != 'none'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -43,7 +96,8 @@ jobs:
         shell: pwsh
         run: |
           $tagArgs = @()
-          if ($env:GITHUB_REF -like "refs/tags/v*") { $tagArgs = @("--tag", $env:GITHUB_REF_NAME) }
+          $tag = "${{ needs.plan.outputs.tag }}"
+          if ($tag) { $tagArgs = @("--tag", $tag) }
           python packaging/windows/build_installer.py @tagArgs
 
       - uses: actions/upload-artifact@v4
@@ -54,19 +108,21 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    if: needs.plan.outputs.mode == 'draft' || needs.plan.outputs.mode == 'publish'
+    needs: [plan, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    # one draft per tag, never two created at once
+    # one release per tag, never two made at once (a hand-pushed tag and a main push alike)
     concurrency:
-      group: release-${{ github.ref }}
+      group: release-${{ needs.plan.outputs.tag }}
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
         with:
-          sparse-checkout: .github/scripts
+          sparse-checkout: |
+            .github/scripts
+            docs
 
       - uses: actions/download-artifact@v4
         with:
@@ -74,9 +130,20 @@ jobs:
           path: installer
 
       - name: Attach Setup.exe to the release of this tag (created as a draft)
+        if: needs.plan.outputs.mode == 'draft'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           ls -l installer
-          bash .github/scripts/attach-to-draft-release.sh "$GITHUB_REF_NAME" installer/*-Setup.exe
+          bash .github/scripts/attach-to-draft-release.sh "${{ needs.plan.outputs.tag }}" installer/*-Setup.exe
+
+      - name: Publish the release of the new version
+        if: needs.plan.outputs.mode == 'publish'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          ls -l installer
+          tag="${{ needs.plan.outputs.tag }}"
+          bash .github/scripts/publish-release.sh "$tag" "$GITHUB_SHA" "docs/RELEASE_$tag.md" installer/*-Setup.exe
