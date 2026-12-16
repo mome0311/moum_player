@@ -271,6 +271,9 @@ class MainWindow(ActionsMixin, FrameMixin, ShellMixin, LibraryMixin, NavigationM
             # a new song started: an "unplayable" notice from before is no longer about now
             if self.toast.kind == "unplayable" and self._toast_batch < self._batch and self._any_toast_visible():
                 self._hide_toasts()
+            sp = self.settings_panel()                 # ... and the same notice written in the Settings window's band
+            if sp is not None and getattr(sp, "say_kind", "") == "unplayable" and sp.say_batch < self._batch:
+                sp._rest_note()
             cur = self.engine.queue.current
             if cur is not None:
                 self._count_start(cur)                 # counted as played once listened to (play_count.py)
@@ -319,7 +322,8 @@ class MainWindow(ActionsMixin, FrameMixin, ShellMixin, LibraryMixin, NavigationM
         except RuntimeError:
             front = False
         if front:
-            sw.panel.say(text, dot, timeout_ms, self._wrap_toast_actions(actions))
+            self._toast_batch = self._batch
+            sw.panel.say(text, dot, timeout_ms, self._wrap_toast_actions(actions), kind, self._batch)
             return
         self._toast_src = text
         self._toast_batch = self._batch

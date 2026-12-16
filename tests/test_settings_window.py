@@ -164,3 +164,21 @@ def test_retry_unplayable_with_an_item_hides_the_toast(qtbot, lib):
     assert win.retry_unplayable(item) is True
     assert not win.toast.isVisible()
     win.close()
+
+
+def test_a_band_button_runs_once_and_an_unplayable_notice_leaves_with_the_next_song(qtbot, lib, monkeypatch):
+    win = build(qtbot)
+    sw = _front_settings(win, monkeypatch)
+    calls = []
+    win.show_toast("Removed", 9000, [("Undo", lambda: calls.append(1), True)])
+    b = sw.panel._say_buttons[0]
+    b.click()
+    assert calls == [1] and not b.isEnabled()
+    b.click()                                                   # a second press (from code) does nothing
+    assert calls == [1]
+    win.show_unplayable("Cannot play", ffmpeg=False)
+    assert sw.panel.note.text() == "Cannot play"
+    win._batch += 1                                             # a new song started after the notice
+    win._on_event(("track",))
+    assert sw.panel.note.text() == "Changes apply at once."
+    win.close_settings_window()

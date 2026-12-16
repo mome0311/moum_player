@@ -442,19 +442,20 @@ class SettingsPanel(QWidget):
         self.refresh()
         self._select(self.section)
 
-    def say(self, text: str, dot: str = "WARN", ms: int = 8000, actions=()) -> None:
+    def say(self, text: str, dot: str = "WARN", ms: int = 8000, actions=(), kind: str = "", batch: int = 0) -> None:
         """A result of something done here, written in the bottom band (not as a toast on another window), with the
         buttons the toast would have had (Undo); the band goes back to its usual sentence after `ms` (0: stays until
         the next search or message) - review U-19."""
         if getattr(self, "_note_style", None) is None:
             self._note_style = self.note.styleSheet()
         self._clear_say_buttons()
+        self.say_kind, self.say_batch = kind, batch           # what the message is about (an unplayable song ...)
         self.note.setText(text)
         self.note.setStyleSheet(f"color: {theme.WARN if dot == 'WARN' else theme.INK}; background: transparent;")
         self.note.setToolTip(text)
         for label, cb, _primary in actions:
             b = pill(tr(label), True, h=34, pad=16)
-            b.clicked.connect(lambda _c=False, cb=cb: (self._rest_note(), cb()))
+            b.clicked.connect(lambda _c=False, cb=cb, b=b: (b.setEnabled(False), self._rest_note(), cb()))
             self.foot.layout().insertWidget(self.foot.layout().count() - 1, b)
             self._say_buttons.append(b)
         if getattr(self, "_say_timer", None) is None:
@@ -478,6 +479,7 @@ class SettingsPanel(QWidget):
         if getattr(self, "_say_timer", None) is not None:
             self._say_timer.stop()
         self._clear_say_buttons()
+        self.say_kind = ""
         q = self.search.edit.text().strip()
         if q and not any(self.matches(k) for k, _l in SECTIONS):
             self.note.setText(tr("No settings match “{q}”.", q=q))
