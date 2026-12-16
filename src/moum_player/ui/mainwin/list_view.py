@@ -41,6 +41,9 @@ class ListViewMixin:
             base, fixed = (list(a.tracks) if a else []), True
         elif f[0] == "src":
             base = [t for t in c.tracks if t.source == f[1]]
+        elif f[0] == "genre":
+            want = f[1].casefold()
+            base = [t for t in c.tracks if t.genre.strip().casefold() == want]
         elif f[0] == "pp":
             base, fixed = self.player_playlist_tracks(f[1]), True
         else:
@@ -67,6 +70,39 @@ class ListViewMixin:
             yrs = [t.year for t in ts if t.year]
             return (k == "", min(yrs) if yrs else 9999, ts[0].album.casefold())
         return [t for _k, ts in sorted(groups.items(), key=order) for t in ts]
+
+    def genres(self) -> list[tuple[str, int]]:
+        """(genre, songs) for the genres in the library, the biggest first. The same genre spelt in other letter
+        cases is one (shown as it is written most often); songs with no genre are not listed."""
+        spell: dict[str, dict[str, int]] = {}
+        for t in self.cache.tracks:
+            g = t.genre.strip()
+            if g:
+                d = spell.setdefault(g.casefold(), {})
+                d[g] = d.get(g, 0) + 1
+        out = [(max(d, key=lambda k: (d[k], k)), sum(d.values())) for d in spell.values()]
+        return sorted(out, key=lambda x: (-x[1], x[0].casefold()))
+
+    def open_genre(self, name: str) -> None:
+        """Songs of one genre (the Genre pill of the Songs page)."""
+        self._return = None
+        self.view, self.filter = "songs", ("genre", name)
+        self.refresh()
+
+    def _genre_menu(self) -> None:
+        m = PopupMenu("checks", self, width=240)
+        cur = self.filter[1].casefold() if self.filter and self.filter[0] == "genre" else None
+        a = add_action(m, tr("All genres"), checkable=True, checked=cur is None)
+        a.triggered.connect(lambda _on=False: self.clear_filter())
+        m.addSeparator()
+        for name, n in self.genres():
+            a = add_action(m, f"{name}  ({n:,})", checkable=True, checked=name.casefold() == cur)
+            a.triggered.connect(lambda _on=False, g=name: self.open_genre(g))
+        btn = self.page.genre_btn
+        g = btn.mapToGlobal(QPoint(btn.width(), btn.height() + px(8)))
+        m.adjustSize()
+        m.popup_at(QPoint(g.x() - px(240), g.y()))
+        self._open_popup = m
 
     def _source_tracks(self) -> list[lm.Track] | None:
         """The songs of the SOURCES page shown (None: not on a source page)."""
@@ -167,6 +203,10 @@ class ListViewMixin:
             sub = f"{plural(len(ts), 'song')} · {total_text(sum(t.duration for t in ts))}" if ts else ""
             pg.set_header(ar.name or tr("(Unknown artist)"), sub, False, tr("Artist: {name}", name=ar.name), True,
                           False)
+        elif f and f[0] == "genre":
+            ts = self.current_tracks()
+            pg.set_header(tr("Songs"), f"{plural(len(ts), 'song')} · {total_text(sum(t.duration for t in ts))}", False,
+                          tr("Genre: {name}", name=f[1]), True, False)
         elif f and f[0] == "src":
             ts = [t for t in c.tracks if t.source == f[1]]
             if self.view == "albums":
@@ -193,6 +233,8 @@ class ListViewMixin:
                  "playlists": len(c.playlists) + len(self._ppl)}[self.view]
             pg.set_header(VIEW_NAMES[self.view](), plural(n, self.view[:-1]), False, None, False, not empty_lib)
 
+        pg.set_genre_button(not empty_lib and self.view == "songs" and (f is None or f[0] == "genre") and
+                            bool(self.genres()), f[1] if f and f[0] == "genre" else "")
         if empty_lib:
             pg.show_page("empty")
             self._list_tracks = []

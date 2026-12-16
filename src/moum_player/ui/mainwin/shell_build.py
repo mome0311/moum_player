@@ -124,6 +124,7 @@ class ShellMixin:
         pg.back_clicked.connect(self.back)
         pg.chip_closed.connect(self.clear_filter)
         pg.columns_clicked.connect(self._columns_menu)
+        pg.genre_clicked.connect(self._genre_menu)
         pg.grid_mode_changed.connect(self.set_grid_mode)
         pg.banner.button.clicked.connect(self._banner_action)
         pg.zero.clear_btn.clicked.connect(lambda: (self.search.clear(), self.search.setFocus()))

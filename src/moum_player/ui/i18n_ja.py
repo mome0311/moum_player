@@ -836,6 +836,8 @@ _CD_JA = {
         "フォルダーやファイルを追加するか、CD を取り込むか、音楽をこのウィンドウにドロップして始めましょう。",
     "Read a CD in this computer's drive into the library.": "このコンピューターのドライブにある CD をライブラリに取り込みます。",
     "Folders or music files.": "フォルダーまたは音楽ファイル。",
+    "Show only the songs of one genre.": "ジャンルを選んで、その曲だけを表示します。",
+    "All genres": "すべてのジャンル", "Genre: {name}": "ジャンル: {name}",
     "CD import": "CD の取り込み",
     "Refresh": "更新",
     "Release": "リリース",
