@@ -114,110 +114,44 @@ def _front_settings(win, monkeypatch):
     return sw
 
 
-def test_toast_mirror_survives_settings_closing(qtbot, lib, monkeypatch):
+def test_a_plain_message_is_written_in_the_settings_window_not_as_a_toast(qtbot, lib, monkeypatch):
+    """U-19: the toast lives on the main window only; while Settings is in front a message is shown in its footer."""
     win = build(qtbot)
     sw = _front_settings(win, monkeypatch)
+    assert not hasattr(sw, "toast")
+    win.show_toast("Could not check for updates.", 5000)
+    assert not win.toast.isVisible() and sw.panel.note.text() == "Could not check for updates."
+    sw.panel._say_done()
+    assert sw.panel.note.text() == "Changes apply at once."
     calls = []
-    win.show_toast("Removed", 0, [("Undo", lambda: calls.append(1), True)])
-    assert sw.toast.isVisible()
-    sw.close()
-    qtbot.wait(50)
+    win.show_toast("Removed", 0, [("Undo", lambda: calls.append(1), True)])      # a button needs the main window
+    assert win.toast.isVisible() and sw.panel.note.text() == "Changes apply at once."
     win.toast.button("Undo").click()
     assert calls == [1] and not win.toast.isVisible()
-
-
-def test_toast_button_on_either_copy_hides_both_and_runs_once(qtbot, lib, monkeypatch):
-    win = build(qtbot)
-    sw = _front_settings(win, monkeypatch)
-    for which in ("settings", "main"):
-        calls = []
-        win.show_toast("Removed", 0, [("Undo", lambda: calls.append(1), True)])
-        assert win.toast.isVisible() and sw.toast.isVisible()
-        (sw.toast if which == "settings" else win.toast).button("Undo").click()
-        assert calls == [1] and not win.toast.isVisible() and not sw.toast.isVisible()
-    # a toast shown before Settings opened is wrapped too: Undo on either copy runs it once
-    win.close_settings_window()
-    calls = []
-    win.show_toast("Removed", 0, [("Undo", lambda: calls.append(1), True)])
-    sw = _front_settings(win, monkeypatch)
-    assert sw.toast.isVisible() and sw.toast.message == "Removed"
-    sw.toast.button("Undo").click()
-    assert calls == [1] and not win.toast.isVisible() and not sw.toast.isVisible()
-    win.close_settings_window()
-
-
-def test_no_stale_settings_toast_copy(qtbot, lib, monkeypatch):
-    win = build(qtbot)
-    sw = _front_settings(win, monkeypatch)
-    win.show_toast("First", 0)
-    assert sw.toast.message == "First"
     monkeypatch.setattr(sw, "isActiveWindow", lambda: False)
-    win.show_toast("Second", 0)                                 # shown while Settings is inactive
-    assert not sw.toast.isVisible()
-    monkeypatch.setattr(sw, "isActiveWindow", lambda: True)
-    win.show_unplayable("Cannot play", ffmpeg=False)
-    assert sw.toast.isVisible() and sw.toast.message == "Cannot play"
-    win.retry_unplayable()                                      # no item: nothing to hide
-    win._hide_toasts()
-    win.show_unplayable("Cannot play", ffmpeg=False)
-    win._ffmpeg_installed("x")
-    assert not win.toast.isVisible() and not sw.toast.isVisible()
+    win.show_toast("Second", 0)                                                   # Settings behind: the usual toast
+    assert win.toast.isVisible() and win.toast.message == "Second"
     win.close_settings_window()
 
 
-def _click_body(toast):
-    from PySide6.QtTest import QTest
-
-    m = toast._m
-    QTest.mouseClick(toast, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
-                     QPoint(toast.width() // 2, toast.height() // 2))
-    assert m > 0
-
-
-def test_body_click_on_either_copy_hides_both(qtbot, lib, monkeypatch):
+def test_track_change_hides_an_unplayable_toast(qtbot, lib):
     win = build(qtbot)
-    sw = _front_settings(win, monkeypatch)
-    for which in ("settings", "main"):
-        win.show_toast("Hello", 0)
-        assert win.toast.isVisible() and sw.toast.isVisible()
-        _click_body(sw.toast if which == "settings" else win.toast)
-        assert not win.toast.isVisible() and not sw.toast.isVisible()
-    win.close_settings_window()
-
-
-def test_track_change_hides_the_settings_copy_of_an_unplayable_toast(qtbot, lib, monkeypatch):
-    win = build(qtbot)
-    sw = _front_settings(win, monkeypatch)
     win.show_unplayable("Cannot play", ffmpeg=False)
-    assert sw.toast.isVisible()
-    win.toast.hide()                                            # only the Settings copy is left on screen
+    assert win.toast.isVisible()
     win._batch += 1                                             # a new song started after the notice
     win._on_event(("track",))
-    assert not win.toast.isVisible() and not sw.toast.isVisible()
-    win.close_settings_window()
+    assert not win.toast.isVisible()
+    win.close()
 
 
-def test_retry_unplayable_with_an_item_hides_both_copies(qtbot, lib, monkeypatch):
+def test_retry_unplayable_with_an_item_hides_the_toast(qtbot, lib):
     from moum_player.audio.queue import QueueItem
 
     win = build(qtbot)
-    sw = _front_settings(win, monkeypatch)
     item = QueueItem(0, str(lib / "0.wav"), "Song 0")
     win.engine.queue.set_items([item], 0)
     win.show_unplayable("Cannot play", ffmpeg=False)
-    assert win.toast.isVisible() and sw.toast.isVisible()
+    assert win.toast.isVisible()
     assert win.retry_unplayable(item) is True
-    assert not win.toast.isVisible() and not sw.toast.isVisible()
-    win.close_settings_window()
-
-
-def test_overdue_toast_timer_gives_the_copy_a_finite_timeout(qtbot, lib, monkeypatch):
-    win = build(qtbot)
-    win.open_settings()
-    sw = win._settings_win
-    win.show_toast("Hello", 5000)                               # Settings is not in front: no copy yet
-    assert not sw.toast.isVisible()
-    monkeypatch.setattr(win.toast.timer, "remainingTime", lambda: 0)    # overdue: 0 must not mean "stay"
-    win.open_settings()
-    assert sw.toast.isVisible() and sw.toast.timer.isActive()
-    win.close_settings_window()
+    assert not win.toast.isVisible()
+    win.close()

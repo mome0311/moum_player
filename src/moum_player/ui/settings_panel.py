@@ -442,6 +442,25 @@ class SettingsPanel(QWidget):
         self.refresh()
         self._select(self.section)
 
+    def say(self, text: str, dot: str = "WARN", ms: int = 8000) -> None:
+        """A result of something done here, written in the bottom band (not as a toast on another window); the usual
+        "Changes apply at once." comes back after a few seconds (review U-19)."""
+        if getattr(self, "_note_style", None) is None:
+            self._note_style = self.note.styleSheet()
+        self.note.setText(text)
+        self.note.setStyleSheet(f"color: {theme.WARN if dot == 'WARN' else theme.INK}; background: transparent;")
+        self.note.setToolTip(text)
+        if getattr(self, "_say_timer", None) is None:
+            self._say_timer = QTimer(self)
+            self._say_timer.setSingleShot(True)
+            self._say_timer.timeout.connect(self._say_done)
+        self._say_timer.start(ms)
+
+    def _say_done(self) -> None:
+        self.note.setText(tr("Changes apply at once."))
+        self.note.setStyleSheet(self._note_style or "")
+        self.note.setToolTip("")
+
     def paintEvent(self, e):
         painter(self).fillRect(self.rect(), qc("PAPER"))
 
@@ -895,7 +914,7 @@ class SettingsPanel(QWidget):
         roots = convert.library_roots(w.import_dest(), [f for f, _k in w.music_folders()], w.library_folders())
         problem = convert.backup_problem(d, roots)
         if problem:
-            w.show_toast(tr(problem), 6000, dot="WARN")
+            self.say(tr(problem), "WARN")
             return
         d = os.path.normpath(d)
         w.set_setting("convert_backup_dir", "" if d == w.default_backup_dir() else d)
@@ -966,8 +985,8 @@ class SettingsPanel(QWidget):
             name = single_remix.valid_dir_name(text)
             if not name:
                 e.setText(single_remix.dir_name(w.settings))
-                w.show_toast(tr("That is not a usable folder name. Use up to {n} letters, without \\ / : * ? \" < > |.",
-                                n=single_remix.MAX_DIR), 5000, dot="WARN")
+                self.say(tr("That is not a usable folder name. Use up to {n} letters, without \\ / : * ? \" < > |.",
+                            n=single_remix.MAX_DIR), "WARN")
                 return
             e.setText(name)
             if name != w.settings.get("remix_folder_name"):

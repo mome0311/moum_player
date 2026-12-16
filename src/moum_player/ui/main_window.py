@@ -310,55 +310,31 @@ class MainWindow(ActionsMixin, FrameMixin, ShellMixin, LibraryMixin, NavigationM
         return title
 
     def show_toast(self, text: str, timeout_ms: int = 7000, actions=(), dot: str = "WARN", kind: str = "") -> None:
+        """The toast sits at the bottom of this window only (review U-19). While the Settings window is the one in
+        front, a plain message (no button) is written in that window instead, where the person is looking."""
+        sw = self._settings_win
+        try:
+            front = sw is not None and sw.isVisible() and sw.isActiveWindow()
+        except RuntimeError:
+            front = False
+        if front and not actions:
+            sw.panel.say(text, dot)
+            return
         self._toast_src = text
         self._toast_batch = self._batch
         actions = self._wrap_toast_actions(actions)
         self._toast_args = (text, actions, dot, kind)
         self.toast.show_message(text, timeout_ms, actions, dot, kind)
-        sw = self._settings_win
-        if sw is not None and sw.isVisible() and sw.isActiveWindow():
-            # the Settings window is in front of this one: show the toast on it too (a button hides both)
-            self._mirror_toast(timeout_ms)
-        else:
-            self._hide_settings_toast()               # no stale copy of an older toast
 
     def _wrap_toast_actions(self, actions) -> list:
         """A button on either copy of the toast hides both, then runs the action (once)."""
         return [(a, lambda cb=cb: (self._hide_toasts(), cb()), p) for a, cb, p in actions]
 
-    def _hide_settings_toast(self) -> None:
-        """Hide the Settings window's copy of the toast (looked up now: that window may be gone)."""
-        sw = self._settings_win
-        if sw is None:
-            return
-        try:
-            sw.toast.hide()
-        except RuntimeError:                          # the window was deleted
-            pass
-
     def _any_toast_visible(self) -> bool:
-        if self.toast.isVisible():
-            return True
-        sw = self._settings_win
-        try:
-            return sw is not None and sw.toast.isVisible()
-        except RuntimeError:
-            return False
+        return self.toast.isVisible()
 
     def _hide_toasts(self) -> None:
         self.toast.hide()
-        self._hide_settings_toast()
-
-    def _mirror_toast(self, timeout_ms: int) -> None:
-        """Show the player's toast on the Settings window too (it would sit behind that window)."""
-        sw, args = self._settings_win, self._toast_args
-        if sw is None or args is None or not self.toast.isVisible():
-            return
-        text, actions, dot, kind = args                # actions are already wrapped
-        try:
-            sw.toast.show_message(text, timeout_ms, actions, dot, kind)
-        except RuntimeError:
-            pass
 
     def show_unplayable(self, text: str, ffmpeg: bool = False) -> None:
         """README "Error toast": stays until Skip / Install ffmpeg, or until another song starts.

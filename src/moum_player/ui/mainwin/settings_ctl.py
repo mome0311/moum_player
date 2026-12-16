@@ -114,9 +114,6 @@ class SettingsMixin:
             w.panel.show_section(sec if section else w.panel.section)   # state may have changed behind its back
         w.bring_to_front()
         w.panel.first_focus().setFocus(Qt.FocusReason.PopupFocusReason)
-        if self.toast.isVisible():                    # "nothing found" etc. shown just before
-            t = self.toast.timer                      # overdue (remainingTime 0) must not mean "stay"
-            self._mirror_toast(max(t.remainingTime(), 1) if t.isActive() else 0)
 
     def _settings_section_changed(self, sec: str) -> None:
         self.settings.set("settings_section", sec)

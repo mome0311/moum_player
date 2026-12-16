@@ -255,28 +255,6 @@ def test_a7_lookup_panels_show_no_raw_error_text(qtbot, lib, monkeypatch):
     win.close()
 
 
-# ---- A8: the toast sits at the bottom of the Settings window, above its footer; never over a panel's buttons -------
-def test_a8_settings_toast_is_anchored_above_the_footer(qtbot, lib):
-    win = build(qtbot)
-    win.open_settings("advanced")
-    sw = win._settings_win
-    sw.show()
-    sw.resize(800, 800)
-    QApplication.processEvents()
-    win.show_toast("Could not check for updates.", 60000)
-    win._mirror_toast(60000)
-    QApplication.processEvents()
-    t, foot = sw.toast, sw.panel.foot
-    assert t.isVisible()
-    pill = t.geometry().adjusted(t._m, t._m, -t._m, -t._m)                   # the visible pill (no shadow margin)
-    foot_rect = foot.geometry().translated(sw.panel.geometry().topLeft())
-    assert pill.bottom() < foot_rect.top()                                   # above the footer band: its button is free
-    assert pill.bottom() > sw.height() - foot_rect.height() - 60              # ... and close to the bottom, not mid-window
-    assert abs((pill.center().x()) - sw.width() / 2) < 4
-    win.close_settings_window()
-    win.close()
-
-
 def test_a8_toast_keeps_clear_of_an_open_panel(qtbot, lib):
     from test_ui_u2 import track
 
