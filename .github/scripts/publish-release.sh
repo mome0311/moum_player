@@ -41,5 +41,9 @@ echo "draft release id: $id"
 
 RELEASE_ID="$id" bash "$here/attach-to-draft-release.sh" "$tag" "$@"
 
+# never publish a release without its installer
+n=$(gh api "repos/$GH_REPO/releases/$id" --jq '[.assets[] | select(.name | endswith("-Setup.exe"))] | length')
+[ "$n" -gt 0 ] || { echo "the draft $id has no Setup.exe attached; not publishing" >&2; exit 1; }
+
 gh api -X PATCH "repos/$GH_REPO/releases/$id" -F draft=false -f make_latest=true >/dev/null
 echo "published $tag"
