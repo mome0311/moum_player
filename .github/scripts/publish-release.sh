@@ -39,7 +39,7 @@ else
 fi
 echo "draft release id: $id"
 
-bash "$here/attach-to-draft-release.sh" "$tag" "$@"
+RELEASE_ID="$id" bash "$here/attach-to-draft-release.sh" "$tag" "$@"
 
 gh api -X PATCH "repos/$GH_REPO/releases/$id" -F draft=false -f make_latest=true >/dev/null
 echo "published $tag"

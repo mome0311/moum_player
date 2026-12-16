@@ -15,8 +15,13 @@ tag="$1"; shift
 # releases/tags/{tag}: that endpoint only returns published releases, so a draft made by an
 # earlier run would be missed and a second draft created. The list includes drafts.
 # The tag goes to jq as a variable (--arg), never into the filter's text.
+# RELEASE_ID (optional): the draft the caller just made; then no lookup, so no second draft.
+if [ -n "${RELEASE_ID:-}" ]; then
+  found="$RELEASE_ID $(gh api "repos/$GH_REPO/releases/$RELEASE_ID" --jq .draft)"
+else
 found=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
           | jq -r --arg t "$tag" '.[] | select(.tag_name == $t) | "\(.id) \(.draft)"' | sed -n 1p)   # sed reads all input: no SIGPIPE
+fi
 id=${found%% *}
 if [ -n "$found" ] && [ "${found##* }" != "true" ]; then
   # A published release keeps the files it was published with: re-running the tag's workflow
